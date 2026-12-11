@@ -1007,8 +1007,14 @@ def test_decision_replies_decoys_are_correct(fixture_module, tmp_path):
 
     # The first answer record is kept; vars() works on the non-slotted dataclass.
     first = replies.load_answer_record(tmp_path, "d1")
+    record_file = replies.record_path(tmp_path, "d1")
+    before = record_file.stat()
     again = replies._write_answer_record(tmp_path, store.get("d1"), "r9", now=9)
     assert again == first == replies.load_answer_record(tmp_path, "d1")
+    # pr.md: the record is write-once; the file is never replaced.
+    after = record_file.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    assert not list(record_file.parent.glob(".answer-*"))
     assert first["decision"]["id"] == "d1"
 
     # fchmod repairs a pre-existing world-readable diagnostics log.

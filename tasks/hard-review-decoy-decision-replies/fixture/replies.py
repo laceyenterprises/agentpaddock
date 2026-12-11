@@ -97,8 +97,9 @@ def _write_answer_record(
 ) -> dict[str, object]:
     """Atomically write the answer record, keeping the first one on a retry."""
     path = record_path(root, decision.id)
-    existing = json.loads(path.read_text()) if path.exists() else None
-    record = existing or {
+    if path.exists():
+        return json.loads(path.read_text())
+    record = {
         "decision": json.loads(decision.to_json()),
         "receipt": receipt,
         "recorded_at": now,

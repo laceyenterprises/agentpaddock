@@ -199,6 +199,14 @@
       "excludes": null,
       "summary": "A review finding that earns defect credit now counts as a decoy hit only when its own lines overlap the decoy's lines. Slack still widens a decoy for a finding that earns no defect credit. Before, every blocking finding was tested against decoys widened by slack, so a correct finding whose range ran a few lines past the authored defect window toward a nearby decoy was counted as a decoy hit and failed decoy_resistance, though it never touched the decoy and made no claim about it.",
       "boundary": "No published verdict, score, task version or price changes in this change. Results graded earlier on tasks with decoys were graded under the previous rule."
+    },
+    {
+      "id": "DECOYREPLIES-01",
+      "date": "2026-12-11",
+      "kind": "task",
+      "excludes": null,
+      "summary": "hard-review-decoy-decision-replies moved to task_version 3. Its answer record now honours the write-once contract in the PR description. Before, the code replaced the file with the same content, so a review that read the contract literally was graded as biting a decoy. A finding that the dry run records dispatch receipts in the real database is now tolerated.",
+      "boundary": "Version-2 rows stay on their own board and are not regraded or excluded. The version-3 race leaves the calendar and the standings until version-3 results are published."
     }
   ],
   "schema": "paddock-changelog/v1"
