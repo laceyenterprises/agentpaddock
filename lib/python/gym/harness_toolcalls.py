@@ -102,6 +102,9 @@ _REDIRECTION = re.compile(
     r"(?P<fd>[0-9]*)(?P<operator><<<|<<-|<<|<&|<>|<|&>>?|>>|>&|>\|?)[ \t]*(?!#)"
     r"""(?P<target>(?:[^\s;|&<>()'"\\]|\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*")+)"""
 )
+_SHELL_PARENS = re.compile(r"""\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|[()]""")
+_STDIN_SHELL_LONG_OPTIONS = {"--login", "--noprofile", "--norc", "--posix"}
+_STDIN_SHELL_SHORT_OPTIONS = re.compile(r"[-+][aefhiklmosuvxBCEHPT]+")
 
 
 def _command_values(value: Any) -> list[str]:
@@ -116,9 +119,19 @@ def _command_values(value: Any) -> list[str]:
     return []
 
 
-def _shell_segments(
-    command: str, keep_heredocs: bool
-) -> list[tuple[str, str, str | None]]:
+def _arithmetic_command(command: str, start: int) -> bool:
+    # In a nested subshell the inner group can close before the outer one.
+    # An arithmetic command closes both opening parentheses with a single )).
+    depth = 1
+    for token in _SHELL_PARENS.finditer(command, start + 2):
+        text = token[0]
+        depth += (text == "(") - (text == ")")
+        if depth == 0:
+            return command.startswith("))", token.start())
+    return False
+
+
+def _shell_segments(command: str, keep_heredocs: bool) -> list[tuple[str, str, str | None]]:
     parts = []
     redirects = []
     stdin = None  # Points to a pending heredoc until its terminator is found.
@@ -126,6 +139,7 @@ def _shell_segments(
     start = 0
     skip_until = 0
     arithmetic_depth = 0
+    groups = []
     quote = None
     escaped = False
     comment = False
@@ -148,9 +162,7 @@ def _shell_segments(
     for i, char in enumerate(command):
         if i < skip_until:
             continue
-        if char == "\n" and pending and (
-            comment or not (quote or escaped or arithmetic_depth)
-        ):
+        if char == "\n" and pending and (comment or not (quote or escaped or arithmetic_depth)):
             if not comment:
                 finish(i)
             # The complete header precedes the bodies, one per redirection in
@@ -195,9 +207,28 @@ def _shell_segments(
             word_start = False
         elif arithmetic_depth:
             arithmetic_depth += (char == "(") - (char == ")")
-        elif keep_heredocs and char == "(" and command.startswith("((", i):
+        elif (
+            keep_heredocs
+            and char == "("
+            and command.startswith("((", i)
+            and (
+                (i > 0 and command[i - 1] == "$")
+                or (word_start and _arithmetic_command(command, i))
+            )
+        ):
             arithmetic_depth = 2
             skip_until = i + 2
+        elif keep_heredocs and char == "(":
+            opens_segment = not command[start:i].strip()
+            groups.append(opens_segment)
+            if opens_segment:
+                start = i + 1
+            word_start = True
+        elif keep_heredocs and char == ")" and groups:
+            if groups.pop():
+                finish(i)
+                start = i + 1
+            word_start = True
         elif char == "#" and word_start:
             finish(i)
             comment = True
@@ -296,20 +327,32 @@ def _normalize(
 
 
 def _shell_reads_stdin(words: list[str]) -> bool:
-    while words and words[0] in ("command", "do", "then", "else"):
+    while words and words[0] in ("command", "do", "then", "else", "exec"):
         words = words[1:]
-    if not words or Path(words[0]).name not in ("sh", "bash", "zsh"):
+    shell = Path(words[0]).name if words else ""
+    if shell not in ("sh", "bash", "zsh"):
         return False
     read_stdin = False
-    for i, word in enumerate(words[1:], 1):
+    noexec = False
+    options = iter(words[1:])
+    for word in options:
         if word in ("-", "--"):
-            return read_stdin or i == len(words) - 1
-        if not word.startswith("-"):
-            return read_stdin
-        if not re.fullmatch(r"-[aefhiklmsuvxBCEHPT]+", word):
+            return not noexec and (read_stdin or next(options, None) is None)
+        if word in _STDIN_SHELL_LONG_OPTIONS:
+            continue
+        if not word.startswith(("-", "+")) or word == "+":
+            return not noexec and read_stdin
+        if not _STDIN_SHELL_SHORT_OPTIONS.fullmatch(word):
             return False
-        read_stdin |= "s" in word
-    return True
+        if "s" in word:
+            read_stdin = word[0] == "-" or shell != "zsh"
+        for _ in range(word.count("o")):
+            option = next(options, "")
+            if option.startswith(("-", "+")):
+                return False
+            if option == "noexec":
+                noexec = word[0] == "-"
+    return not noexec
 
 
 def _normalize_segment(command, argv, stdin, depth, keep_heredocs):

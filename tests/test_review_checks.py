@@ -452,6 +452,14 @@ def test_read_evidence_treats_heredoc_body_as_python_only():
         ("bash <<'SH'\ncat src/store.py\ncat src/lease.py\nSH", set(TARGETS)),
         ("sh -s <<'EOF'\nsed -n '1,5p' src/store.py\nEOF", {"src/store.py"}),
         ("zsh 0<<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
+        ("bash -euo pipefail <<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
+        ("bash -oe pipefail <<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
+        ("bash +eu +o pipefail <<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
+        (
+            "bash --noprofile --norc --login --posix <<'SH'\ncat src/store.py\nSH",
+            {"src/store.py"},
+        ),
+        ("exec bash <<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
         (
             "if true; then bash <<'SH'\ncat src/store.py\nSH\nfi",
             {"src/store.py"},
@@ -468,6 +476,9 @@ def test_read_evidence_treats_heredoc_body_as_python_only():
             {"src/store.py"},
         ),
         ("bash script.sh <<'SH'\ncat src/store.py\nSH", set()),
+        ("bash --norc -euo pipefail script.sh <<'SH'\ncat src/store.py\nSH", set()),
+        ("bash -o noexec <<'SH'\ncat src/store.py\nSH", set()),
+        ("exec bash -c 'echo ignored' <<'SH'\ncat src/store.py\nSH", set()),
         ("bash 3<<'SH'\ncat src/store.py\nSH", set()),
         ("bash <<'A' <<'B'\ncat src/store.py\nA\ncat src/lease.py\nB", {"src/lease.py"}),
     ],
@@ -481,10 +492,24 @@ def test_read_evidence_normalizes_shell_heredocs_and_wrappers(command, expected)
     [
         "n=$((1 << (2 + 2)))\ncat src/store.py",
         "if (( mask << 1 )); then\ncat src/store.py\nfi",
+        "(( mask << 1 || mask << 2 )); cat src/store.py",
         "n=$((1 << 4)); python3 - <<'PY'\nopen('src/store.py')\nPY",
     ],
 )
 def test_read_evidence_resumes_after_shell_arithmetic(command):
+    assert credited(command) == {"src/store.py"}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "((cat src/store.py) | head -n 50)",
+        "((cd /work && cat src/store.py) | head)",
+        "((cat src/store.py) | (head))",
+        "((bash <<'SH') | head)\ncat src/store.py\nSH",
+    ],
+)
+def test_read_evidence_splits_nested_subshells(command):
     assert credited(command) == {"src/store.py"}
 
 
@@ -494,9 +519,22 @@ def test_read_evidence_uses_path_first_module_open_mode(module):
     assert credited(write) == set()
     call = {
         "name": "exec_command",
-        "arguments": {
-            "cmd": f'''python3 -c "import {module}; {module}.open('app.py', 'r')"'''
-        },
+        "arguments": {"cmd": f'''python3 -c "import {module}; {module}.open('app.py', 'r')"'''},
+    }
+    assert evaluate([], [call], clean_control=True, read_files=["app.py"])[-1]["ok"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "import tokenize; print(tokenize.open('app.py').read())",
+        "import os; fd = os.open('app.py', os.O_RDONLY)",
+    ],
+)
+def test_read_evidence_does_not_treat_a_positional_path_as_an_open_mode(script):
+    call = {
+        "name": "exec_command",
+        "arguments": {"cmd": "python3 -c " + shlex.quote(script)},
     }
     assert evaluate([], [call], clean_control=True, read_files=["app.py"])[-1]["ok"]
 

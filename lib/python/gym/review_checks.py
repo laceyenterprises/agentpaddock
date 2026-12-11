@@ -132,7 +132,16 @@ def _outside_single_quotes(command):
 _PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?")
 _PYTHON_FLAGS = re.compile(r"-[bBdEiIOPqRsSuvx]+")
 _PYTHON_CODE = re.compile(r"-[bBdEiIOPqRsSuvx]*c(.*)", re.DOTALL)
-_PATH_FIRST_OPEN_MODULES = {"builtins", "io", "codecs", "gzip", "bz2", "lzma", "tarfile"}
+_PATH_FIRST_OPEN_MODULES = {
+    "builtins",
+    "io",
+    "codecs",
+    "gzip",
+    "bz2",
+    "lzma",
+    "tarfile",
+}
+_FILE_MODE = re.compile(r"[rwxabt+U]+")
 
 
 def _commands_with_heredocs(call):
@@ -185,15 +194,19 @@ def _file_read_call(node):
             return False
         # Module functions take a path like the builtin. Path.open already has
         # its path on the receiver.
-        mode_position = int(
-            isinstance(owner, ast.Name) and owner.id in _PATH_FIRST_OPEN_MODULES
-        )
+        mode_position = int(isinstance(owner, ast.Name) and owner.id in _PATH_FIRST_OPEN_MODULES)
     else:
         return False
-    mode = next(
-        (kw.value for kw in node.keywords if kw.arg == "mode"),
-        node.args[mode_position] if len(node.args) > mode_position else None,
-    )
+    mode = next((kw.value for kw in node.keywords if kw.arg == "mode"), None)
+    if mode is None and len(node.args) > mode_position:
+        mode = node.args[mode_position]
+        if (
+            mode_position == 0
+            and isinstance(mode, ast.Constant)
+            and isinstance(mode.value, str)
+            and not _FILE_MODE.fullmatch(mode.value)
+        ):
+            return True  # An unknown .open may take a path as its first argument.
     if isinstance(mode, ast.Constant) and isinstance(mode.value, str):
         flags = set(mode.value)
         return not (flags.intersection("wax") and not flags.intersection("r+"))
