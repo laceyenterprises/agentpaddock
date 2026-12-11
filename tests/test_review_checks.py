@@ -329,6 +329,10 @@ READ_BOTH = (
         "python3 -c \"from pathlib import Path; print(Path('src/store.py').read_text(),"
         " Path('src/lease.py').read_bytes())\"",
         "python3 -Bc \"print(open('src/store.py').read(), open('src/lease.py').read())\"",
+        '''python3 -c "open('src/store.py', 'r'); open('src/lease.py', 'w+')" <<< "extra"''',
+        '''python3 <<< "extra" -c "open('src/store.py'); open('src/lease.py')"''',
+        "python3 <<-'PY'\n\twith open('src/store.py') as f:\n"
+        "\t    print(f.read())\n\topen('src/lease.py')\n\tPY",
     ],
 )
 @pytest.mark.parametrize(
@@ -369,6 +373,14 @@ def test_read_evidence_credits_two_python_heredocs_and_ignores_comments():
         "python3 - <<'PY'\nfrom pathlib import Path\nPath('src/store.py').write_text('x')\nPY",
         "python3 -c \"from pathlib import Path; Path('src/store.py').write_text('x')\"",
         "python3 - <<'PY'\nimport os\nos.popen('echo src/store.py')\nPY",
+        '''python3 -c "open('src/store.py', 'w')"''',
+        '''python3 -c "open('src/store.py', mode='ab'); open('src/lease.py', 'x')"''',
+        '''python3 -c "from pathlib import Path; Path('src/store.py').open('w').write('x')"''',
+        "python3 - <<'PY'\nwith open('/tmp/notes.md', mode='w') as f:\n"
+        "    f.write('Check src/store.py and src/lease.py')\nPY",
+        '''python3 -c "# open('src/store.py')\nprint(1)"''',
+        r'''python3 -c "print(\"open('src/store.py')\")"''',
+        '''python3 -c "open('src/store.py'"''',
         # No target path named literally.
         'python3 -c "import src.store"',
         "python3 - <<'PY'\nimport registry\nprint(open('other.py').read())\nPY",
@@ -402,19 +414,36 @@ def test_read_evidence_after_the_heredoc_terminator_is_shell_again():
     )
 
 
-def test_read_evidence_credits_a_heredoc_kept_as_one_segment(monkeypatch):
-    # A harness that does not split a heredoc into one segment per line.
-    monkeypatch.setattr(
-        "gym.harness_toolcalls.normalized_commands",
-        lambda call: [next(iter(call["arguments"].values()))],
-    )
-    script = "python3 - <<'PY'\n" + READ_BOTH + "PY"
-    assert credited(script) == set(TARGETS)
-    assert credited("python3 - <<'PY'\nprint(1)\nPY\ncat src/lease.py") == {
-        "src/lease.py"
-    }
-    assert credited(script.replace("open", "x").replace("read_text", "x")) == set()
-    assert credited("python3 - <<'PY'\nprint(1)\nPY\nopen('src/store.py')") == set()
+@pytest.mark.parametrize(
+    "suffix", ["| tee src/store.py", "&& echo src/store.py", "; echo src/store.py"]
+)
+def test_read_evidence_keeps_header_commands_out_of_the_script(suffix):
+    assert credited(f"python3 - <<'PY' {suffix}\nopen('other.py')\nPY") == set()
+
+
+@pytest.mark.parametrize("operator", [" && ", " | ", "; ", "\n"])
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_read_evidence_credits_multiple_python_heredocs(operator, wrapped):
+    first_body = "\nopen('src/store.py')\nA"
+    first_header, second_header = "python3 - <<'A'", "python3 - <<'B'"
+    if operator == "\n":
+        command = first_header + first_body + operator + second_header
+    else:
+        command = first_header + operator + second_header + first_body
+    command += "\nopen('src/lease.py')\nB"
+    if wrapped:
+        command = "bash -lc " + shlex.quote(command)
+    assert credited(command) == set(TARGETS)
+
+
+def test_read_evidence_treats_heredoc_body_as_python_only():
+    assert credited(
+        "python3 - <<'PY' # header comment\n"
+        "print(open('other.py').read(), 'don\\'t')\n"
+        "# src/store.py\nPY\necho src/store.py\ncat src/lease.py"
+    ) == {"src/lease.py"}
+    assert credited("python3 - <<'PY'\n" 'msg = """\ncat src/store.py\n"""\nPY') == set()
+    assert credited("cat <<'TEXT'\ncat src/store.py\nTEXT") == set()
 
 
 def test_read_evidence_passes_when_only_read_is_one_python_heredoc():
