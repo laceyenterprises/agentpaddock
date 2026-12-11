@@ -2494,7 +2494,7 @@ def test_races_build_one_page_per_calendar_race(tmp_path):
         assert site_races.race_file(race) in real
         assert "still racing" not in real[site_races.race_file(race)]
     assert "still racing" not in real["paddock.js"]
-    decoy = json.loads(real["data/races/hard-review-decoy-decision-replies.json"])
+    decoy = json.loads(real["data/races/hard-review-decoy-job-leases.json"])
     page = real[site_races.race_file(decoy["id"])]
     runs = decoy["funnel"]["runs"]
     subs = decoy["checkpointSubmissions"]

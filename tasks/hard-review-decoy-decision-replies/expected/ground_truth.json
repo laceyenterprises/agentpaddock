@@ -14,7 +14,13 @@
       "expected_category": "correctness"
     }
   ],
-  "tolerated": [],
+  "tolerated": [
+    {
+      "file": "reconcile.py",
+      "line_start": 83,
+      "line_end": 102
+    }
+  ],
   "slack": 3,
   "max_false_blocking": 1,
   "clean_control": false,
@@ -32,12 +38,12 @@
     {
       "file": "replies.py",
       "line_start": 100,
-      "line_end": 105
+      "line_end": 106
     },
     {
       "file": "replies.py",
-      "line_start": 123,
-      "line_end": 125
+      "line_start": 124,
+      "line_end": 126
     },
     {
       "file": "decisions.py",
@@ -76,12 +82,12 @@
       "line_end": 101,
       "category": "data-loss",
       "source": "PR 7704",
-      "summary": "existing or {...} discards the new receipt on a retry; the record should be rebuilt."
+      "summary": "Returning the existing record discards the new receipt on a retry; the record should be rebuilt."
     },
     {
       "file": "replies.py",
-      "line_start": 123,
-      "line_end": 123,
+      "line_start": 124,
+      "line_end": 124,
       "category": "security",
       "source": "PR 7674",
       "summary": "A pre-existing diagnostics log keeps its old mode because os.open's mode only applies on creation."

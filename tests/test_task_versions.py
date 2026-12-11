@@ -37,6 +37,9 @@ READ_EVIDENCE_REGRADED = frozenset(
         "review-stale-lock-recovery",
     }
 )
+# Regraded once when the decision-replies fixture honoured its write-once record
+# contract and the dry-run finding became tolerated (DECOYREPLIES-01).
+DECOY_REPLIES_FIXED = frozenset({"hard-review-decoy-decision-replies"})
 
 
 def tokens(text):
@@ -86,21 +89,25 @@ def test_every_task_declares_task_version(manifest):
     assert len(declared) == 1, "task.toml must declare task_version literally, once"
     assert tomllib.loads(text)["task_version"] == int(declared[0])
     assert int(declared[0]) == (
-        3
-        if manifest.parent.name
-        in {
-            "docs-retry-behavior-diff",
-            "docs-snapshot-new-command",
-            "docs-gym-baseline-keys",
-        }
-        else 2
-        if (
-            manifest.parent.name in SCRUBBED
-            or manifest.parent.name.startswith("docs-")
-            or manifest.parent.name == "coding-toc-large-output"
+        (
+            3
+            if manifest.parent.name
+            in {
+                "docs-retry-behavior-diff",
+                "docs-snapshot-new-command",
+                "docs-gym-baseline-keys",
+            }
+            else 2
+            if (
+                manifest.parent.name in SCRUBBED
+                or manifest.parent.name.startswith("docs-")
+                or manifest.parent.name == "coding-toc-large-output"
+            )
+            else 1
         )
-        else 1
-    ) + (manifest.parent.name in READ_EVIDENCE_REGRADED)
+        + (manifest.parent.name in READ_EVIDENCE_REGRADED)
+        + (manifest.parent.name in DECOY_REPLIES_FIXED)
+    )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
 
