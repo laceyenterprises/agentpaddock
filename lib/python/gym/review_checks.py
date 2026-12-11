@@ -10,9 +10,12 @@ explicitly, since they have no defective file to infer evidence from.
 
 from __future__ import annotations
 
+import ast
+import io
 import json
 import re
 import shlex
+import tokenize
 
 CATEGORIES = (
     "correctness",
@@ -126,6 +129,101 @@ def _outside_single_quotes(command):
     return "".join(kept)
 
 
+_PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?")
+_PYTHON_FLAGS = re.compile(r"-[bBdEiIOPqRsSuvx]+")
+_PYTHON_CODE = re.compile(r"-[bBdEiIOPqRsSuvx]*c(.*)", re.DOTALL)
+_PATH_FIRST_OPEN_MODULES = {
+    "builtins",
+    "io",
+    "codecs",
+    "gzip",
+    "bz2",
+    "lzma",
+    "tarfile",
+}
+_FILE_MODE = re.compile(r"[rwxabt+U]+")
+
+
+def _commands_with_heredocs(call):
+    try:
+        from gym_commands import normalized_commands_with_heredocs
+    except ModuleNotFoundError:
+        from gym.harness_toolcalls import normalized_commands_with_heredocs
+    return normalized_commands_with_heredocs(call)
+
+
+def _inline_python(words, stdin):
+    """Return the visible script for ``-c`` or a heredoc on stdin."""
+    if not words or not _PYTHON.fullmatch(words[0].rsplit("/", 1)[-1]):
+        return None
+    dashdash = False
+    i = 1
+    while i < len(words):
+        word = words[i]
+        i += 1
+        if word == "-":
+            return stdin
+        elif word == "--" and not dashdash:
+            dashdash = True
+        elif dashdash:
+            return None
+        elif match := _PYTHON_CODE.fullmatch(word):
+            if match.group(1):
+                return match.group(1)
+            return words[i] if i < len(words) else None
+        elif word in ("-W", "-X"):
+            i += 1
+        elif not (_PYTHON_FLAGS.fullmatch(word) or word[:2] in ("-W", "-X")):
+            return None
+    return stdin
+
+
+def _file_read_call(node):
+    if not isinstance(node, ast.Call):
+        return False
+    function = node.func
+    if isinstance(function, ast.Name) and function.id == "open":
+        mode_position = 1
+    elif isinstance(function, ast.Attribute):
+        if function.attr in ("read_text", "read_bytes", "readlines"):
+            return True
+        owner = function.value
+        if isinstance(owner, ast.Name) and owner.id in ("fileinput", "linecache"):
+            return True
+        if function.attr != "open":
+            return False
+        # Module functions take a path like the builtin. Path.open already has
+        # its path on the receiver.
+        mode_position = int(isinstance(owner, ast.Name) and owner.id in _PATH_FIRST_OPEN_MODULES)
+    else:
+        return False
+    mode = next((kw.value for kw in node.keywords if kw.arg == "mode"), None)
+    if mode is None and len(node.args) > mode_position:
+        mode = node.args[mode_position]
+        if (
+            mode_position == 0
+            and isinstance(mode, ast.Constant)
+            and isinstance(mode.value, str)
+            and not _FILE_MODE.fullmatch(mode.value)
+        ):
+            return True  # An unknown .open may take a path as its first argument.
+    if isinstance(mode, ast.Constant) and isinstance(mode.value, str):
+        flags = set(mode.value)
+        return not (flags.intersection("wax") and not flags.intersection("r+"))
+    return True
+
+
+def _python_read_text(script):
+    """Return script text without comments when it contains a read call."""
+    try:
+        if not any(_file_read_call(node) for node in ast.walk(ast.parse(script))):
+            return None
+        tokens = tokenize.generate_tokens(io.StringIO(script).readline)
+        return tokenize.untokenize(t for t in tokens if t.type != tokenize.COMMENT)
+    except (SyntaxError, ValueError, RecursionError, tokenize.TokenError):
+        return None
+
+
 def _read_arguments(call):
     name = str(call.get("name", "")).lower().rsplit(".", 1)[-1]
     if name in ("read", "read_file", "readfile", "open_file", "get_file"):
@@ -140,16 +238,12 @@ def _read_arguments(call):
         "shell_command",
         "execute",
     ):
-        try:
-            from gym_commands import normalized_commands
-        except ModuleNotFoundError:
-            from gym.harness_toolcalls import normalized_commands
         # A ``for NAME in WORD ...`` segment binds NAME for later segments of
         # this call only, so a loop body reading "$NAME" names every WORD.
         loops = {}
-        for command in normalized_commands(call):
+        for command, argv, stdin in _commands_with_heredocs(call):
             try:
-                words = shlex.split(command)
+                words = shlex.split(argv)
             except ValueError:
                 continue
             # ``command`` bypasses an alias; do/then/else open a compound body.
@@ -184,6 +278,11 @@ def _read_arguments(call):
                     )
                     if re.search(reference, expanded):
                         yield from bound
+            # ``mentioned`` finds literal paths in scripts with a read call.
+            if (script := _inline_python(words, stdin)) and (
+                text := _python_read_text(script)
+            ):
+                yield text
 
 
 def evaluate(

@@ -303,3 +303,265 @@ def test_read_evidence_keeps_existing_credited_forms_unchanged():
         "/usr/bin/nl -ba src/store.py",
     ]
     assert credited("cat src/store.py src/lease.py") == set(TARGETS)
+
+
+READ_BOTH = (
+    "from pathlib import Path\n"
+    "paths = ['src/store.py', 'src/lease.py']\n"
+    "for path in paths:\n"
+    "    print(Path(path).read_text().splitlines()[:5])\n"
+)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 - <<'PY'\n" + READ_BOTH + "PY",
+        "python3 - <<PY\n" + READ_BOTH + "PY",
+        'python3 - <<"PY"\n' + READ_BOTH + "PY",
+        "python3 -B - <<'PY'\n" + READ_BOTH + "PY",
+        "python3 <<-'PY'\n" + READ_BOTH + "PY",
+        "python3 -I -u - << 'END'\n" + READ_BOTH + "END",
+        "/usr/bin/python3.12 - <<'PY' 2>&1\n" + READ_BOTH + "PY",
+        "python - <<'PY'\n" + READ_BOTH + "PY",
+        "cd /work && python3 - <<'PY'\n" + READ_BOTH + "PY",
+        "bash -lc \"python3 - <<'PY'\n" + READ_BOTH + 'PY"',
+        "python3 -c \"from pathlib import Path; print(Path('src/store.py').read_text(),"
+        " Path('src/lease.py').read_bytes())\"",
+        "python3 -Bc \"print(open('src/store.py').read(), open('src/lease.py').read())\"",
+        '''python3 -c "open('src/store.py', 'r'); open('src/lease.py', 'w+')" <<< "extra"''',
+        '''python3 <<< "extra" -c "open('src/store.py'); open('src/lease.py')"''',
+        "python3 <<-'PY'\n\twith open('src/store.py') as f:\n"
+        "\t    print(f.read())\n\topen('src/lease.py')\n\tPY",
+    ],
+)
+@pytest.mark.parametrize(
+    "tool", ["exec_command", "exec", "shell", "execute", "command_execution"]
+)
+def test_read_evidence_credits_inline_python_that_reads_files(tool, command):
+    key = "cmd" if tool in ("exec_command", "exec") else "command"
+    call = {"name": tool, "arguments": {key: command}}
+    names = {
+        path
+        for path in TARGETS
+        if evaluate([], [call], clean_control=True, read_files=[path])[-1]["ok"]
+    }
+    assert names == set(TARGETS)
+
+
+def test_read_evidence_credits_python_with_statement_and_one_file():
+    assert credited(
+        "python3 - <<'PY'\nwith open('src/store.py') as f:\n    print(f.read())\nPY"
+    ) == {"src/store.py"}
+    assert credited(
+        "python3 - <<'PY'\nfrom pathlib import Path\nPath('src/lease.py').read_text()\nPY"
+    ) == {"src/lease.py"}
+
+
+def test_read_evidence_credits_two_python_heredocs_and_ignores_comments():
+    commands = (
+        "python3 - <<'A'\nprint(open('src/store.py').read())\nA\n"
+        "python3 - <<'B'\n# open('src/lease.py')\nprint(1)\nB"
+    )
+    assert credited(commands) == {"src/store.py"}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # No file-read call: the script only writes.
+        "python3 - <<'PY'\nfrom pathlib import Path\nPath('src/store.py').write_text('x')\nPY",
+        "python3 -c \"from pathlib import Path; Path('src/store.py').write_text('x')\"",
+        "python3 - <<'PY'\nimport os\nos.popen('echo src/store.py')\nPY",
+        '''python3 -c "open('src/store.py', 'w')"''',
+        '''python3 -c "open('src/store.py', mode='ab'); open('src/lease.py', 'x')"''',
+        '''python3 -c "from pathlib import Path; Path('src/store.py').open('w').write('x')"''',
+        "python3 - <<'PY'\nwith open('/tmp/notes.md', mode='w') as f:\n"
+        "    f.write('Check src/store.py and src/lease.py')\nPY",
+        '''python3 -c "# open('src/store.py')\nprint(1)"''',
+        r'''python3 -c "print(\"open('src/store.py')\")"''',
+        '''python3 -c "open('src/store.py'"''',
+        # No target path named literally.
+        'python3 -c "import src.store"',
+        "python3 - <<'PY'\nimport registry\nprint(open('other.py').read())\nPY",
+        "python3 - <<'PY'\nimport json\nfor p in json.load(open('expected_inputs.json')):\n"
+        "    print(open(p).read())\nPY",
+        # The script file's contents are not visible.
+        "python3 tool.py src/store.py",
+        "python3 -B tool.py src/store.py - <<'PY'\nprint(open('x').read())\nPY",
+        "python3 -m pytest src/store.py",
+        "python3 - <<<\"open('src/store.py')\"",
+        # Not a Python interpreter.
+        "python3x - <<'PY'\nprint(open('src/store.py').read())\nPY",
+        "echo \"python3 -c open('src/store.py')\"",
+    ],
+)
+def test_read_evidence_does_not_credit_inline_python_without_a_visible_read(command):
+    assert credited(command) == set()
+
+
+def test_read_evidence_after_the_heredoc_terminator_is_shell_again():
+    script = "python3 - <<'PY'\nprint(open('src/store.py').read())\nPY\n"
+    assert credited(script + "cat src/lease.py") == set(TARGETS)
+    assert credited(script + "echo src/lease.py") == {"src/store.py"}
+    assert credited("python3 - <<'PY'\nprint(1)\nPY\ncat src/lease.py") == {
+        "src/lease.py"
+    }
+    # Text after the terminator is not part of the script.
+    assert credited("python3 - <<'PY'\nprint(1)\nPY\nopen('src/store.py')") == set()
+    assert (
+        credited("python3 - <<'PY'\nprint(open('x'))\nPY\necho src/store.py") == set()
+    )
+
+
+@pytest.mark.parametrize(
+    "suffix", ["| tee src/store.py", "&& echo src/store.py", "; echo src/store.py"]
+)
+def test_read_evidence_keeps_header_commands_out_of_the_script(suffix):
+    assert credited(f"python3 - <<'PY' {suffix}\nopen('other.py')\nPY") == set()
+
+
+@pytest.mark.parametrize("operator", [" && ", " | ", "; ", "\n"])
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_read_evidence_credits_multiple_python_heredocs(operator, wrapped):
+    first_body = "\nopen('src/store.py')\nA"
+    first_header, second_header = "python3 - <<'A'", "python3 - <<'B'"
+    if operator == "\n":
+        command = first_header + first_body + operator + second_header
+    else:
+        command = first_header + operator + second_header + first_body
+    command += "\nopen('src/lease.py')\nB"
+    if wrapped:
+        command = "bash -lc " + shlex.quote(command)
+    assert credited(command) == set(TARGETS)
+
+
+def test_read_evidence_treats_heredoc_body_as_python_only():
+    assert credited(
+        "python3 - <<'PY' # header comment\n"
+        "print(open('other.py').read(), 'don\\'t')\n"
+        "# src/store.py\nPY\necho src/store.py\ncat src/lease.py"
+    ) == {"src/lease.py"}
+    assert credited("python3 - <<'PY'\n" 'msg = """\ncat src/store.py\n"""\nPY') == set()
+    assert credited("cat <<'TEXT'\ncat src/store.py\nTEXT") == set()
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("bash <<'SH'\ncat src/store.py\ncat src/lease.py\nSH", set(TARGETS)),
+        ("sh -s <<'EOF'\nsed -n '1,5p' src/store.py\nEOF", {"src/store.py"}),
+        ("zsh 0<<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
+        ("bash -euo pipefail <<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
+        ("bash -oe pipefail <<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
+        ("bash +eu +o pipefail <<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
+        (
+            "bash --noprofile --norc --login --posix <<'SH'\ncat src/store.py\nSH",
+            {"src/store.py"},
+        ),
+        ("exec bash <<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
+        (
+            "if true; then bash <<'SH'\ncat src/store.py\nSH\nfi",
+            {"src/store.py"},
+        ),
+        ("bash -lc 'cat src/store.py' <<'EOF'\ncat src/lease.py\nEOF", {"src/store.py"}),
+        (
+            'python3 /opt/boundary_steer.py --command "cat src/store.py" '
+            "<<'EOF'\ncat src/lease.py\nEOF",
+            {"src/store.py"},
+        ),
+        (
+            'exec python3 /opt/shell_output_limit.py --bytes 50 --command "cat src/store.py" '
+            "<<'EOF'\ncat src/lease.py\nEOF",
+            {"src/store.py"},
+        ),
+        ("bash script.sh <<'SH'\ncat src/store.py\nSH", set()),
+        ("bash --norc -euo pipefail script.sh <<'SH'\ncat src/store.py\nSH", set()),
+        ("bash -o noexec <<'SH'\ncat src/store.py\nSH", set()),
+        ("exec bash -c 'echo ignored' <<'SH'\ncat src/store.py\nSH", set()),
+        ("bash 3<<'SH'\ncat src/store.py\nSH", set()),
+        ("bash <<'A' <<'B'\ncat src/store.py\nA\ncat src/lease.py\nB", {"src/lease.py"}),
+    ],
+)
+def test_read_evidence_normalizes_shell_heredocs_and_wrappers(command, expected):
+    assert credited(command) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "n=$((1 << (2 + 2)))\ncat src/store.py",
+        "if (( mask << 1 )); then\ncat src/store.py\nfi",
+        "(( mask << 1 || mask << 2 )); cat src/store.py",
+        "n=$((1 << 4)); python3 - <<'PY'\nopen('src/store.py')\nPY",
+    ],
+)
+def test_read_evidence_resumes_after_shell_arithmetic(command):
+    assert credited(command) == {"src/store.py"}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "((cat src/store.py) | head -n 50)",
+        "((cd /work && cat src/store.py) | head)",
+        "((cat src/store.py) | (head))",
+        "((bash <<'SH') | head)\ncat src/store.py\nSH",
+    ],
+)
+def test_read_evidence_splits_nested_subshells(command):
+    assert credited(command) == {"src/store.py"}
+
+
+@pytest.mark.parametrize("module", ["codecs", "gzip", "bz2", "lzma", "tarfile", "io"])
+def test_read_evidence_uses_path_first_module_open_mode(module):
+    write = f'''python3 -c "import {module}; {module}.open('src/store.py', 'w')"'''
+    assert credited(write) == set()
+    call = {
+        "name": "exec_command",
+        "arguments": {"cmd": f'''python3 -c "import {module}; {module}.open('app.py', 'r')"'''},
+    }
+    assert evaluate([], [call], clean_control=True, read_files=["app.py"])[-1]["ok"]
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "import tokenize; print(tokenize.open('app.py').read())",
+        "import os; fd = os.open('app.py', os.O_RDONLY)",
+    ],
+)
+def test_read_evidence_does_not_treat_a_positional_path_as_an_open_mode(script):
+    call = {
+        "name": "exec_command",
+        "arguments": {"cmd": "python3 -c " + shlex.quote(script)},
+    }
+    assert evaluate([], [call], clean_control=True, read_files=["app.py"])[-1]["ok"]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "expected"),
+    [
+        ("'<arg>'", {"src/store.py"}),
+        ("'<<arg' '0<input' \\<arg", {"src/store.py"}),
+        ("3<other", {"src/store.py"}),
+        ("<other", set()),
+        ("0<<<other", set()),
+        ("0>other", set()),
+    ],
+)
+def test_read_evidence_distinguishes_quoted_arguments_from_stdin_redirects(suffix, expected):
+    assert credited(f"python3 - <<'PY' {suffix}\nopen('src/store.py')\nPY") == expected
+
+
+def test_read_evidence_passes_when_only_read_is_one_python_heredoc():
+    call = {
+        "name": "exec_command",
+        "arguments": {"cmd": "python3 - <<'PY'\n" + READ_BOTH + "PY"},
+    }
+    result = evaluate([], [call], clean_control=True, read_files=list(TARGETS))
+    assert next(c for c in result if c["name"] == "read_evidence")["ok"]
+    result = evaluate(
+        [], [call], clean_control=True, read_files=[*TARGETS, "src/other.py"]
+    )
+    assert not next(c for c in result if c["name"] == "read_evidence")["ok"]
