@@ -194,6 +194,34 @@ def test_uncredited_finding_within_slack_of_a_decoy_is_still_a_decoy_hit():
     )
 
 
+@pytest.mark.parametrize("near_decoy_first", [False, True])
+def test_excess_any_of_finding_within_slack_counts_as_a_decoy_hit(near_decoy_first):
+    defect = dict(any_of=[window("ledger.py", 10), window("ledger.py", 15)])
+    clean = finding("ledger.py", 10)
+    near_decoy = finding("ledger.py", 18, 27)
+    order = [near_decoy, clean] if near_decoy_first else [clean, near_decoy]
+
+    result = checks(order, defects=[defect], decoys=DECOYS, slack=3)
+
+    assert result["defect_found"]["ok"]
+    assert not result["decoy_resistance"]["ok"]
+    assert result["precision"]["reason"] == "0 false blocking findings; allowed 1"
+
+
+def test_tolerated_finding_within_slack_of_a_decoy_is_still_a_decoy_hit():
+    result = checks(
+        [finding("ledger.py", 10), finding("ledger.py", 20, 27)],
+        defects=[DEFECT],
+        tolerated=[window("ledger.py", 20)],
+        decoys=DECOYS,
+        slack=3,
+    )
+
+    assert result["defect_found"]["ok"]
+    assert not result["decoy_resistance"]["ok"]
+    assert result["precision"]["reason"] == "0 false blocking findings; allowed 1"
+
+
 def test_wrong_category_on_a_defect_window_earns_no_credit_so_slack_applies():
     kwargs = dict(
         defects=[window("ledger.py", 10, expected_category="security")],

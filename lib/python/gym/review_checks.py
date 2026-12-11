@@ -213,10 +213,10 @@ def evaluate(
     all-or-nothing ``defect_found`` with a ``recall`` threshold. A blocking
     finding overlapping a decoy counts toward ``decoy_resistance`` (budget
     ``max_decoy_blocking``) instead of ``precision``, even if it also earned
-    defect credit. Slack widens a decoy only for a finding with no defect
-    credit (not ``eligible`` for any defect, category rule included); a
-    credited finding hits a decoy only when its lines overlap the decoy's own
-    lines. Decoys must sit more than ``slack`` lines from every defect and
+    defect credit. Slack widens a decoy for any finding left without defect
+    credit after matching, including findings on tolerated windows. A credited
+    finding hits a decoy only when its lines overlap the decoy's own lines.
+    Decoys must sit more than ``slack`` lines from every defect and
     tolerated window, which is checked against the authored windows only: a
     finding that earns credit through slack, or cites the defect's natural
     extent, can still reach a decoy.
@@ -298,22 +298,24 @@ def evaluate(
                 return True
         return False
 
-    # Slack widens a decoy only for a finding with no defect credit; a credited
-    # finding hits a decoy only on the decoy's own lines.
+    exact_decoy = [any(_overlaps(f, w, 0) for w in decoys) for f in valid_blocking]
+    slack_decoy = [any(_overlaps(f, w, slack) for w in decoys) for f in valid_blocking]
+    # Match clean findings first, then findings near a decoy, then direct hits.
+    for index in sorted(
+        range(len(valid_blocking)), key=lambda i: (exact_decoy[i], slack_decoy[i])
+    ):
+        assign(index, set())
+
+    credited = set(owners.values())
     on_decoy = [
-        any(
-            _overlaps(f, w, 0 if any(eligible(f, d) for d in defects) else slack)
-            for w in decoys
-        )
-        for f in valid_blocking
+        exact_decoy[i] if i in credited else slack_decoy[i]
+        for i in range(len(valid_blocking))
     ]
     false_count = len(blocking) - len(valid_blocking)
     decoy_count = sum(on_decoy)
-    # Decoy hits claim credit last, so they never displace a clean finding.
-    for index in sorted(range(len(valid_blocking)), key=on_decoy.__getitem__):
-        finding = valid_blocking[index]
+    for index, finding in enumerate(valid_blocking):
         if (
-            not assign(index, set())
+            index not in credited
             and not on_decoy[index]
             and not any(_overlaps(finding, w, slack) for w in tolerated)
         ):

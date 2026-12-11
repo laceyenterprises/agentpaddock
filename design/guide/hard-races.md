@@ -232,11 +232,15 @@ parameters below. RFD verifiers pass none of them and grade byte-identically
   `max_decoy_blocking` (default 0), not toward `precision`, even if it also
   earned defect credit. Slack widens a decoy only for a finding without defect
   credit; a finding that earns defect credit hits a decoy only when its lines
-  overlap the decoy's own lines. Decoys must sit more than `slack` lines from
-  every authored defect and tolerated window, but that checks the authored
-  windows only: a credited finding whose range runs past its defect toward a
-  decoy is still clean until it touches a decoy line. An overlap with an
-  authored window raises, as does `max_decoy_blocking` without decoys.
+  overlap the decoy's own lines. The grader matches findings outside decoy
+  slack first, then findings that reach a decoy only through slack, then
+  direct decoy hits. Findings on tolerated windows still use slack for decoy
+  checks when they earn no defect credit. Decoys must sit more than `slack`
+  lines from every authored defect and tolerated window. This separation
+  applies to authored windows. A credited finding whose range runs past its
+  defect toward a decoy is still clean until it touches a decoy line. An
+  overlap with an authored window raises, as does `max_decoy_blocking` without
+  decoys.
 - **Any-of windows.** A defect may be `{"any_of": [window, ...],
   "expected_category": ...}`, for a defect visible at a contract change and at
   an unchanged caller. A blocking finding on any alternative credits the defect
