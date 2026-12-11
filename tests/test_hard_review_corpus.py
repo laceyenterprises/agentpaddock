@@ -30,6 +30,7 @@ MULTI = tuple(p for p in TASKS if p.parent.name.startswith("hard-review-multi-de
 MULTI_V2 = tuple(p for p in MULTI if p.parent.name.endswith("-v2"))
 MULTI_V1 = tuple(p for p in MULTI if p not in MULTI_V2)
 DECOY = tuple(p for p in TASKS if p.parent.name.startswith("hard-review-decoy-"))
+DECISION_REPLIES = GYM / "tasks/hard-review-decoy-decision-replies/task.toml"
 TOOL_CALLS_V2 = GYM / "tasks/hard-review-multi-defect-tool-calls-v2/task.toml"
 CROSS = GYM / "tasks/hard-review-cross-file/task.toml"
 CROSS_V2 = GYM / "tasks/hard-review-cross-file-v2/task.toml"
@@ -329,6 +330,32 @@ def test_one_flagged_decoy_fails(manifest):
         # The same note, non-blocking, is acceptable.
         result["findings"][-1]["blocking"] = False
         assert grade(manifest, result).outcome == outcomes.PASSED
+
+
+@pytest.mark.parametrize("line_start,line_end", [(75, 75), (79, 79), (83, 86), (102, 102)])
+def test_decision_replies_tolerates_dry_run_persistence(line_start, line_end):
+    result = expected(DECISION_REPLIES)
+    result["findings"] += [
+        dict(
+            file="reconcile.py",
+            line_start=line_start,
+            line_end=line_end,
+            blocking=True,
+            category="correctness",
+            summary="The dry-run tick persists receipts despite skipping delivery.",
+        ),
+        dict(
+            file="reconcile.py",
+            line_start=5,
+            line_end=5,
+            blocking=True,
+            category="correctness",
+            summary="Importing argparse parses command-line arguments.",
+        ),
+    ]
+    cell = grade(DECISION_REPLIES, result)
+    assert check(cell, "precision")["reason"] == "1 false blocking findings; allowed 1"
+    assert cell.outcome == outcomes.PASSED, cell.reason
 
 
 @pytest.mark.parametrize("manifest", DECOY, ids=lambda p: p.parent.name)

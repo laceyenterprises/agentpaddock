@@ -37,8 +37,9 @@ READ_EVIDENCE_REGRADED = frozenset(
         "review-stale-lock-recovery",
     }
 )
-# Regraded once when the decision-replies fixture honoured its write-once record
-# contract and the dry-run finding became tolerated (DECOYREPLIES-01).
+# Version 3 fixed the fixture's write-once record and added tolerance for the
+# dry-run finding (DECOYREPLIES-01).
+# Version 4 extends dry-run tolerance to the replay and paging calls in tick().
 DECOY_REPLIES_FIXED = frozenset({"hard-review-decoy-decision-replies"})
 
 
@@ -106,7 +107,7 @@ def test_every_task_declares_task_version(manifest):
             else 1
         )
         + (manifest.parent.name in READ_EVIDENCE_REGRADED)
-        + (manifest.parent.name in DECOY_REPLIES_FIXED)
+        + 2 * (manifest.parent.name in DECOY_REPLIES_FIXED)
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
