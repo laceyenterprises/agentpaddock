@@ -191,6 +191,14 @@
       "excludes": null,
       "summary": "Rows that never launched (a dispatch the fleet refused, or a task its taint gate skipped) got a new id in each dated eval-bench export, so the 2026-11-18 results repeated 195 such rows already published with the 2026-10-29 results. A never-launched row now keeps the id it was first published under.",
       "boundary": "195 never-launched rows are removed from the 2026-11-18 results. They were never scored, so no pass rate, score or rank changes; the total row count, that document's record count and each board's excluded-row count drop."
+    },
+    {
+      "id": "DECOYEXACT-01",
+      "date": "2026-12-11",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "A review finding that earns defect credit now counts as a decoy hit only when its own lines overlap the decoy's lines. Slack still widens a decoy for a finding that earns no defect credit. Before, every blocking finding was tested against decoys widened by slack, so a correct finding whose range ran a few lines past the authored defect window toward a nearby decoy was counted as a decoy hit and failed decoy_resistance, though it never touched the decoy and made no claim about it.",
+      "boundary": "No published verdict, score, task version or price changes in this change. Results graded earlier on tasks with decoys were graded under the previous rule."
     }
   ],
   "schema": "paddock-changelog/v1"

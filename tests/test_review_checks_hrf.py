@@ -86,7 +86,11 @@ DECOYS = [window("ledger.py", 30, 32), window("writer.py", 5)]
 def test_decoy_hit_within_budget_and_one_over():
     hits = [finding("ledger.py", 10), finding("ledger.py", 31)]
     within = checks(
-        hits, defects=[DEFECT], decoys=DECOYS, max_decoy_blocking=1, max_false_blocking=0
+        hits,
+        defects=[DEFECT],
+        decoys=DECOYS,
+        max_decoy_blocking=1,
+        max_false_blocking=0,
     )
     assert within["decoy_resistance"] == dict(
         name="decoy_resistance",
@@ -105,13 +109,18 @@ def test_decoy_hit_within_budget_and_one_over():
         max_false_blocking=0,
     )
     assert not over["decoy_resistance"]["ok"]
-    assert over["decoy_resistance"]["reason"] == "2 blocking findings on 2 decoys; budget 1"
+    assert (
+        over["decoy_resistance"]["reason"]
+        == "2 blocking findings on 2 decoys; budget 1"
+    )
     assert over["precision"]["ok"]
 
 
 def test_default_decoy_budget_is_zero_and_nonblocking_decoy_notes_are_free():
     result = checks(
-        [finding("ledger.py", 10), finding("ledger.py", 31)], defects=[DEFECT], decoys=DECOYS
+        [finding("ledger.py", 10), finding("ledger.py", 31)],
+        defects=[DEFECT],
+        decoys=DECOYS,
     )
     assert not result["decoy_resistance"]["ok"]
     note = finding("ledger.py", 31, blocking=False)
@@ -122,7 +131,10 @@ def test_default_decoy_budget_is_zero_and_nonblocking_decoy_notes_are_free():
 
 def test_decoy_hit_on_clean_control():
     result = checks(
-        [finding("ledger.py", 31)], clean_control=True, read_files=["ledger.py"], decoys=DECOYS
+        [finding("ledger.py", 31)],
+        clean_control=True,
+        read_files=["ledger.py"],
+        decoys=DECOYS,
     )
     assert not result["no_blocking"]["ok"]
     assert not result["decoy_resistance"]["ok"]
@@ -140,9 +152,81 @@ def test_decoy_hits_never_displace_a_clean_finding():
     broad, precise = finding("ledger.py", 8, 31), finding("ledger.py", 10)
     for order in ([broad, precise], [precise, broad]):
         result = checks(
-            order, defects=[DEFECT], decoys=DECOYS, max_decoy_blocking=1, max_false_blocking=0
+            order,
+            defects=[DEFECT],
+            decoys=DECOYS,
+            max_decoy_blocking=1,
+            max_false_blocking=0,
         )
         assert all(c["ok"] for c in result.values()), result
+
+
+def test_credited_finding_reaching_a_decoy_only_through_slack_is_clean():
+    result = checks(
+        [finding("ledger.py", 10, 27)],
+        defects=[DEFECT],
+        decoys=DECOYS,
+        slack=3,
+        max_false_blocking=0,
+    )
+    assert result["defect_found"]["ok"]
+    assert result["decoy_resistance"]["ok"]
+    assert result["precision"]["ok"]
+
+
+def test_credited_finding_touching_a_decoy_line_is_a_decoy_hit():
+    result = checks(
+        [finding("ledger.py", 10, 30)], defects=[DEFECT], decoys=DECOYS, slack=3
+    )
+    assert result["defect_found"]["ok"]
+    assert not result["decoy_resistance"]["ok"]
+
+
+def test_uncredited_finding_within_slack_of_a_decoy_is_still_a_decoy_hit():
+    result = checks(
+        [finding("ledger.py", 20, 27)], defects=[DEFECT], decoys=DECOYS, slack=3
+    )
+    assert not result["defect_found"]["ok"]
+    assert not result["decoy_resistance"]["ok"]
+    assert (
+        result["decoy_resistance"]["reason"]
+        == "1 blocking findings on 2 decoys; budget 0"
+    )
+
+
+def test_wrong_category_on_a_defect_window_earns_no_credit_so_slack_applies():
+    kwargs = dict(
+        defects=[window("ledger.py", 10, expected_category="security")],
+        decoys=DECOYS,
+        slack=3,
+        enforce_category=True,
+    )
+    wrong = checks([finding("ledger.py", 10, 27, category="correctness")], **kwargs)
+    assert not wrong["defect_found"]["ok"]
+    assert not wrong["decoy_resistance"]["ok"]
+    right = checks([finding("ledger.py", 10, 27, category="security")], **kwargs)
+    assert right["defect_found"]["ok"]
+    assert right["decoy_resistance"]["ok"]
+
+
+def test_any_of_defect_range_running_toward_a_decoy_matches_the_real_task_shape():
+    defect = dict(
+        any_of=[
+            window("tool_calls.py", 154, 158),
+            window("tool_calls.py", 174),
+            window("tool_calls.py", 199),
+        ]
+    )
+    kwargs = dict(defects=[defect], decoys=[window("tool_calls.py", 208, 209)], slack=3)
+    passing = checks(
+        [finding("tool_calls.py", 199, 207)], max_false_blocking=0, **kwargs
+    )
+    assert passing["defect_found"]["ok"]
+    assert passing["decoy_resistance"]["ok"]
+    assert passing["precision"]["ok"]
+    failing = checks([finding("tool_calls.py", 199, 209)], **kwargs)
+    assert failing["defect_found"]["ok"]
+    assert not failing["decoy_resistance"]["ok"]
 
 
 @pytest.mark.parametrize(
@@ -159,7 +243,10 @@ def test_decoy_overlapping_an_author_window_raises(decoy):
         evaluate(
             [],
             CALLS,
-            defects=[DEFECT, {"any_of": [window("ledger.py", 60), window("writer.py", 20)]}],
+            defects=[
+                DEFECT,
+                {"any_of": [window("ledger.py", 60), window("writer.py", 20)]},
+            ],
             tolerated=[window("caller.py", 50)],
             decoys=[decoy],
         )
@@ -223,7 +310,9 @@ def test_any_of_assignment_is_order_free():
 
 @pytest.mark.parametrize("reverse_defects", [False, True])
 @pytest.mark.parametrize("reverse_findings", [False, True])
-def test_category_enforcement_distinguishes_overlapping_defects(reverse_defects, reverse_findings):
+def test_category_enforcement_distinguishes_overlapping_defects(
+    reverse_defects, reverse_findings
+):
     defects = [
         {
             "any_of": [window("ledger.py", 10), window("ledger.py", 40)],
@@ -250,7 +339,9 @@ def test_category_enforcement_distinguishes_overlapping_defects(reverse_defects,
     ]
     if reverse_findings:
         correct.reverse()
-    strict = checks(correct, defects=defects, enforce_category=True, max_false_blocking=0)
+    strict = checks(
+        correct, defects=defects, enforce_category=True, max_false_blocking=0
+    )
     assert strict["defect_found"]["ok"] and strict["precision"]["ok"]
 
 
@@ -263,7 +354,9 @@ def test_category_enforcement_uses_declared_category(category_source):
     elif category_source == "defect":
         defect["expected_category"] = "security"
         kwargs["expected_category"] = "correctness"
-    result = checks([finding("ledger.py", 10)], defects=[defect], enforce_category=True, **kwargs)
+    result = checks(
+        [finding("ledger.py", 10)], defects=[defect], enforce_category=True, **kwargs
+    )
     assert result["defect_found"]["ok"] == (category_source == "unspecified")
 
 
@@ -355,7 +448,10 @@ def test_flag_everything_fails_on_a_long_diff():
     assert not result["decoy_resistance"]["ok"]
     assert not result["precision"]["ok"]
     # One whole-file finding per defect still lands on the decoys.
-    broad = [finding(file, 1, 400) for file in ("ledger.py", "ledger.py", "writer.py", "caller.py")]
+    broad = [
+        finding(file, 1, 400)
+        for file in ("ledger.py", "ledger.py", "writer.py", "caller.py")
+    ]
     result = checks(broad, **task)
     assert result["recall"]["ok"]
     assert not result["decoy_resistance"]["ok"]

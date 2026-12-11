@@ -62,7 +62,9 @@ def _overlaps(finding, window, slack):
     start, end = _range(finding)
     low, high = _range(window)
     return (
-        finding["file"] == window["file"] and start <= high + slack and end >= max(1, low - slack)
+        finding["file"] == window["file"]
+        and start <= high + slack
+        and end >= max(1, low - slack)
     )
 
 
@@ -76,8 +78,12 @@ def _alternatives(defect):
     if not isinstance(alternatives, list) or not alternatives:
         raise ValueError("any_of must be a nonempty list of windows")
     for window in alternatives:
-        if not isinstance(window, dict) or {"any_of", "expected_category"} & set(window):
-            raise ValueError("any_of alternatives are plain windows; categorize the defect")
+        if not isinstance(window, dict) or {"any_of", "expected_category"} & set(
+            window
+        ):
+            raise ValueError(
+                "any_of alternatives are plain windows; categorize the defect"
+            )
     return tuple(alternatives)
 
 
@@ -199,15 +205,21 @@ def evaluate(
     """Return gv.check-compatible dicts; use ``record`` to emit them.
 
     Only read-like tools and read command segments count as read evidence.
-    Slack widens defect, tolerated and decoy windows consistently.
+    Slack widens defect and tolerated windows, and decoy windows for findings
+    without defect credit.
     Invalid author windows raise; malformed submissions fail a required check.
 
     The defaults grade exactly as RFD shipped. ``min_recall`` replaces the
     all-or-nothing ``defect_found`` with a ``recall`` threshold. A blocking
     finding overlapping a decoy counts toward ``decoy_resistance`` (budget
     ``max_decoy_blocking``) instead of ``precision``, even if it also earned
-    defect credit. Decoys must sit more than ``slack`` lines from every defect
-    and tolerated window, so a finding on a defect window never hits a decoy.
+    defect credit. Slack widens a decoy only for a finding with no defect
+    credit (not ``eligible`` for any defect, category rule included); a
+    credited finding hits a decoy only when its lines overlap the decoy's own
+    lines. Decoys must sit more than ``slack`` lines from every defect and
+    tolerated window, which is checked against the authored windows only: a
+    finding that earns credit through slack, or cites the defect's natural
+    extent, can still reach a decoy.
     ``enforce_category`` restricts defect credit to its declared category; by
     default category mismatches remain advisory for existing tasks.
     """
@@ -230,7 +242,10 @@ def evaluate(
         if clean_control:
             raise ValueError("clean controls cannot set min_recall")
     for window in (*defects, *tolerated):
-        if window.get("expected_category", expected_category) not in (*CATEGORIES, None):
+        if window.get("expected_category", expected_category) not in (
+            *CATEGORIES,
+            None,
+        ):
             raise ValueError("unknown window category")
     if any("any_of" in window for window in tolerated):
         raise ValueError("tolerated windows cannot use any_of")
@@ -242,14 +257,19 @@ def evaluate(
     for decoy in decoys:
         _range(decoy)
         if any(_overlaps(decoy, window, slack) for window in author):
-            raise ValueError("decoy windows must not overlap defect or tolerated windows")
+            raise ValueError(
+                "decoy windows must not overlap defect or tolerated windows"
+            )
     valid = []
     for finding in findings:
         try:
             _range(finding)
         except ValueError:
             continue
-        if type(finding.get("blocking")) is bool and finding.get("category") in CATEGORIES:
+        if (
+            type(finding.get("blocking")) is bool
+            and finding.get("category") in CATEGORIES
+        ):
             valid.append(finding)
     # Invalid findings cannot earn matching credit or disappear from clean
     # controls. Their required check fails even alongside an otherwise valid hit.
@@ -278,7 +298,15 @@ def evaluate(
                 return True
         return False
 
-    on_decoy = [any(_overlaps(f, w, slack) for w in decoys) for f in valid_blocking]
+    # Slack widens a decoy only for a finding with no defect credit; a credited
+    # finding hits a decoy only on the decoy's own lines.
+    on_decoy = [
+        any(
+            _overlaps(f, w, 0 if any(eligible(f, d) for d in defects) else slack)
+            for w in decoys
+        )
+        for f in valid_blocking
+    ]
     false_count = len(blocking) - len(valid_blocking)
     decoy_count = sum(on_decoy)
     # Decoy hits claim credit last, so they never displace a clean finding.
@@ -336,7 +364,10 @@ def evaluate(
         add(
             "category",
             all(
-                any(f["category"] == d.get("expected_category", expected_category) for f in hits)
+                any(
+                    f["category"] == d.get("expected_category", expected_category)
+                    for f in hits
+                )
                 for d, hits in categorized
             ),
             "matched findings use the expected categories",
