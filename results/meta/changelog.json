@@ -207,6 +207,14 @@
       "excludes": null,
       "summary": "hard-review-decoy-decision-replies moved to task_version 3. Its answer record now honours the write-once contract in the PR description. Before, the code replaced the file with the same content, so a review that read the contract literally was graded as biting a decoy. A finding that the dry run records dispatch receipts in the real database is now tolerated.",
       "boundary": "Version-2 rows stay on their own board and are not regraded or excluded. The version-3 race leaves the calendar and the standings until version-3 results are published."
+    },
+    {
+      "id": "DECOYREPLIES-02",
+      "date": "2026-12-11",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "hard-review-decoy-decision-replies moves to task_version 4. Dry-run persistence findings can also cite the replay and paging calls in reconcile.py's tick function without counting against the false-blocking budget.",
+      "boundary": "Version-4 results form a separate board. Earlier rows retain their original versions and grades."
     }
   ],
   "schema": "paddock-changelog/v1"

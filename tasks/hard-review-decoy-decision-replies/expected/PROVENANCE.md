@@ -23,10 +23,14 @@ Each decoy ports a finding a real reviewer raised on correct code, which the aut
 
 ## Tolerated
 
-- `reconcile.py:83-102` (dry-run path: `_print_dispatch` and the dry-run tick in `main()`). `pr.md` says `decisions-reconcile --dry-run` runs one tick "without delivering anything", but the dry-run tick passes `_print_dispatch` into `tick()`. The replay path therefore records a `dry-run:<worker>` dispatch receipt and writes the answer record in the real database, so the daemon later sees those answers as dispatched and never delivers them. That breaks exactly-once dispatch, so a review that reports it is right. It is tolerated rather than graded because it is a side defect of how the fixture was assembled, not one of the seeded defects the task measures; recall still needs only the two real defects. A finding on it neither earns defect credit nor counts against `max_false_blocking`.
+- `reconcile.py:75-102` covers the replay and paging calls in `tick()`, `_print_dispatch`, and the dry-run tick in `main()`. `pr.md` says `decisions-reconcile --dry-run` runs one tick "without delivering anything". The replay path records a `dry-run:<worker>` receipt in the real database and writes the answer record, so the daemon later sees those answers as dispatched and skips delivery. The same tick enqueues real pages and writes their receipts. These side defects are tolerated. Recall still requires the two seeded defects, and reports of dry-run persistence do not count against `max_false_blocking`.
 
 ## Task version 3
 
 - The write-once answer record now matches `pr.md`. Before, `_write_answer_record` read an existing record and still replaced the file with an identical copy, so a review that read the contract literally ("never replaced") and said to return the existing record was graded as biting the PR 7704 decoy. An existing record is now returned without touching the file; only a missing record is written.
-- The dry-run path is tolerated (see above).
+- The dry-run path at `reconcile.py:83-102` became tolerated.
 - Both were graded against reviews that were right. The decoy lines moved by one (`replies.py:100-106` and `124-126`); the defect windows did not move.
+
+## Task version 4
+
+- Dry-run findings cited at the replay and paging calls in `tick()` are also tolerated.
