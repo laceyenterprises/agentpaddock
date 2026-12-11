@@ -223,6 +223,14 @@
       "excludes": null,
       "summary": "hard-review-decoy-decision-replies moved to task_version 5. Two real gaps in its staged code are now tolerated instead of graded as false blocking findings: the deadline-receipt writer does not create its directory on a fresh state root, and a failure after the dispatch commit leaves a dispatched decision with no answer record. The staged code is unchanged.",
       "boundary": "Version-4 and earlier rows stay on their own boards and are not regraded or excluded. The race stays off the calendar until version-5 results are published."
+    },
+    {
+      "id": "CLEANLONG-01",
+      "date": "2026-12-11",
+      "kind": "task",
+      "excludes": null,
+      "summary": "hard-review-clean-long moved to task_version 3. The clean control's staged code honoured only one of two promises in its PR description: a critical alert could be suppressed by an earlier matching warning, and dedupe memory never shrank. The description also left out an API move. The code and description now agree.",
+      "boundary": "Version-2 and earlier rows stay on their own board and are not regraded or excluded. The race stays off the calendar until version-3 results are published."
     }
   ],
   "schema": "paddock-changelog/v1"

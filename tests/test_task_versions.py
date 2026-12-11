@@ -43,6 +43,8 @@ READ_EVIDENCE_REGRADED = frozenset(
 DECOY_REPLIES_FIXED = frozenset({"hard-review-decoy-decision-replies"})
 # Version 5 tolerates two real crash-consistency gaps in the staged code (DECOYREPLIES-03).
 DECOY_REPLIES_GAPS_TOLERATED = frozenset({"hard-review-decoy-decision-replies"})
+# Version 3 makes the clean control honour its own PR description (CLEANLONG-01).
+CLEAN_LONG_HONOURS_PR = frozenset({"hard-review-clean-long"})
 
 
 def tokens(text):
@@ -111,6 +113,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in READ_EVIDENCE_REGRADED)
         + 2 * (manifest.parent.name in DECOY_REPLIES_FIXED)
         + (manifest.parent.name in DECOY_REPLIES_GAPS_TOLERATED)
+        + (manifest.parent.name in CLEAN_LONG_HONOURS_PR)
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
