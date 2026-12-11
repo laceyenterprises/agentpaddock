@@ -126,6 +126,119 @@ def _outside_single_quotes(command):
     return "".join(kept)
 
 
+_PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?")
+_PYTHON_FLAGS = re.compile(r"-[bBdEiIOPqRsSuvx]+")
+_PYTHON_CODE = re.compile(r"-[bBdEiIOPqRsSuvx]*c(.*)", re.DOTALL)
+_REDIRECT = re.compile(r"(?:\d+|&)?(?:>>?|<)&?(.*)", re.DOTALL)
+_FILE_READ = re.compile(
+    r"(?<![\w])open\s*\(|\.(?:read_text|read_bytes|open|readlines)\s*\("
+    r"|(?<![\w])(?:fileinput|linecache)\."
+)
+
+
+def _normalized_commands(call):
+    try:
+        from gym_commands import normalized_commands
+    except ModuleNotFoundError:
+        from gym.harness_toolcalls import normalized_commands
+    return normalized_commands(call)
+
+
+def _inline_python(words):
+    """Classify an interpreter command: ``("code", script)`` for ``-c``,
+    ``("heredoc", tag)`` for a script on stdin, else ``None`` (a script file,
+    ``-m`` or no inline script at all)."""
+    while words and words[0] in ("command", "do", "then", "else"):
+        words = words[1:]
+    if not words or not _PYTHON.fullmatch(words[0].rsplit("/", 1)[-1]):
+        return None
+    code = tag = None
+    args = dashdash = False
+    i = 1
+    while i < len(words):
+        word = words[i]
+        i += 1
+        if word.startswith("<<<"):
+            return None
+        if word.startswith("<<"):
+            tag = word[2:].removeprefix("-")
+            if not tag and i < len(words):
+                tag = words[i]
+                i += 1
+        elif redirect := _REDIRECT.fullmatch(word):
+            i += not redirect.group(1)
+        elif args:
+            continue
+        elif word == "-":
+            args = True
+        elif word == "--" and not dashdash:
+            dashdash = True
+        elif dashdash:
+            return None
+        elif match := _PYTHON_CODE.fullmatch(word):
+            if match.group(1):
+                code = match.group(1)
+            elif i < len(words):
+                code = words[i]
+                i += 1
+            args = True
+        elif word in ("-W", "-X"):
+            i += 1
+        elif not (_PYTHON_FLAGS.fullmatch(word) or word[:2] in ("-W", "-X")):
+            return None
+    if code is not None:
+        return "code", code
+    return ("heredoc", tag) if tag else None
+
+
+def _unfold_heredocs(commands):
+    """One segment per line for a Python heredoc a harness kept as one segment."""
+    for command in commands:
+        first, newline, rest = command.partition("\n")
+        try:
+            inline = _inline_python(shlex.split(first)) if newline else None
+        except ValueError:
+            inline = None
+        if inline is None or inline[0] != "heredoc":
+            yield command
+            continue
+        lines = [line.strip() for line in rest.split("\n")]
+        end = lines.index(inline[1]) if inline[1] in lines else len(lines)
+        yield first.strip()
+        yield from (line for line in lines[:end] if line)
+        if end < len(lines):
+            yield inline[1]
+            after = "\n".join(lines[end + 1 :])
+            yield from _normalized_commands({"arguments": {"cmd": after}})
+
+
+def _inline_python_scripts(commands):
+    """Yield the inline Python scripts in a call that call a file-read function.
+
+    A heredoc body runs from the segment after the interpreter segment up to the
+    segment that is exactly the terminator; segments after it are shell again.
+    """
+    i = 0
+    while i < len(commands):
+        try:
+            words = shlex.split(commands[i])
+        except ValueError:
+            words = []
+        i += 1
+        inline = _inline_python(words)
+        if inline is None:
+            continue
+        kind, script = inline
+        if kind == "heredoc":
+            start = i
+            while i < len(commands) and commands[i].strip() != script:
+                i += 1
+            script = "\n".join(commands[start:i])
+            i += 1
+        if _FILE_READ.search(script):
+            yield script
+
+
 def _read_arguments(call):
     name = str(call.get("name", "")).lower().rsplit(".", 1)[-1]
     if name in ("read", "read_file", "readfile", "open_file", "get_file"):
@@ -140,14 +253,11 @@ def _read_arguments(call):
         "shell_command",
         "execute",
     ):
-        try:
-            from gym_commands import normalized_commands
-        except ModuleNotFoundError:
-            from gym.harness_toolcalls import normalized_commands
+        commands = list(_unfold_heredocs(_normalized_commands(call)))
         # A ``for NAME in WORD ...`` segment binds NAME for later segments of
         # this call only, so a loop body reading "$NAME" names every WORD.
         loops = {}
-        for command in normalized_commands(call):
+        for command in commands:
             try:
                 words = shlex.split(command)
             except ValueError:
@@ -184,6 +294,9 @@ def _read_arguments(call):
                     )
                     if re.search(reference, expanded):
                         yield from bound
+        # An inline Python script that reads files is read evidence for the
+        # paths it names literally; ``mentioned`` finds them in the script text.
+        yield from _inline_python_scripts(commands)
 
 
 def evaluate(

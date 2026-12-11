@@ -2494,7 +2494,9 @@ def test_races_build_one_page_per_calendar_race(tmp_path):
         assert site_races.race_file(race) in real
         assert "still racing" not in real[site_races.race_file(race)]
     assert "still racing" not in real["paddock.js"]
-    decoy = json.loads(real["data/races/hard-review-decoy-job-leases.json"])
+    # A race that review_checks does not grade: the hard-review races leave the
+    # calendar until results are published at their new task versions.
+    decoy = json.loads(real["data/races/hard-fix-cross-file.json"])
     page = real[site_races.race_file(decoy["id"])]
     runs = decoy["funnel"]["runs"]
     subs = decoy["checkpointSubmissions"]
@@ -4918,7 +4920,10 @@ def test_the_built_learn_page_embeds_the_view_of_its_own_drivers_json(tmp_path):
     # The committed results build too, with real ladders and cars.
     real = build_site.build(lb.DEFAULT_RESULTS)
     view = _embedded_view(real["learn/index.html"])
-    assert view["engineMap"]["ladders"] and view["cars"]["sets"]
+    # Ladders compare hard-review runs, which leave the calendar until results
+    # are published at the new task versions; the view still follows the data.
+    assert view == learn.view(json.loads(real["data/drivers.json"]))
+    assert view["cars"]["sets"]
 
 
 def test_best_level_is_the_highest_lower_bound_not_the_highest_rate():
@@ -5568,7 +5573,8 @@ def test_committed_hard_review_lesson_reads_the_challenge_data(committed_pages):
         row["challenge"]: row
         for row in json.loads(files["data/races.json"])["challenges"]
     }
-    review, fix = rows["hard-review"], rows.get("hard-fix")
+    # Hard review is absent until results are published at its new task versions.
+    review, fix = rows.get("hard-review"), rows.get("hard-fix")
     hardest = min(rows.values(), key=lambda row: row["rate"])
     panel = _review_panel(list(rows.values()))
     assert panel in files["index.html"]

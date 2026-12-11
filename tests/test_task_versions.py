@@ -47,6 +47,8 @@ DECOY_REPLIES_GAPS_TOLERATED = frozenset({"hard-review-decoy-decision-replies"})
 CLEAN_LONG_HONOURS_PR = frozenset({"hard-review-clean-long"})
 # Version 3 tolerates two real gaps in the staged code (CROSSFILEV2-01).
 CROSS_V2_GAPS_TOLERATED = frozenset({"hard-review-cross-file-v2"})
+# Regraded once when read_evidence began crediting inline Python reads (READEV-02).
+INLINE_PYTHON_READS_CREDITED = READ_EVIDENCE_REGRADED
 
 
 def tokens(text):
@@ -87,6 +89,7 @@ def test_read_evidence_regrade_covers_every_review_checks_verifier():
         if "review_checks" in verifier.read_text()
     }
     assert users == READ_EVIDENCE_REGRADED
+    assert users == INLINE_PYTHON_READS_CREDITED
 
 
 @pytest.mark.parametrize("manifest", MANIFESTS, ids=lambda p: p.parent.name)
@@ -117,6 +120,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in DECOY_REPLIES_GAPS_TOLERATED)
         + (manifest.parent.name in CLEAN_LONG_HONOURS_PR)
         + (manifest.parent.name in CROSS_V2_GAPS_TOLERATED)
+        + (manifest.parent.name in INLINE_PYTHON_READS_CREDITED)
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

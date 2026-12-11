@@ -303,3 +303,128 @@ def test_read_evidence_keeps_existing_credited_forms_unchanged():
         "/usr/bin/nl -ba src/store.py",
     ]
     assert credited("cat src/store.py src/lease.py") == set(TARGETS)
+
+
+READ_BOTH = (
+    "from pathlib import Path\n"
+    "paths = ['src/store.py', 'src/lease.py']\n"
+    "for path in paths:\n"
+    "    print(Path(path).read_text().splitlines()[:5])\n"
+)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 - <<'PY'\n" + READ_BOTH + "PY",
+        "python3 - <<PY\n" + READ_BOTH + "PY",
+        'python3 - <<"PY"\n' + READ_BOTH + "PY",
+        "python3 -B - <<'PY'\n" + READ_BOTH + "PY",
+        "python3 <<-'PY'\n" + READ_BOTH + "PY",
+        "python3 -I -u - << 'END'\n" + READ_BOTH + "END",
+        "/usr/bin/python3.12 - <<'PY' 2>&1\n" + READ_BOTH + "PY",
+        "python - <<'PY'\n" + READ_BOTH + "PY",
+        "cd /work && python3 - <<'PY'\n" + READ_BOTH + "PY",
+        "bash -lc \"python3 - <<'PY'\n" + READ_BOTH + 'PY"',
+        "python3 -c \"from pathlib import Path; print(Path('src/store.py').read_text(),"
+        " Path('src/lease.py').read_bytes())\"",
+        "python3 -Bc \"print(open('src/store.py').read(), open('src/lease.py').read())\"",
+    ],
+)
+@pytest.mark.parametrize(
+    "tool", ["exec_command", "exec", "shell", "execute", "command_execution"]
+)
+def test_read_evidence_credits_inline_python_that_reads_files(tool, command):
+    key = "cmd" if tool in ("exec_command", "exec") else "command"
+    call = {"name": tool, "arguments": {key: command}}
+    names = {
+        path
+        for path in TARGETS
+        if evaluate([], [call], clean_control=True, read_files=[path])[-1]["ok"]
+    }
+    assert names == set(TARGETS)
+
+
+def test_read_evidence_credits_python_with_statement_and_one_file():
+    assert credited(
+        "python3 - <<'PY'\nwith open('src/store.py') as f:\n    print(f.read())\nPY"
+    ) == {"src/store.py"}
+    assert credited(
+        "python3 - <<'PY'\nfrom pathlib import Path\nPath('src/lease.py').read_text()\nPY"
+    ) == {"src/lease.py"}
+
+
+def test_read_evidence_credits_two_python_heredocs_and_ignores_comments():
+    commands = (
+        "python3 - <<'A'\nprint(open('src/store.py').read())\nA\n"
+        "python3 - <<'B'\n# open('src/lease.py')\nprint(1)\nB"
+    )
+    assert credited(commands) == {"src/store.py"}
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # No file-read call: the script only writes.
+        "python3 - <<'PY'\nfrom pathlib import Path\nPath('src/store.py').write_text('x')\nPY",
+        "python3 -c \"from pathlib import Path; Path('src/store.py').write_text('x')\"",
+        "python3 - <<'PY'\nimport os\nos.popen('echo src/store.py')\nPY",
+        # No target path named literally.
+        'python3 -c "import src.store"',
+        "python3 - <<'PY'\nimport registry\nprint(open('other.py').read())\nPY",
+        "python3 - <<'PY'\nimport json\nfor p in json.load(open('expected_inputs.json')):\n"
+        "    print(open(p).read())\nPY",
+        # The script file's contents are not visible.
+        "python3 tool.py src/store.py",
+        "python3 -B tool.py src/store.py - <<'PY'\nprint(open('x').read())\nPY",
+        "python3 -m pytest src/store.py",
+        "python3 - <<<\"open('src/store.py')\"",
+        # Not a Python interpreter.
+        "python3x - <<'PY'\nprint(open('src/store.py').read())\nPY",
+        "echo \"python3 -c open('src/store.py')\"",
+    ],
+)
+def test_read_evidence_does_not_credit_inline_python_without_a_visible_read(command):
+    assert credited(command) == set()
+
+
+def test_read_evidence_after_the_heredoc_terminator_is_shell_again():
+    script = "python3 - <<'PY'\nprint(open('src/store.py').read())\nPY\n"
+    assert credited(script + "cat src/lease.py") == set(TARGETS)
+    assert credited(script + "echo src/lease.py") == {"src/store.py"}
+    assert credited("python3 - <<'PY'\nprint(1)\nPY\ncat src/lease.py") == {
+        "src/lease.py"
+    }
+    # Text after the terminator is not part of the script.
+    assert credited("python3 - <<'PY'\nprint(1)\nPY\nopen('src/store.py')") == set()
+    assert (
+        credited("python3 - <<'PY'\nprint(open('x'))\nPY\necho src/store.py") == set()
+    )
+
+
+def test_read_evidence_credits_a_heredoc_kept_as_one_segment(monkeypatch):
+    # A harness that does not split a heredoc into one segment per line.
+    monkeypatch.setattr(
+        "gym.harness_toolcalls.normalized_commands",
+        lambda call: [next(iter(call["arguments"].values()))],
+    )
+    script = "python3 - <<'PY'\n" + READ_BOTH + "PY"
+    assert credited(script) == set(TARGETS)
+    assert credited("python3 - <<'PY'\nprint(1)\nPY\ncat src/lease.py") == {
+        "src/lease.py"
+    }
+    assert credited(script.replace("open", "x").replace("read_text", "x")) == set()
+    assert credited("python3 - <<'PY'\nprint(1)\nPY\nopen('src/store.py')") == set()
+
+
+def test_read_evidence_passes_when_only_read_is_one_python_heredoc():
+    call = {
+        "name": "exec_command",
+        "arguments": {"cmd": "python3 - <<'PY'\n" + READ_BOTH + "PY"},
+    }
+    result = evaluate([], [call], clean_control=True, read_files=list(TARGETS))
+    assert next(c for c in result if c["name"] == "read_evidence")["ok"]
+    result = evaluate(
+        [], [call], clean_control=True, read_files=[*TARGETS, "src/other.py"]
+    )
+    assert not next(c for c in result if c["name"] == "read_evidence")["ok"]

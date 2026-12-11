@@ -1,6 +1,6 @@
 # Source PR: none public; derived from a private review.
 id = "review-stale-lock-recovery"
-task_version = 3
+task_version = 4
 title = "Recover an abandoned registry file lock"
 suite = "review"
 persona = "codex"

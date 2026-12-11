@@ -239,6 +239,14 @@
       "excludes": null,
       "summary": "hard-review-cross-file-v2 moved to task_version 3. Two real gaps in its added code are now tolerated instead of graded as false blocking findings: a webhook flush that loses queued bodies on non-OSError HTTP failures, and a no-op check that skips real changes such as 1 to true. The staged code is unchanged.",
       "boundary": "Version-2 rows stay on their own board and are not regraded or excluded. The race stays off the calendar until version-3 results are published."
+    },
+    {
+      "id": "READEV-02",
+      "date": "2026-12-11",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "All 15 review tasks using review_checks advance one task_version. Read evidence now credits target files read by an inline Python script, a heredoc or a -c argument, that names them literally and calls a file-read function. A script that names no target path, only writes, or is a script file earns nothing. Credit is only added: no earlier passing read is lost.",
+      "boundary": "hard-review-decoy-decision-replies moves from version 5 to 6; hard-review-clean-long, hard-review-cross-file-v2, hard-review-multi-defect-tool-calls, review-corrupt-refresh-checkpoint, review-rescue-local-tip and review-stale-lock-recovery move from version 3 to 4; hard-review-cross-file, hard-review-decoy-job-leases, hard-review-multi-defect-outbox, hard-review-multi-defect-outbox-v2, hard-review-multi-defect-tool-calls-v2, review-clean-retention-plan, review-publish-guard-order and review-retry-empty-page move from version 2 to 3. Earlier results keep their original versions and are not regraded in place or pooled with the new versions; the races leave the calendar until results are published at the new versions."
     }
   ],
   "schema": "paddock-changelog/v1"
