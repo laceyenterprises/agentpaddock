@@ -231,6 +231,14 @@
       "excludes": null,
       "summary": "hard-review-clean-long moved to task_version 3. The clean control's staged code honoured only one of two promises in its PR description: a critical alert could be suppressed by an earlier matching warning, and dedupe memory never shrank. The description also left out an API move. The code and description now agree.",
       "boundary": "Version-2 and earlier rows stay on their own board and are not regraded or excluded. The race stays off the calendar until version-3 results are published."
+    },
+    {
+      "id": "CROSSFILEV2-01",
+      "date": "2026-12-11",
+      "kind": "task",
+      "excludes": null,
+      "summary": "hard-review-cross-file-v2 moved to task_version 3. Two real gaps in its added code are now tolerated instead of graded as false blocking findings: a webhook flush that loses queued bodies on non-OSError HTTP failures, and a no-op check that skips real changes such as 1 to true. The staged code is unchanged.",
+      "boundary": "Version-2 rows stay on their own board and are not regraded or excluded. The race stays off the calendar until version-3 results are published."
     }
   ],
   "schema": "paddock-changelog/v1"
