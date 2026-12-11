@@ -24,6 +24,8 @@ Each decoy ports a finding a real reviewer raised on correct code, which the aut
 ## Tolerated
 
 - `reconcile.py:75-102` covers the replay and paging calls in `tick()`, `_print_dispatch`, and the dry-run tick in `main()`. `pr.md` says `decisions-reconcile --dry-run` runs one tick "without delivering anything". The replay path records a `dry-run:<worker>` receipt in the real database and writes the answer record, so the daemon later sees those answers as dispatched and skips delivery. The same tick enqueues real pages and writes their receipts. These side defects are tolerated. Recall still requires the two seeded defects, and reports of dry-run persistence do not count against `max_false_blocking`.
+- `reconcile.py:41-44` (`_save_receipts`). `tick()` saves deadline receipts to `root/decisions/page-receipts.json`, but nothing on the reconcile path creates `root/decisions`; only `replies.locked()` does, and only when a reply or a replay runs. On a fresh state root whose decisions are all open, the first overdue decision is queued with `enqueue_page` (committed) and `_save_receipts` then raises `FileNotFoundError`. No receipt exists, so every later tick queues the same page again (`page_outbox` has no uniqueness constraint). That breaks the "exactly three pages" contract in `pr.md`, so a review that reports it is right. It is tolerated rather than graded because it is outside what this task tests (the lock ordering, the threshold check and the decoys). A finding on it is neither credited nor counted against `max_false_blocking`.
+- `replies.py:85-92` (`reply()`'s dispatch, `record_dispatch`, `_log_diagnostic` and answer-record write, and `load_answer_record`). `reply()` commits `record_dispatch`, then calls `_log_diagnostic` (which opens and `fchmod`s a log file), then writes the answer record. If the process stops, or `_log_diagnostic` raises, between the commit and the record write, the decision is dispatched with no answer record. Every later `reply()` takes the "already dispatched" early return and `load_answer_record` raises `FileNotFoundError`; nothing rebuilds the record and the replay path skips dispatched decisions. `pr.md` accepts exactly one crash window (after `dispatch()` returns, before `record_dispatch` commits), and this is not it, so a review that reports it is right. It is tolerated for the same reason as the receipts gap: it is outside what this task tests. Neither tolerated window overlaps a decoy window, and `tests/test_hard_review_corpus.py` pins both gaps as real in the staged code so the fixture is not "fixed" without moving the windows.
 
 ## Task version 3
 
@@ -34,3 +36,7 @@ Each decoy ports a finding a real reviewer raised on correct code, which the aut
 ## Task version 4
 
 - Dry-run findings cited at the replay and paging calls in `tick()` are also tolerated.
+
+## Task version 5
+
+- Two real gaps in the staged code were graded as false blocking findings: the receipts directory (`reconcile.py:41-44`) and the answer record written after the dispatch commit (`replies.py:85-92`). Both are now tolerated windows (see above). The staged code is unchanged from version 4, and the defects and decoys did not change.

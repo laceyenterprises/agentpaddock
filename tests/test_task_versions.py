@@ -41,6 +41,8 @@ READ_EVIDENCE_REGRADED = frozenset(
 # dry-run finding (DECOYREPLIES-01).
 # Version 4 extends dry-run tolerance to the replay and paging calls in tick().
 DECOY_REPLIES_FIXED = frozenset({"hard-review-decoy-decision-replies"})
+# Version 5 tolerates two real crash-consistency gaps in the staged code (DECOYREPLIES-03).
+DECOY_REPLIES_GAPS_TOLERATED = frozenset({"hard-review-decoy-decision-replies"})
 
 
 def tokens(text):
@@ -108,6 +110,7 @@ def test_every_task_declares_task_version(manifest):
         )
         + (manifest.parent.name in READ_EVIDENCE_REGRADED)
         + 2 * (manifest.parent.name in DECOY_REPLIES_FIXED)
+        + (manifest.parent.name in DECOY_REPLIES_GAPS_TOLERATED)
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

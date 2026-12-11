@@ -215,6 +215,14 @@
       "excludes": null,
       "summary": "hard-review-decoy-decision-replies moves to task_version 4. Dry-run persistence findings can also cite the replay and paging calls in reconcile.py's tick function without counting against the false-blocking budget.",
       "boundary": "Version-4 results form a separate board. Earlier rows retain their original versions and grades."
+    },
+    {
+      "id": "DECOYREPLIES-03",
+      "date": "2026-12-11",
+      "kind": "task",
+      "excludes": null,
+      "summary": "hard-review-decoy-decision-replies moved to task_version 5. Two real gaps in its staged code are now tolerated instead of graded as false blocking findings: the deadline-receipt writer does not create its directory on a fresh state root, and a failure after the dispatch commit leaves a dispatched decision with no answer record. The staged code is unchanged.",
+      "boundary": "Version-4 and earlier rows stay on their own boards and are not regraded or excluded. The race stays off the calendar until version-5 results are published."
     }
   ],
   "schema": "paddock-changelog/v1"
