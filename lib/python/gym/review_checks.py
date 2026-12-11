@@ -132,8 +132,7 @@ def _outside_single_quotes(command):
 _PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?")
 _PYTHON_FLAGS = re.compile(r"-[bBdEiIOPqRsSuvx]+")
 _PYTHON_CODE = re.compile(r"-[bBdEiIOPqRsSuvx]*c(.*)", re.DOTALL)
-_REDIRECT = re.compile(r"(?:\d+|&)?(?:>>?|<)&?(.*)", re.DOTALL)
-_HEREDOC_REDIRECT = re.compile(r"(\d*)<<-?(.*)")
+_PATH_FIRST_OPEN_MODULES = {"builtins", "io", "codecs", "gzip", "bz2", "lzma", "tarfile"}
 
 
 def _commands_with_heredocs(call):
@@ -144,36 +143,17 @@ def _commands_with_heredocs(call):
     return normalized_commands_with_heredocs(call)
 
 
-def _inline_python(words, bodies):
+def _inline_python(words, stdin):
     """Return the visible script for ``-c`` or a heredoc on stdin."""
     if not words or not _PYTHON.fullmatch(words[0].rsplit("/", 1)[-1]):
         return None
-    heredocs = iter(bodies)
-    stdin = None
-    args = dashdash = False
+    dashdash = False
     i = 1
     while i < len(words):
         word = words[i]
         i += 1
-        if match := _HEREDOC_REDIRECT.fullmatch(word):
-            fd, tag = match.groups()
-            if tag.startswith("<"):  # Here-string.
-                if not fd.lstrip("0"):
-                    stdin = None
-                i += tag == "<"
-                continue
-            body = next(heredocs, None)
-            if not fd.lstrip("0"):
-                stdin = body
-            i += not tag
-        elif redirect := _REDIRECT.fullmatch(word):
-            if re.match(r"0*<", word):
-                stdin = None
-            i += not redirect.group(1)
-        elif args:
-            continue
-        elif word == "-":
-            args = True
+        if word == "-":
+            return stdin
         elif word == "--" and not dashdash:
             dashdash = True
         elif dashdash:
@@ -203,10 +183,10 @@ def _file_read_call(node):
             return True
         if function.attr != "open":
             return False
-        # io.open and builtins.open take a path like the builtin. Path.open
-        # already has its path on the receiver.
+        # Module functions take a path like the builtin. Path.open already has
+        # its path on the receiver.
         mode_position = int(
-            isinstance(owner, ast.Name) and owner.id in ("io", "builtins")
+            isinstance(owner, ast.Name) and owner.id in _PATH_FIRST_OPEN_MODULES
         )
     else:
         return False
@@ -248,9 +228,9 @@ def _read_arguments(call):
         # A ``for NAME in WORD ...`` segment binds NAME for later segments of
         # this call only, so a loop body reading "$NAME" names every WORD.
         loops = {}
-        for command, bodies in _commands_with_heredocs(call):
+        for command, argv, stdin in _commands_with_heredocs(call):
             try:
-                words = shlex.split(command)
+                words = shlex.split(argv)
             except ValueError:
                 continue
             # ``command`` bypasses an alias; do/then/else open a compound body.
@@ -286,7 +266,7 @@ def _read_arguments(call):
                     if re.search(reference, expanded):
                         yield from bound
             # ``mentioned`` finds literal paths in scripts with a read call.
-            if (script := _inline_python(words, bodies)) and (
+            if (script := _inline_python(words, stdin)) and (
                 text := _python_read_text(script)
             ):
                 yield text

@@ -446,6 +446,76 @@ def test_read_evidence_treats_heredoc_body_as_python_only():
     assert credited("cat <<'TEXT'\ncat src/store.py\nTEXT") == set()
 
 
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("bash <<'SH'\ncat src/store.py\ncat src/lease.py\nSH", set(TARGETS)),
+        ("sh -s <<'EOF'\nsed -n '1,5p' src/store.py\nEOF", {"src/store.py"}),
+        ("zsh 0<<'SH'\ncat src/store.py\nSH", {"src/store.py"}),
+        (
+            "if true; then bash <<'SH'\ncat src/store.py\nSH\nfi",
+            {"src/store.py"},
+        ),
+        ("bash -lc 'cat src/store.py' <<'EOF'\ncat src/lease.py\nEOF", {"src/store.py"}),
+        (
+            'python3 /opt/boundary_steer.py --command "cat src/store.py" '
+            "<<'EOF'\ncat src/lease.py\nEOF",
+            {"src/store.py"},
+        ),
+        (
+            'exec python3 /opt/shell_output_limit.py --bytes 50 --command "cat src/store.py" '
+            "<<'EOF'\ncat src/lease.py\nEOF",
+            {"src/store.py"},
+        ),
+        ("bash script.sh <<'SH'\ncat src/store.py\nSH", set()),
+        ("bash 3<<'SH'\ncat src/store.py\nSH", set()),
+        ("bash <<'A' <<'B'\ncat src/store.py\nA\ncat src/lease.py\nB", {"src/lease.py"}),
+    ],
+)
+def test_read_evidence_normalizes_shell_heredocs_and_wrappers(command, expected):
+    assert credited(command) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "n=$((1 << (2 + 2)))\ncat src/store.py",
+        "if (( mask << 1 )); then\ncat src/store.py\nfi",
+        "n=$((1 << 4)); python3 - <<'PY'\nopen('src/store.py')\nPY",
+    ],
+)
+def test_read_evidence_resumes_after_shell_arithmetic(command):
+    assert credited(command) == {"src/store.py"}
+
+
+@pytest.mark.parametrize("module", ["codecs", "gzip", "bz2", "lzma", "tarfile", "io"])
+def test_read_evidence_uses_path_first_module_open_mode(module):
+    write = f'''python3 -c "import {module}; {module}.open('src/store.py', 'w')"'''
+    assert credited(write) == set()
+    call = {
+        "name": "exec_command",
+        "arguments": {
+            "cmd": f'''python3 -c "import {module}; {module}.open('app.py', 'r')"'''
+        },
+    }
+    assert evaluate([], [call], clean_control=True, read_files=["app.py"])[-1]["ok"]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "expected"),
+    [
+        ("'<arg>'", {"src/store.py"}),
+        ("'<<arg' '0<input' \\<arg", {"src/store.py"}),
+        ("3<other", {"src/store.py"}),
+        ("<other", set()),
+        ("0<<<other", set()),
+        ("0>other", set()),
+    ],
+)
+def test_read_evidence_distinguishes_quoted_arguments_from_stdin_redirects(suffix, expected):
+    assert credited(f"python3 - <<'PY' {suffix}\nopen('src/store.py')\nPY") == expected
+
+
 def test_read_evidence_passes_when_only_read_is_one_python_heredoc():
     call = {
         "name": "exec_command",

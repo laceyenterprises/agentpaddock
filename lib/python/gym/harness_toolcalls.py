@@ -98,9 +98,9 @@ _ENV = re.compile(
     r"^(?:(?:\S*/)?env\s+|[A-Za-z_][A-Za-z0-9_]*="
     r"""(?:[^\s'"\\]|\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*")*\s+)"""
 )
-_HEREDOC = re.compile(
-    r"<<(?P<tabs>-)?[ \t]*(?![#<])"
-    r"""(?P<tag>(?:[^ \t\r\n;|&<>()'"\\]|\\[^\n]|'[^'\n]*'|"(?:[^"\\\n]|\\[^\n])*")+)"""
+_REDIRECTION = re.compile(
+    r"(?P<fd>[0-9]*)(?P<operator><<<|<<-|<<|<&|<>|<|&>>?|>>|>&|>\|?)[ \t]*(?!#)"
+    r"""(?P<target>(?:[^\s;|&<>()'"\\]|\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*")+)"""
 )
 
 
@@ -118,34 +118,45 @@ def _command_values(value: Any) -> list[str]:
 
 def _shell_segments(
     command: str, keep_heredocs: bool
-) -> list[tuple[str, list[str | None]]]:
+) -> list[tuple[str, str, str | None]]:
     parts = []
-    bodies = []
+    redirects = []
+    stdin = None  # Points to a pending heredoc until its terminator is found.
     pending = []
     start = 0
     skip_until = 0
+    arithmetic_depth = 0
     quote = None
     escaped = False
     comment = False
     word_start = True
 
     def finish(end):
-        nonlocal bodies
+        nonlocal stdin
         part = command[start:end].strip()
         if part:
-            parts.append((part, bodies))
-        bodies = []
+            chunks = []
+            cursor = start
+            for left, right in redirects:
+                chunks.append(command[cursor:left])
+                cursor = right
+            chunks.append(command[cursor:end])
+            parts.append((part, " ".join(chunks).strip(), stdin))
+        redirects.clear()
+        stdin = None
 
     for i, char in enumerate(command):
         if i < skip_until:
             continue
-        if char == "\n" and pending and (comment or not (quote or escaped)):
+        if char == "\n" and pending and (
+            comment or not (quote or escaped or arithmetic_depth)
+        ):
             if not comment:
                 finish(i)
             # The complete header precedes the bodies, one per redirection in
             # header order. Body quotes and operators are opaque to the shell.
             skip_until = i + 1
-            for tag, strip_tabs, destination, index in pending:
+            for tag, strip_tabs, body in pending:
                 lines = []
                 while skip_until < len(command):
                     end = command.find("\n", skip_until)
@@ -156,7 +167,7 @@ def _shell_segments(
                     if strip_tabs:
                         line = line.lstrip("\t")
                     if line == tag:
-                        destination[index] = "\n".join(lines)
+                        body.append("\n".join(lines))
                         break
                     lines.append(line)
             pending.clear()
@@ -182,17 +193,30 @@ def _shell_segments(
         elif char in "\"'":
             quote = char
             word_start = False
+        elif arithmetic_depth:
+            arithmetic_depth += (char == "(") - (char == ")")
+        elif keep_heredocs and char == "(" and command.startswith("((", i):
+            arithmetic_depth = 2
+            skip_until = i + 2
         elif char == "#" and word_start:
             finish(i)
             comment = True
-        elif keep_heredocs and char == "<" and command.startswith("<<", i):
-            if command.startswith("<<<", i):
-                skip_until = i + 3
-            elif match := _HEREDOC.match(command, i):
-                tag = shlex.split(match["tag"])[0]
-                pending.append((tag, match["tabs"] is not None, bodies, len(bodies)))
-                bodies.append(None)
-                skip_until = match.end()
+        elif (
+            keep_heredocs
+            and (char in "<>&" or word_start and char in "0123456789")
+            and (match := _REDIRECTION.match(command, i))
+        ):
+            operator = match["operator"]
+            body = None
+            if operator in ("<<", "<<-"):
+                body = []
+                tag = shlex.split(match["target"])[0]
+                pending.append((tag, operator == "<<-", body))
+            fd = match["fd"] or ("0" if operator.startswith("<") else "1")
+            if not fd.lstrip("0"):
+                stdin = body
+            redirects.append((i, match.end()))
+            skip_until = match.end()
             word_start = True
         elif char in ";|&\n":
             if char == "&" and (
@@ -209,7 +233,7 @@ def _shell_segments(
             word_start = char.isspace() or char in "()<>"
     if not comment:
         finish(len(command))
-    return parts
+    return [(part, argv, body[0] if body else None) for part, argv, body in parts]
 
 
 def _python_wrapper_body(words: list[str], script: str, options: set[str]) -> str | None:
@@ -259,43 +283,62 @@ def _shell_output_limit_body(words: list[str]) -> str | None:
 
 def _normalize(
     command: str, depth: int = 0, *, keep_heredocs: bool = False
-) -> list[tuple[str, list[str | None]]]:
+) -> list[tuple[str, str, str | None]]:
     if depth > 20:
-        return [(command, [])]
+        return [(command, command, None)]
     # Split outer operators before unwrapping: otherwise commands following a
     # quoted -c body look like wrapper parameters and are discarded.
     return [
         normalized
-        for segment, bodies in _shell_segments(command, keep_heredocs)
-        for normalized in _normalize_segment(segment, bodies, depth, keep_heredocs)
+        for segment, argv, stdin in _shell_segments(command, keep_heredocs)
+        for normalized in _normalize_segment(segment, argv, stdin, depth, keep_heredocs)
     ]
 
 
-def _normalize_segment(command, bodies, depth, keep_heredocs):
+def _shell_reads_stdin(words: list[str]) -> bool:
+    while words and words[0] in ("command", "do", "then", "else"):
+        words = words[1:]
+    if not words or Path(words[0]).name not in ("sh", "bash", "zsh"):
+        return False
+    read_stdin = False
+    for i, word in enumerate(words[1:], 1):
+        if word in ("-", "--"):
+            return read_stdin or i == len(words) - 1
+        if not word.startswith("-"):
+            return read_stdin
+        if not re.fullmatch(r"-[aefhiklmsuvxBCEHPT]+", word):
+            return False
+        read_stdin |= "s" in word
+    return True
+
+
+def _normalize_segment(command, argv, stdin, depth, keep_heredocs):
     while match := _ENV.match(command):
         command = command[match.end() :].lstrip()
-    if bodies:
-        return [(command, bodies)]
-    if match := _WRAPPER.match(command):
-        body = command[match.end() :].strip()
+    while match := _ENV.match(argv):
+        argv = argv[match.end() :].lstrip()
+    if match := _WRAPPER.match(argv):
+        body = argv[match.end() :].strip()
         try:
             words = shlex.split(body)
         except ValueError:
-            return [(command, [])]
+            return [(command, argv, stdin)]
         # A quoted body is one argv element; trailing argv names/parameters
         # belong to the wrapper, not to the executed script.
         if body.startswith(("'", '"')) and words:
             body = words[0]
         return _normalize(body, depth + 1, keep_heredocs=keep_heredocs)
     try:
-        words = shlex.split(command)
+        words = shlex.split(argv)
     except ValueError:
-        return [(command, [])]
+        return [(command, argv, stdin)]
     if (body := _boundary_steer_body(words)) is not None:
         return _normalize(body, depth + 1, keep_heredocs=keep_heredocs)
     if (body := _shell_output_limit_body(words)) is not None:
         return _normalize(body, depth + 1, keep_heredocs=keep_heredocs)
-    return [(command, [])] if command else []
+    if stdin is not None and _shell_reads_stdin(words):
+        return _normalize(stdin, depth + 1, keep_heredocs=keep_heredocs)
+    return [(command, argv, stdin)] if command else []
 
 
 def normalized_commands(call: dict[str, Any]) -> list[str]:
@@ -308,14 +351,14 @@ def normalized_commands(call: dict[str, Any]) -> list[str]:
     return [
         command
         for raw in _command_values(call.get("arguments"))
-        for command, _ in _normalize(raw)
+        for command, _, _ in _normalize(raw)
     ]
 
 
 def normalized_commands_with_heredocs(
     call: dict[str, Any],
-) -> Iterable[tuple[str, list[str | None]]]:
-    """Yield normalized commands with their raw heredoc bodies in redirect order."""
+) -> Iterable[tuple[str, str, str | None]]:
+    """Yield the command, its text without redirections, and its stdin heredoc."""
     for raw in _command_values(call.get("arguments")):
         yield from _normalize(raw, keep_heredocs=True)
 
