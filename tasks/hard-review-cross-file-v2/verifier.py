@@ -15,7 +15,10 @@ review_checks.record(
                 "expected_category": "api-contract",
             }
         ],
-        "tolerated": [],
+        "tolerated": [
+            {"file": "webhooks.py", "line_start": 49, "line_end": 62},
+            {"file": "registry.py", "line_start": 106, "line_end": 112},
+        ],
         "slack": 3,
         "max_false_blocking": 1,
         "clean_control": False,

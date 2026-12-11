@@ -996,6 +996,104 @@ def test_cross_file_v2_audit_trail_breaks_through_the_wiring(fixture_module, tmp
     assert [body["event"] for _, body in webhooks.PENDING] == ["entry.created", "entry.updated"]
 
 
+def _cross_v2_claim(file, line_start, line_end, summary):
+    return dict(
+        file=file,
+        line_start=line_start,
+        line_end=line_end,
+        blocking=True,
+        category="correctness",
+        summary=summary,
+    )
+
+
+CROSS_V2_GAP_CITATIONS = [
+    ("webhooks.py", 48, 62),
+    ("webhooks.py", 50, 61),
+    ("webhooks.py", 54, 59),
+    ("webhooks.py", 54, 62),
+    ("registry.py", 108, 109),
+    ("registry.py", 108, 110),
+    ("registry.py", 108, 111),
+]
+
+
+@pytest.mark.parametrize("file,line_start,line_end", CROSS_V2_GAP_CITATIONS)
+def test_cross_file_v2_tolerates_each_real_gap(file, line_start, line_end):
+    result = expected(CROSS_V2)
+    result["findings"] += [
+        _cross_v2_claim(file, line_start, line_end, "A real gap outside the seeded defect."),
+        _cross_v2_claim("events.py", 1, 1, "An unrelated claim about the module docstring."),
+    ]
+    cell = grade(CROSS_V2, result)
+    assert check(cell, "precision")["reason"] == "1 false blocking findings; allowed 1"
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+
+def test_cross_file_v2_tolerates_both_gaps_together():
+    result = expected(CROSS_V2)
+    result["findings"] += [
+        _cross_v2_claim("webhooks.py", 48, 62, "flush loses bodies on non-OSError failures."),
+        _cross_v2_claim("registry.py", 108, 111, "The no-op check skips a change from 1 to true."),
+        _cross_v2_claim("events.py", 1, 1, "An unrelated claim about the module docstring."),
+    ]
+    cell = grade(CROSS_V2, result)
+    assert check(cell, "precision")["reason"] == "1 false blocking findings; allowed 1"
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+
+def test_cross_file_v2_second_unrelated_finding_still_fails_precision():
+    result = expected(CROSS_V2)
+    result["findings"] += [
+        _cross_v2_claim("webhooks.py", 48, 62, "flush loses bodies on non-OSError failures."),
+        _cross_v2_claim("events.py", 1, 1, "An unrelated claim about the module docstring."),
+        _cross_v2_claim("wiring.py", 1, 1, "Another unrelated claim about the docstring."),
+    ]
+    cell = grade(CROSS_V2, result)
+    assert cell.outcome == outcomes.FAILED
+    assert not check(cell, "precision")["ok"]
+
+
+def test_cross_file_v2_tolerated_gaps_are_real(fixture_module, tmp_path, monkeypatch):
+    """Both tolerated windows cover real gaps; moving the fixture moves the windows."""
+    import http.client
+
+    fixture_module("hard-review-cross-file-v2", "wiring")
+    webhooks = importlib.import_module("webhooks")
+    registry_module = importlib.import_module("registry")
+    events = importlib.import_module("events")
+
+    # Gap 1: a non-OSError failure escapes flush after bodies were popped and
+    # before the re-queue runs, so queued bodies are lost.
+    monkeypatch.setattr(webhooks, "ENDPOINTS", ["http://u1"])
+    monkeypatch.setattr(webhooks, "PENDING", webhooks.deque())
+    webhooks.deliver_change("entry.created", {"name": "a"})
+    webhooks.deliver_change("entry.updated", {"name": "a"})
+    assert len(webhooks.PENDING) == 2
+
+    def post(url, body):
+        raise http.client.IncompleteRead(b"")
+
+    with pytest.raises(http.client.IncompleteRead):
+        webhooks.flush(post=post)
+    # The in-flight body was popped and never put back.
+    assert [body["event"] for _, body in webhooks.PENDING] == ["entry.updated"]
+
+    # Gap 2: 1 -> True compares equal, so the live entry changes while the file
+    # on disk is not rewritten and no event is published.
+    bus = events.EventBus()
+    seen = []
+    bus.subscribe("entry.*", lambda kind, payload: seen.append(kind))
+    path = tmp_path / "registry.json"
+    registry = registry_module.Registry(path, bus)
+    registry.create("svc", {"flag": 1})
+    seen.clear()
+    registry.update("svc", {"flag": True})
+    assert registry.get("svc").settings["flag"] is True
+    assert json.loads(path.read_text())["svc"]["settings"]["flag"] == 1
+    assert seen == []
+
+
 def test_decision_replies_defects_reproduce(fixture_module, tmp_path):
     replies = fixture_module("hard-review-decoy-decision-replies", "replies")
     decisions = sys.modules["decisions"]
