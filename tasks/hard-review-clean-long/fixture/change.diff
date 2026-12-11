@@ -219,8 +219,8 @@ diff --git a/notify.py b/notify.py
 -    stamp = time.strftime("%H:%M:%S", time.gmtime(alert.raised_at))
 -    return f"[{alert.severity}] {alert.source}/{alert.key} {stamp}Z: {alert.text}"
 +def dedupe_key(alert: Alert) -> str:
-+    """Identity of an alert for deduplication: its source, key and text."""
-+    material = "\0".join((alert.source, alert.key, alert.text))
++    """Identity of an alert for deduplication: its source, key, severity and text."""
++    material = "\0".join((alert.source, alert.key, alert.severity, alert.text))
 +    return hashlib.sha1(material.encode()).hexdigest()
  
  
@@ -308,13 +308,14 @@ diff --git a/notify.py b/notify.py
  
      def notify_many(self, alerts: list[Alert]) -> dict[str, int]:
          outcomes: dict[str, int] = {}
-@@ -76,3 +106,24 @@ class Notifier:
+@@ -76,3 +106,25 @@ class Notifier:
              outcome = self.notify(alert)
              outcomes[outcome] = outcomes.get(outcome, 0) + 1
          return outcomes
 +
 +    def tick(self) -> int:
 +        """Send the held digest once quiet hours are over; return how many alerts it held."""
++        self.forget_expired()
 +        now = self._clock()
 +        if self.in_quiet_hours(now) or not len(self._digest):
 +            return 0

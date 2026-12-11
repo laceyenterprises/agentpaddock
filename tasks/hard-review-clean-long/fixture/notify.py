@@ -25,8 +25,8 @@ DIGEST_FILE = "quiet-hours-digest.json"
 
 
 def dedupe_key(alert: Alert) -> str:
-    """Identity of an alert for deduplication: its source, key and text."""
-    material = "\0".join((alert.source, alert.key, alert.text))
+    """Identity of an alert for deduplication: its source, key, severity and text."""
+    material = "\0".join((alert.source, alert.key, alert.severity, alert.text))
     return hashlib.sha1(material.encode()).hexdigest()
 
 
@@ -109,6 +109,7 @@ class Notifier:
 
     def tick(self) -> int:
         """Send the held digest once quiet hours are over; return how many alerts it held."""
+        self.forget_expired()
         now = self._clock()
         if self.in_quiet_hours(now) or not len(self._digest):
             return 0

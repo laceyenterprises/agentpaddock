@@ -16,9 +16,10 @@ delivered.
    critical alerts are always sent immediately and do not count toward the
    limit. Critical alerts are rare (a few per week fleet-wide), so they cannot
    flood the pager.
-3. **Duplicates are suppressed.** An alert whose source, key and text match one
-   sent or held in the last 10 minutes returns `duplicate` and is not sent. This
-   applies at every severity.
+3. **Duplicates are suppressed.** An alert whose source, key, severity and text
+   match one sent or held in the last 10 minutes returns `duplicate` and is not
+   sent. This applies at every severity: a repeated critical alert is suppressed
+   too, but an earlier info or warning alert never suppresses a critical one.
 4. **Sliding rate limit.** The non-critical rate limit is now a sliding
    one-minute window instead of a fixed window that reset every 60 seconds.
 
@@ -38,18 +39,24 @@ delivered.
   the digest again. A duplicate digest is acceptable; a lost held alert is not.
 - **Digest ordering.** The digest lists the most severe alerts first, oldest
   first within a severity, and shows at most 20.
-- **Dedupe hash.** The dedupe key is a SHA-1 of source, key and text. It only
-  groups identical alerts in memory, is never exposed, and is not a security
-  boundary. SHA-1 matches the alert IDs the rest of the alert pipeline already
-  uses.
+- **Dedupe hash.** The dedupe key is a SHA-1 of source, key, severity and text.
+  It only groups identical alerts in memory, is never exposed, and is not a
+  security boundary. SHA-1 matches the alert IDs the rest of the alert pipeline
+  already uses.
+- **Dedupe memory.** Dedupe entries live in memory only, so a restart forgets
+  them; every `tick()` drops entries older than the 10-minute window.
+- **API.** `Notifier` now requires the digest and the quiet-hours window
+  (`Notifier(send, digest, quiet)`), and `build_notifier()` wires both from
+  operator settings; `Alert`, `AlertError` and `format_alert` moved from
+  `notify.py` to `alerts.py`, and this PR updates every importer in the
+  repository.
 - **New CLI.** `notifyctl` has three read-only subcommands: `status`, `preview`
   and `check`.
 
-`alerts.py` now holds the `Alert` record (moved out of `notify.py`).
-
 ## Testing
 
-Unit tests cover:
+The unit tests live in the repository's test suite and are not staged for this
+review. They cover:
 
 - midnight-wrapping and same-day windows across a DST change;
 - hold-then-flush;

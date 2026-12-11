@@ -1257,3 +1257,76 @@ def test_clean_control_is_correct(fixture_module, tmp_path):
     assert outcomes_seen == {"sent": 20, "dropped": 5}
     assert notifier.notify(alert("critical", "c2")) == "sent"
     assert os.path.exists(state)
+
+
+def _clean_long_notifier(fixture_module, state_dir):
+    """A notifier inside quiet hours (23:30 local), a controllable clock and its sent list."""
+    notify = fixture_module("hard-review-clean-long", "notify")
+    alerts = sys.modules["alerts"]
+    sent = []
+    clock = [datetime(2026, 1, 10, 4, 30, tzinfo=timezone.utc).timestamp()]
+    notifier = notify.build_notifier(sent.append, state_dir, "22:00-07:00", "America/New_York")
+    notifier._clock = lambda: clock[0]
+
+    def alert(severity, key="k", text="same text"):
+        return alerts.Alert("src", key, severity, text, clock[0])
+
+    return notifier, clock, sent, alert
+
+
+def test_clean_control_critical_alert_is_not_suppressed_by_a_held_warning(
+    fixture_module, tmp_path
+):
+    notifier, clock, sent, alert = _clean_long_notifier(fixture_module, tmp_path)
+    assert notifier.in_quiet_hours(clock[0])
+
+    assert notifier.notify(alert("warning")) == "held"
+    assert sent == []
+
+    # Same source, key and text, five minutes later: the critical alert goes out at once.
+    clock[0] += 300
+    assert notifier.notify(alert("critical")) == "sent"
+    assert len(sent) == 1
+    assert sent[0].startswith("[critical] src/k ")
+
+    # A repeated critical alert inside the window is still a duplicate.
+    clock[0] += 60
+    assert notifier.notify(alert("critical")) == "duplicate"
+    assert len(sent) == 1
+
+    # The held warning is untouched and still waits for the digest.
+    assert len(notifier._digest) == 1
+
+
+def test_clean_control_dedupe_identity_includes_severity(fixture_module, tmp_path):
+    notify = fixture_module("hard-review-clean-long", "notify")
+    alerts = sys.modules["alerts"]
+    made = {
+        severity: notify.dedupe_key(alerts.Alert("src", "k", severity, "text", 0.0))
+        for severity in alerts.SEVERITIES
+    }
+    assert len(set(made.values())) == len(alerts.SEVERITIES)
+    same = notify.dedupe_key(alerts.Alert("src", "k", "warning", "text", 99.0))
+    assert same == made["warning"]
+
+
+def test_clean_control_tick_drops_expired_dedupe_entries(fixture_module, tmp_path):
+    notify = fixture_module("hard-review-clean-long", "notify")
+    notifier, clock, sent, alert = _clean_long_notifier(fixture_module, tmp_path)
+    assert notifier.notify(alert("warning", key="a")) == "held"
+    clock[0] += 300
+    assert notifier.notify(alert("warning", key="b")) == "held"
+    assert len(notifier._last_seen) == 2
+
+    # More than ten minutes after "a" but under ten after "b": one tick drops only "a".
+    clock[0] += 301
+    notifier.tick()
+    assert len(notifier._last_seen) == 1
+    assert all(clock[0] - seen < notify.DEDUPE_SECONDS for seen in notifier._last_seen.values())
+
+    # More than ten minutes after "b": nothing is left, even though quiet hours still hold.
+    clock[0] += 300
+    assert notifier.in_quiet_hours(clock[0])
+    notifier.tick()
+    assert notifier._last_seen == {}
+    assert sent == []
