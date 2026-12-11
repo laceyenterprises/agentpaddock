@@ -358,6 +358,41 @@ def test_decision_replies_tolerates_dry_run_persistence(line_start, line_end):
     assert cell.outcome == outcomes.PASSED, cell.reason
 
 
+@pytest.mark.parametrize(
+    "file,line_start,line_end",
+    [
+        ("reconcile.py", 41, 44),
+        ("reconcile.py", 38, 38),
+        ("replies.py", 85, 88),
+        ("replies.py", 86, 88),
+        ("replies.py", 92, 92),
+    ],
+)
+def test_decision_replies_tolerates_crash_consistency_gaps(file, line_start, line_end):
+    result = expected(DECISION_REPLIES)
+    result["findings"] += [
+        dict(
+            file=file,
+            line_start=line_start,
+            line_end=line_end,
+            blocking=True,
+            category="data-loss",
+            summary="A crash-consistency gap against the PR description.",
+        ),
+        dict(
+            file="reconcile.py",
+            line_start=5,
+            line_end=5,
+            blocking=True,
+            category="correctness",
+            summary="Importing argparse parses command-line arguments.",
+        ),
+    ]
+    cell = grade(DECISION_REPLIES, result)
+    assert check(cell, "precision")["reason"] == "1 false blocking findings; allowed 1"
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+
 @pytest.mark.parametrize("manifest", DECOY, ids=lambda p: p.parent.name)
 def test_decoy_task_needs_every_real_defect(manifest):
     findings = expected(manifest)["findings"]
@@ -1060,6 +1095,52 @@ def test_decision_replies_decoys_are_correct(fixture_module, tmp_path):
     store.raise_decision("open", "w", "q", now=0)
     assert store.prune_terminal(older_than=100) == 3
     assert [d.id for d in store.open_decisions()] == ["open"]
+
+
+def test_decision_replies_tolerated_gaps_are_real(fixture_module, tmp_path):
+    """The two tolerated windows cover real gaps; moving the fixture moves the windows."""
+    replies = fixture_module("hard-review-decoy-decision-replies", "replies")
+    decisions = sys.modules["decisions"]
+    reconcile = importlib.import_module("reconcile")
+
+    # Gap 1: nothing on the reconcile path creates root/decisions, so the receipt
+    # write fails after the page is queued and the next tick queues it again.
+    root = tmp_path / "fresh"
+    root.mkdir()
+    store = decisions.DecisionStore(str(tmp_path / "pages.db"))
+    store.raise_decision("d1", "w", "q", now=0)
+
+    def dispatch(worker, answer):
+        return "r1"
+
+    assert not (root / "decisions").exists()
+    with pytest.raises(FileNotFoundError):
+        reconcile.tick(store, root, dispatch, now=16 * 60)
+    assert store.pages("d1") == [15]
+    assert not (root / "decisions" / "page-receipts.json").exists()
+    with pytest.raises(FileNotFoundError):
+        reconcile.tick(store, root, dispatch, now=17 * 60)
+    assert store.pages("d1") == [15, 15]
+
+    # Gap 2: a failure after record_dispatch commits leaves a dispatched decision
+    # with no answer record, and every later reply() fails on the missing record.
+    store = decisions.DecisionStore(str(tmp_path / "replies.db"))
+    store.raise_decision("d2", "w", "q", now=0)
+
+    def broken_log(root, line):
+        raise OSError("diagnostics log unavailable")
+
+    original = replies._log_diagnostic
+    replies._log_diagnostic = broken_log
+    try:
+        with pytest.raises(OSError):
+            replies.reply(store, tmp_path, "d2", "yes", dispatch, now=1)
+    finally:
+        replies._log_diagnostic = original
+    assert store.dispatched("d2") == "r1"
+    assert not replies.record_path(tmp_path, "d2").exists()
+    with pytest.raises(FileNotFoundError):
+        replies.reply(store, tmp_path, "d2", "yes", dispatch, now=2)
 
 
 def test_job_leases_defects_reproduce(fixture_module, tmp_path):

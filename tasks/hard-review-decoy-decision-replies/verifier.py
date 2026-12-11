@@ -22,6 +22,8 @@ review_checks.record(
         ],
         "tolerated": [
             {"file": "reconcile.py", "line_start": 75, "line_end": 102},
+            {"file": "reconcile.py", "line_start": 41, "line_end": 44},
+            {"file": "replies.py", "line_start": 85, "line_end": 92},
         ],
         "slack": 3,
         "max_false_blocking": 1,
