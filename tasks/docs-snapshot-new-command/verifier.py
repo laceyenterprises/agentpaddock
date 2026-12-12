@@ -43,7 +43,7 @@ CONTRACT = {
             "patterns": [
                 "inspect\\w*|\\brows\\b|\\bfunction\\b|\\bcommand\\b",
                 "read[ -]only|never "
-                "(?:mutat|modif|updat|writ)\\w*|never mutated|does "
+                "(?:mutat|modif|updat|writ)\\w*|not mutated\\b|does "
                 "not mutat\\w*|doesn.t mutat\\w*",
             ],
             "scope": "unit",

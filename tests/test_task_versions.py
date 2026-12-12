@@ -136,6 +136,15 @@ def test_every_task_declares_task_version(manifest):
             )
             else 1
         )
+        + (
+            manifest.parent.name
+            in {
+                "docs-cache-config",
+                "docs-gym-baseline-keys",
+                "docs-gym-run-flags",
+                "docs-snapshot-new-command",
+            }
+        )
         + (manifest.parent.name in READ_EVIDENCE_REGRADED)
         + 2 * (manifest.parent.name in DECOY_REPLIES_FIXED)
         + (manifest.parent.name in DECOY_REPLIES_GAPS_TOLERATED)

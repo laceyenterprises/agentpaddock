@@ -1,5 +1,5 @@
 id = "docs-cache-config"
-task_version = 2
+task_version = 3
 title = "Document cache-config"
 suite = "docs"
 persona = "codex"

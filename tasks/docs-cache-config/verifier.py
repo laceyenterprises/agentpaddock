@@ -54,7 +54,9 @@ CONTRACT = {
                 "--no-cache\\b",
                 "bypass\\w*|skip\\w*|disabl\\w*",
                 "\\bread\\w*",
-                "\\bwrite\\w*",
+                r"\bwrite\w*|\bwriting(?: to (?:it|(?:the )?cache))? "
+                r"(?:is|are) (?:bypassed|skipped|disabled)\b"
+                r"|\b(?:bypass|skip|disabl)\w* (?:both )?reading(?: from (?:the )?cache)? and writing\b",
             ],
             "scope": "unit",
         },

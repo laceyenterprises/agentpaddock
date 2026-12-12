@@ -1262,6 +1262,291 @@ def test_saved_matching_baseline_keys():
 
 
 @pytest.mark.parametrize(
+    "section",
+    [
+        """## Baseline keys
+
+The gate compares a map of baseline keys to resolved outcomes. Each graded cell
+uses its task ID and the model resolved for that task.
+
+| Effective model | Baseline key | Example |
+| --- | --- | --- |
+| None | `<task_id>` | `smoke` |
+| Set | `<task_id>@<model>` | `smoke@model-a` |
+
+A task's `dispatch["model"]` takes precedence over the suite's `model` argument.
+If the task value is missing or empty, the task inherits the suite value. If
+neither supplies a model, the task uses the bare ID.
+
+Baselines written before model selection already use bare task IDs. They read
+and compare unchanged for unmodelled runs, without a migration. Once a task has
+an effective model, its `task_id@model` key is distinct from the old bare ID.
+Record a baseline with the intended model selection to compare against
+model-specific outcomes.
+""",
+        """## Baseline keys
+
+The gate compares resolved outcomes by baseline key. For each task, the suite
+uses the task's `dispatch.model` when it is truthy. Otherwise, it uses the model
+supplied to the suite.
+
+| Resolved model | Baseline key | Example |
+| --- | --- | --- |
+| No model (the default when neither source supplies one) | `<task-id>` | `smoke` |
+| A model from the task or the suite | `<task-id>@<model>` | `smoke@model-a` |
+
+Baselines written before model selection already use bare task IDs. They
+continue to read and compare unchanged for unmodelled runs, with no migration
+required. Pinning a model changes the comparison key. A legacy entry such as
+`smoke` does not supply the baseline outcome for `smoke@model-a`. Record a
+baseline entry under the model-specific key to compare future runs of that
+task and model.
+""",
+        """## Baseline keys
+
+The gate compares resolved outcomes by baseline key.
+
+- When no model resolves for a task, the key is the bare task ID, such as `smoke`.
+- When a model resolves, the key is `<task_id>@<model>`, such as `smoke@model-a`.
+
+A task's `dispatch.model` takes precedence over the suite's `model` value.
+If `dispatch.model` is missing or empty, the task uses the suite value. If
+neither supplies a model, the task keeps its bare ID.
+
+Baselines written before model selection continue to read and compare unchanged
+for tasks that still run without a model. Pinning a model changes the task's
+key, so an old `smoke` entry cannot serve as the baseline for `smoke@model-a`.
+Record a baseline with the intended model settings to establish outcomes for
+the model-specific keys.
+""",
+        """## Baseline keys
+
+The gate compares task outcomes by baseline key. The suite uses the task's
+`dispatch.model` when it is nonempty and falls back to the suite's `model`
+argument otherwise. The key helper defaults its `model` argument to `None`.
+
+- If the resolved model is unset or empty, the key is the bare `<task_id>`.
+- If the task has a resolved model, the key is `<task_id>@<model>`, with `@` as
+  the separator.
+
+Baselines written before model selection already use bare task IDs, so
+unmodelled runs continue to match those entries. When you pin a model for a
+task, record the pinned run's outcome under `<task_id>@<model>` in the
+baseline. Keep the bare entry if you also compare unmodelled runs of that task.
+""",
+    ],
+    ids=["model-column", "hyphenated-placeholders", "model-resolves", "pin-a-model"],
+)
+def test_baseline_key_excerpts_pass_isolated_verifier(section, tmp_path):
+    task_dir = TASKS / "docs-gym-baseline-keys"
+    text = "# Comparing runs\n\n" + section
+    cell = run_doc(task_dir, text, tmp_path)
+    assert cell.outcome == "passed", cell.reason
+    assert cell.score == 1
+
+
+@pytest.mark.parametrize(
+    "pinned",
+    [
+        "When a task has an effective model, the key is `<task-id>@<model>`.",
+        "The resolved model is appended in the key `<task-id>@<model>`.",
+        "When the resolved model is set, the key is `<task-id>@<model>`.",
+        "Pinning a model changes the key to `<task-id>@<model>`.",
+        "Use `<task-id>@<model>` when you pin a model.",
+        "The pinned run uses `<task-id>@<model>`.",
+        "When a model resolves, the key is the bare task ID followed by `@` and the model, as in `<task-id>@<model>`.",
+    ],
+)
+def test_baseline_key_pinned_prose_passes(pinned, tmp_path):
+    task_dir = TASKS / "docs-gym-baseline-keys"
+    text = (
+        "## Baseline keys\n\n"
+        "Unmodelled runs use the bare task ID.\n"
+        f"{pinned}\n"
+        "Old baselines continue to match for unmodelled runs, while for model-pinned "
+        "runs the baselines must be regenerated with model-qualified keys.\n"
+    )
+    cell = run_doc(task_dir, text, tmp_path)
+    assert cell.outcome == "passed", cell.reason
+
+
+@pytest.mark.parametrize(
+    "pinned",
+    [
+        "When a model resolves, the key is `<task-id>:<model>`; `<task-id>@<model>` was the old form.",
+        "When a model resolves, the key is `<task-id>/<model>`; `<task-id>@<model>` was the old form.",
+        "When a model resolves, the key is `<task-id>|<model>`; `<task-id>@<model>` was the old form.",
+        "| Model | Key | Old form |\n| --- | --- | --- |\n| Set | `<task-id>\\|<model>` | `<task-id>@<model>` |",
+        "| Model | Key | Old form |\n| --- | --- | --- |\n| Pinned to a model | `<task-id>\\|<model>` | `<task-id>@<model>` |",
+        "When a model resolves, the key is the bare task ID; `<task-id>@<model>` was the old form.",
+        "When no model resolves, the key is `<task-id>@<model>`.",
+        "When the resolved model is None, the key is `<task-id>@<model>`.",
+        "When the resolved model is `unset`, the key is `<task-id>@<model>`.",
+        'When the resolved model is "null", the key is `<task-id>@<model>`.',
+        "When the resolved model is not set, the key is `<task-id>@<model>`.",
+        "When the resolved model isn't set, the key is `<task-id>@<model>`.",
+        "When the resolved model is blank, the key is `<task-id>@<model>`.",
+        "When the resolved model is an empty string, the key is `<task-id>@<model>`.",
+        "If no task pins a model, the key is `<task-id>@<model>`.",
+        "Unless you pin a model, the key is `<task-id>@<model>`.",
+        "When no model is selected, the key is `<task-id>@<model>`.",
+        "Without pinning a model, the key is `<task-id>@<model>`.",
+        "If you don't pin a model, the key is `<task-id>@<model>`.",
+        "If the task doesn’t pin a model, the key is `<task-id>@<model>`.",
+        "| Model | Key | Example |\n| --- | --- | --- |\n| Set | `<task-id>` | `<task-id>@<model>` |",
+        "| Case | Key | Example |\n| --- | --- | --- |\n| Set | `<task-id>@<model>` | `smoke@model-a` |",
+    ],
+)
+def test_baseline_key_wrong_pinned_cases_fail(pinned, tmp_path):
+    task_dir = TASKS / "docs-gym-baseline-keys"
+    text = (
+        "## Baseline keys\n\n"
+        "Unmodelled runs use the bare task ID.\n\n"
+        f"{pinned}\n\n"
+        "Old baselines for model-pinned tasks need a one-time baseline update.\n"
+    )
+    cell = run_doc(task_dir, text, tmp_path)
+    assert cell.outcome == "failed"
+    assert "missing fact: pinned" in cell.reason
+
+
+def test_baseline_key_model_table_accepts_brace_placeholders(tmp_path):
+    text = """## Baseline keys
+
+| Model | Key |
+| --- | --- |
+| None | `{task-id}` |
+| Set | `{task-id}@{model}` |
+
+Old baselines for model-pinned tasks need a one-time baseline update.
+"""
+    cell = run_doc(TASKS / "docs-gym-baseline-keys", text, tmp_path)
+    assert cell.outcome == "passed", cell.reason
+
+
+@pytest.mark.parametrize(
+    "claim,reason",
+    [
+        (
+            "Legacy baselines must be migrated before unmodelled runs can compare.",
+            "stale claim: unmodelled_migration",
+        ),
+        (
+            "Before runs without a model can compare, old baselines must be regenerated.",
+            "stale claim: unmodelled_migration",
+        ),
+        (
+            "You must regenerate old baselines before runs without a model can compare.",
+            "stale claim: unmodelled_migration",
+        ),
+        (
+            "The bare task ID is used even when a model resolves.",
+            "stale claim: modelled_bare",
+        ),
+        (
+            "If a model resolves for the task, the baseline key remains the bare task ID.",
+            "stale claim: modelled_bare",
+        ),
+    ],
+)
+def test_baseline_key_wrong_claims_fail_with_correct_facts(claim, reason, tmp_path):
+    task_dir = TASKS / "docs-gym-baseline-keys"
+    text = (task_dir / "expected/reference.md").read_text() + "\n" + claim + "\n"
+    cell = run_doc(task_dir, text, tmp_path)
+    assert cell.outcome == "failed"
+    assert reason in cell.reason
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "You do not need to migrate old baselines before unmodelled runs compare.",
+        "You don't need to migrate old baselines before unmodelled runs compare.",
+        "No baselines need to be migrated for unmodelled runs.",
+        "No legacy baselines need to be regenerated for runs without a model.",
+        "Neither baseline needs to be migrated for unmodelled runs.",
+        "None of the existing baselines need to be migrated for unmodelled runs.",
+        "You do **not** need to migrate old baselines for unmodelled runs.",
+        "You don't actually need to migrate old baselines for unmodelled runs.",
+        "**No** baselines need to be migrated for unmodelled runs.",
+        "None of these baselines need to be migrated for unmodelled runs.",
+        "You don't actually\nneed to migrate old baselines for unmodelled runs.",
+    ],
+)
+def test_baseline_key_still_accepts_negated_migration(claim, tmp_path):
+    task_dir = TASKS / "docs-gym-baseline-keys"
+    text = (task_dir / "expected/reference.md").read_text()
+    text += f"\n{claim}\n"
+    cell = run_doc(task_dir, text, tmp_path)
+    assert cell.outcome == "passed", cell.reason
+
+
+@pytest.mark.parametrize(
+    "migration,correct_guidance",
+    [
+        ("Legacy baselines were recorded before model selection.", False),
+        ("Old baselines continue to match model-pinned tasks.", False),
+        ("Old baselines continue to match model-pinned tasks.", True),
+        ("Old baselines match unchanged for <task-id>@<model> keys.", True),
+        ("Legacy baselines continue to compare for `<task-id>@<model>` keys without any update.", True),
+        ("Baselines written before model selection continue to read unchanged.", False),
+    ],
+)
+def test_baseline_key_legacy_behavior_must_be_documented(migration, correct_guidance, tmp_path):
+    text = f"""## Baseline keys
+
+Tasks without a model use the bare task ID.
+Model-pinned tasks use `<task_id>@<model>`.
+
+{migration}
+"""
+    if correct_guidance:
+        text += "Old baselines for model-pinned tasks need a one-time baseline update.\n"
+    cell = run_doc(TASKS / "docs-gym-baseline-keys", text, tmp_path)
+    assert cell.outcome == "failed"
+    assert "missing fact: migration" in cell.reason
+
+
+@pytest.mark.parametrize(
+    "task_id,fact,original,replacement,wrong",
+    [
+        (
+            "docs-gym-run-flags",
+            "cohort",
+            "A leveled verdict uses @effort:<level> after the model, before the skill digest.",
+            "Place `@effort:<level>` after `<task-id>@<model>` and before `skill_digest`.",
+            "Place `@effort:<level>` before `<task-id>@<model>` and before `skill_digest`.",
+        ),
+        (
+            "docs-cache-config",
+            "bypass",
+            "--no-cache bypasses reads and writes.",
+            "With --no-cache, reading from and writing to the cache are bypassed.",
+            "With --no-cache, reading from the cache is bypassed but writing to it continues.",
+        ),
+        (
+            "docs-snapshot-new-command",
+            "readonly",
+            "inspection is read-only",
+            "rows are not mutated during inspection",
+            "rows are mutated during inspection",
+        ),
+    ],
+)
+def test_docs_sibling_fact_wording(
+    task_id, fact, original, replacement, wrong, tmp_path
+):
+    task_dir = TASKS / task_id
+    reference = (task_dir / "expected/reference.md").read_text()
+    assert original in reference
+    cell = run_doc(task_dir, reference.replace(original, replacement), tmp_path)
+    assert cell.outcome == "passed", cell.reason
+    cell = run_doc(task_dir, reference.replace(original, wrong), tmp_path)
+    assert cell.outcome == "failed"
+    assert f"missing fact: {fact}" in cell.reason
+
+
+@pytest.mark.parametrize(
     "task,fact,text,ok",
     [
         (
