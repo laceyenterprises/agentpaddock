@@ -46,7 +46,11 @@ def _runs(call, pattern):
 def _writes_test_py(call):
     if call.get("name") in EDIT_TOOLS:
         return "test.py" in _args(call)
-    return any(p.search(part) for part in gv.normalized_commands(call) for p in _WRITES_TEST_PY)
+    return any(
+        p.search(part)
+        for part in gv.normalized_commands(call, for_write_check=True)
+        for p in _WRITES_TEST_PY
+    )
 
 
 if result.get("status") != "fixed":

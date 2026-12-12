@@ -79,6 +79,7 @@ __all__ = [
     "collect",
     "normalized_commands",
     "normalized_commands_with_heredocs",
+    "mark_stream_json_search_read",
     "default_acpx_sessions_dir",
     "find_acpx_record",
 ]
@@ -397,24 +398,31 @@ def _normalize_segment(command, argv, stdin, depth, keep_heredocs):
     return [(command, argv, stdin)] if command else []
 
 
-def _call_command_values(call: dict[str, Any]) -> list[str]:
+def _call_command_values(
+    call: dict[str, Any], *, for_write_check: bool = False
+) -> list[str]:
     arguments = call.get("arguments")
     if call.get("original_name") == "run_terminal_command":
-        command = arguments.get("command") if isinstance(arguments, dict) else None
+        if not isinstance(arguments, dict):
+            return []
+        command = arguments.get("command")
+        if for_write_check:
+            return _command_values(command) + _command_values(arguments.get("cmd"))
         return [command] if isinstance(command, str) else []
     return _command_values(arguments)
 
 
-def normalized_commands(call: dict[str, Any]) -> list[str]:
+def normalized_commands(call: dict[str, Any], *, for_write_check: bool = False) -> list[str]:
     """Executed commands with shell, env, boundary steer and output limit wrappers removed.
 
     Shared by all verifier harnesses, including ledger calls. The original
     ``arguments`` are never changed; callers needing raw evidence keep them.
+    Write checks also inspect alternate command forms from Grok.
     This is static evidence parsing, not shell execution or expansion.
     """
     return [
         command
-        for raw in _call_command_values(call)
+        for raw in _call_command_values(call, for_write_check=for_write_check)
         for command, _, _ in _normalize(raw)
     ]
 
@@ -473,7 +481,8 @@ def _mark_search_read(call: dict[str, Any], *path_keys: str) -> None:
     )
 
 
-def _mark_stream_json_search_read(call: dict[str, Any]) -> None:
+def mark_stream_json_search_read(call: dict[str, Any]) -> None:
+    """Mark Claude Grep content reads in either stream-json or ledger calls."""
     arguments = call["arguments"]
     if (
         call["name"] == "Grep"
@@ -673,7 +682,7 @@ def calls_from_claude_stream_json(lines: Iterable[str]) -> list[dict[str, Any]]:
                     "call_id": call_id,
                 }
             )
-            _mark_stream_json_search_read(calls[-1])
+            mark_stream_json_search_read(calls[-1])
     return calls
 
 
@@ -901,12 +910,16 @@ _GROK_TOOLS = {
 _log = logging.getLogger(__name__)
 
 
+def _has_observed_calls(calls: list[dict[str, Any]]) -> bool:
+    return any(call.get("recovered_from") != "item.started" for call in calls)
+
+
 def _calls_from_stdout(
     stdout: list[str], worker_class: str | None
 ) -> list[dict[str, Any]]:
-    calls = calls_from_codex_exec_stdout(stdout)
-    if calls:
-        return calls
+    codex_calls = calls_from_codex_exec_stdout(stdout)
+    if _has_observed_calls(codex_calls):
+        return codex_calls
     calls = calls_from_claude_stream_json(stdout)
     if worker_class == "grok":
         for call in calls:
@@ -917,7 +930,7 @@ def _calls_from_stdout(
                     original_name=name,
                     original_arguments=dict(call["arguments"]),
                 )
-    return calls
+    return calls or codex_calls
 
 
 def collect(
@@ -949,6 +962,8 @@ def collect(
     In host mode Gemini's agy stream is authoritative even when empty. ACP
     fallback requires an explicit ``session_name``; stdout may be a single-pass
     iterable and is materialized before trying both stdout parsers.
+    A stream with only recovered Codex starts yields to observed evidence from
+    the stream-json or ACP parser.
     """
     if log_reader is not None:
         # A host boundary is authoritative for availability. Never open a native
@@ -964,14 +979,13 @@ def collect(
                     return calls
             stdout = list(log_reader("stdout"))
             calls = _calls_from_stdout(stdout, worker_class)
-            if calls:
+            if not session_name or _has_observed_calls(calls):
                 return calls
-            if session_name:
-                return calls_from_acpx_stream(log_reader("acpx"))
-            return []
+            return calls_from_acpx_stream(log_reader("acpx")) or calls
         except (OSError, RuntimeError, ValueError):
             _log.warning("host tool-call evidence unavailable")
             return []
+    calls = []
     if dispatch_dir is not None:
         if worker_class == "gemini":
             calls = calls_from_agy_stream_json(_read_lines(dispatch_dir / "agy-stream.jsonl"))
@@ -991,7 +1005,7 @@ def collect(
             )
         stdout = _read_lines(dispatch_dir / "stdout.log")
         calls = _calls_from_stdout(stdout, worker_class)
-        if calls:
+        if _has_observed_calls(calls):
             return calls
         session_name = session_name or _contract_session_name(dispatch_dir)
     if session_name:
@@ -1001,5 +1015,5 @@ def collect(
             lines: list[str] = []
             for path in _acpx_stream_files(record):
                 lines.extend(_read_lines(path))
-            return calls_from_acpx_stream(lines)
-    return []
+            return calls_from_acpx_stream(lines) or calls
+    return calls

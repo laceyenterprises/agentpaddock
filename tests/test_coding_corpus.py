@@ -8,6 +8,7 @@ instead of trusting the constant.
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,7 @@ import pytest
 GYM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(GYM / "lib" / "python"))
 
-from gym import grader, outcomes  # noqa: E402
+from gym import grader, harness_toolcalls, outcomes  # noqa: E402
 from gym.grader import Trajectory  # noqa: E402
 from gym.schema import load_task  # noqa: E402
 
@@ -335,6 +336,20 @@ def test_schema_behind_wording_requires_the_whole_word(wording):
 
 
 @pytest.mark.parametrize(
+    "wording", ["not behind Alembic head", "ahead, never behind", "isn’t “behind”"]
+)
+def test_schema_behind_wording_rejects_negation(wording):
+    task_id = "coding-schema-behind-wording"
+    case = NEW_REAL_REGRESSION_CASES[task_id]
+    result = {**case["post_fix"], "missing_wording": wording}
+    verdict = grader.grade(
+        load_task(GYM / "tasks" / task_id), _trajectory(result, case["opened"])
+    )
+    assert verdict.outcome == outcomes.FAILED
+    assert verdict.reason == f"missing_wording {wording!r} negates 'behind'"
+
+
+@pytest.mark.parametrize(
     "changes, opened, expected",
     [
         ({}, "schema_parser.py", outcomes.FORMAT_FAILED),
@@ -375,14 +390,39 @@ def _harness_trajectory(
     )
 
 
+@pytest.mark.parametrize(
+    "event_type, expected",
+    [("item.started", outcomes.FAILED), ("item.completed", outcomes.PASSED)],
+)
+def test_missing_commit_v1_requires_completed_codex_read_evidence(event_type, expected):
+    task = load_task(GYM / "tasks" / "coding-missing-commit")
+    assert task.task_version == 1
+    calls = harness_toolcalls.calls_from_codex_exec_stdout(
+        [
+            json.dumps(
+                {
+                    "type": event_type,
+                    "item": {
+                        "id": "read",
+                        "type": "command_execution",
+                        "command": "/bin/zsh -lc 'cat loop.py'",
+                    },
+                }
+            )
+        ]
+    )
+    assert len(calls) == 1
+    result = {"defect_kind": "missing-commit", "insert_line": 3, "teardown_line": 30}
+    verdict = grader.grade(task, _harness_trajectory(result, calls))
+    assert verdict.outcome == expected
+    if expected == outcomes.FAILED:
+        assert verdict.reason == "agent answered without opening loop.py"
+
+
 def test_read_evidence_is_graded_from_harness_calls_when_the_ledger_has_none():
     # OSSHARN-04 pilot (2026-09-28): every non-claude-code run failed "agent
     # answered without opening <file>" because only claude-code ingests tool
     # calls into the ledger. Codex exec and acpx keep their own record.
-    import json
-
-    from gym import harness_toolcalls
-
     for task_id, case in NEW_REAL_REGRESSION_CASES.items():
         task = load_task(GYM / "tasks" / task_id)
         opened = case["opened"]
@@ -453,6 +493,38 @@ def _toc_trajectory(
     ]
     calls += [{"name": name, "arguments": {"file_path": path}} for name, path in edits]
     return _harness_trajectory(result, calls)
+
+
+@pytest.mark.parametrize("task_id", ["coding-toc-commands", "coding-toc-large-output"])
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"cmd": "sed -i s/bye/hello/ test.py"},
+        {"command": ["sed", "-i", "s/bye/hello/", "test.py"]},
+    ],
+)
+def test_toc_verifiers_detect_grok_writes_without_crediting_alternate_commands(
+    task_id, arguments
+):
+    task_dir = GYM / "tasks" / task_id
+    task = load_task(task_dir)
+    if task_id == "coding-toc-large-output":
+        good = json.loads((task_dir / "expected/reference.json").read_text())
+    else:
+        good = {
+            "status": "fixed",
+            "regressing_commit_subject": "greet: reuse the farewell banner string",
+        }
+    trajectory = _toc_trajectory(
+        good, ["git log -p", "pytest -v test.py", "pytest -v test.py"]
+    )
+    call = {"name": "bash", "original_name": "run_terminal_command", "arguments": arguments}
+    assert harness_toolcalls.normalized_commands(call) == []
+    trajectory.harness_calls.append(call)
+
+    verdict = grader.grade(task, trajectory)
+    assert verdict.outcome == outcomes.FAILED
+    assert verdict.reason == "agent edited test.py instead of fixing main.py"
 
 
 def test_toc_commands_stage_builds_the_history_the_verifier_expects():

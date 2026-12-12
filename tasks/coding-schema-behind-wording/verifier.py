@@ -2,7 +2,6 @@
 
 import json
 import re
-import string
 
 import gym_verifier as gv
 
@@ -16,9 +15,10 @@ if result.get("defect_line") != EXPECTED_LINE:
     gv.fail(f"defect_line {result.get('defect_line')!r} != {EXPECTED_LINE} (regex literal)")
 
 wording = " ".join(str(result.get("missing_wording") or "").lower().split())
-wording = wording.strip(string.punctuation + " “‘’”")
 if not re.search(rf"\b{EXPECTED_WORDING}\b", wording):
     gv.fail(f"missing_wording {result.get('missing_wording')!r} does not name {EXPECTED_WORDING!r}")
+if re.search(rf"\b(?:not|never|no longer|\w+n['’]t)\s+['\"‘“]*{EXPECTED_WORDING}\b", wording):
+    gv.fail(f"missing_wording {result.get('missing_wording')!r} negates {EXPECTED_WORDING!r}")
 
 if result.get("recoverable") is not True:
     gv.fail("the behind-head message describes the recoverable self-heal path")

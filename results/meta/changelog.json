@@ -365,8 +365,8 @@
       "date": "2026-12-12",
       "kind": "grading",
       "excludes": null,
-      "summary": "coding-toc-large-output moves to task_version 3. A command whose start event was captured now counts even when its completion event, which also holds the command's full output, was too long to deliver. Streams with every completion captured parse exactly as before.",
-      "boundary": "Earlier and newer versions of this task form separate boards. Saved submissions can be regraded under the new version. Old results retain their original task versions and grades."
+      "summary": "coding-toc-large-output moves to task_version 3. For this task starting at version 3, a Codex stdout command whose start event was captured now counts even when its completion event, which also holds the command's full output, was too long to deliver.",
+      "boundary": "Earlier and newer versions of this task form separate boards. Other tasks still require completed events for Codex stdout evidence. Saved submissions can be regraded under the new version. Old results retain their original task versions and grades."
     },
     {
       "id": "SEARCHREAD-01",
@@ -381,7 +381,7 @@
       "date": "2026-12-12",
       "kind": "grading",
       "excludes": null,
-      "summary": "coding-schema-behind-wording moves to task_version 2. The missing wording is now accepted when it names the differing word \"behind\", with or without the rest of the phrase. The handled wording and answers without that word still fail.",
+      "summary": "coding-schema-behind-wording moves to task_version 2. The missing wording is now accepted when it names the differing word \"behind\", with or without the rest of the phrase. The handled wording, answers without that word and direct negations of \"behind\" fail.",
       "boundary": "Earlier and newer versions of this task form separate boards. Saved submissions can be regraded under the new version. Old results retain their original task versions and grades."
     },
     {
@@ -389,7 +389,7 @@
       "date": "2026-12-12",
       "kind": "grading",
       "excludes": null,
-      "summary": "The builder harness listed as unavailable in the standalone runner now uses the shared shell, read, edit and write tool names. Its reads earn credit and its edits are checked.",
+      "summary": "The builder harness listed as unavailable in the standalone runner now uses the shared shell, read, edit and write tool names. A terminal call's string command can earn credit. The coding-toc test.py write checks also inspect cmd and argv lists.",
       "boundary": "No task moves version. No results of this harness exist; other harnesses are unchanged."
     }
   ],

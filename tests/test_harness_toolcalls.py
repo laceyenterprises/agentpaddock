@@ -115,6 +115,13 @@ def test_codex_exec_only_recovers_starts_without_a_completion():
         },
     ]
     snapshot = toolcalls.build_snapshot([], fallback_calls=calls)
+    assert snapshot["calls"] == [
+        {"ordinal": 0, **calls[0]},
+        {"ordinal": 1, **calls[2]},
+    ]
+    snapshot = toolcalls.build_snapshot(
+        [], fallback_calls=calls, include_recovered_starts=True
+    )
     assert snapshot["calls"] == [{"ordinal": i, **call} for i, call in enumerate(calls)]
     [completed] = h.calls_from_codex_exec_stdout(
         [_item("command_execution", command=command)]
@@ -348,7 +355,10 @@ def test_default_acpx_sessions_dir_is_the_runtime_accounts_not_the_graders(tmp_p
     assert [c["call_id"] for c in calls] == ["c1"]
 
 
-def test_collect_prefers_codex_exec_events_then_the_acpx_session(tmp_path):
+@pytest.mark.parametrize("stdout_has_start", [False, True])
+def test_collect_prefers_codex_exec_events_then_the_acpx_session(
+    tmp_path, stdout_has_start
+):
     dispatch = tmp_path / "dispatch" / "lrq_1"
     dispatch.mkdir(parents=True)
     sessions = tmp_path / "sessions"
@@ -384,8 +394,13 @@ def test_collect_prefers_codex_exec_events_then_the_acpx_session(tmp_path):
     )
     assert record.exists()
 
-    # ACP adapter output in stdout.log is not codex JSON: fall back to acpx.
-    (dispatch / "stdout.log").write_text("plain adapter output\n", encoding="utf-8")
+    # Recoverable starts alone must preserve the existing fallback to ACP.
+    stdout = (
+        _item("command_execution", event_type="item.started", command="cat loop.py")
+        if stdout_has_start
+        else "plain adapter output"
+    )
+    (dispatch / "stdout.log").write_text(stdout + "\n", encoding="utf-8")
     calls = h.collect(dispatch_dir=dispatch, session_name="cwp-w1", acpx_sessions_dir=sessions)
     assert [c["call_id"] for c in calls] == ["seg1", "old-seg"]
 
@@ -408,7 +423,9 @@ def test_collect_prefers_codex_exec_events_then_the_acpx_session(tmp_path):
             ]
         },
     }
-    (dispatch / "stdout.log").write_text(json.dumps(claude) + "\n", encoding="utf-8")
+    (dispatch / "stdout.log").write_text(
+        stdout + "\n" + json.dumps(claude) + "\n", encoding="utf-8"
+    )
     calls = h.collect(dispatch_dir=dispatch, session_name="cwp-w1", acpx_sessions_dir=sessions)
     assert [c["name"] for c in calls] == ["Read"]
 
@@ -1580,11 +1597,16 @@ def test_empty_host_tool_stream_does_not_read_unrelated_harness(worker_class, ca
     assert not caplog.records
 
 
-def test_host_acpx_fallback_requires_named_session():
+@pytest.mark.parametrize("stdout_has_start", [False, True])
+def test_host_acpx_fallback_requires_named_session(stdout_has_start):
     seen = []
 
     def read(stream):
         seen.append(stream)
+        if stream == "stdout" and stdout_has_start:
+            return iter(
+                [_item("command_execution", event_type="item.started", command="ls")]
+            )
         return iter([_acp({"sessionUpdate": "tool_call", "toolCallId": "named"})])
 
     calls = h.collect(log_reader=read, session_name="example", worker_class="oss-codex")
