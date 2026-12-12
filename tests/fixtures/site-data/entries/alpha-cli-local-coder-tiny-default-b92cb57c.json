@@ -11,7 +11,7 @@
     "documents": [
       "2026-01-05-bench"
     ],
-    "races": "local tasks at the version their task.toml names",
+    "races": "each task at its version in the newest trusted results that record it",
     "calendar": "races with at least 10 counted runs",
     "calendarRaces": 2
   },
@@ -34,6 +34,7 @@
   },
   "place": null,
   "tie": false,
+  "windowLimited": false,
   "fullCalendar": false,
   "fuel": {
     "costPerPass": null,

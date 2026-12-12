@@ -357,6 +357,15 @@ V2_SAMPLE = MODULE_ROOT / "tests" / "fixtures" / "eval-bench-v2-sample.raw.json"
 FIXTURE_PRICE_TABLE = "2026-10-25"
 
 
+@pytest.fixture
+def import_tree(tmp_path):
+    reports, results = tmp_path / "reports", tmp_path / "results"
+    reports.mkdir()
+    for folder in ("prices", "meta"):
+        shutil.copytree(lb.DEFAULT_RESULTS / folder, results / folder)
+    return reports, results
+
+
 def _synthetic_id(number):
     return f"lrq_00000000-0000-4000-8000-{number:012d}"
 
@@ -381,11 +390,9 @@ def _v2_record(document, number):
     ],
 )
 def test_legacy_fill_uses_first_complete_export_and_only_changes_tokens_and_cost(
-    tmp_path, monkeypatch, legacy_importer
+    import_tree, monkeypatch, legacy_importer
 ):
-    reports, results = tmp_path / "reports", tmp_path / "results"
-    reports.mkdir()
-    shutil.copytree(lb.DEFAULT_RESULTS / "prices", results / "prices")
+    reports, results = import_tree
     table = lb.load_results().price_tables[import_eval_bench.PRICE_TABLE]
     rows = []
     for number in range(1, 6):
@@ -406,7 +413,7 @@ def test_legacy_fill_uses_first_complete_export_and_only_changes_tokens_and_cost
                 "attempt": 1,
                 "verdict": "failed",
                 "score": 0.0,
-                "excludedBecause": "synthetic-exclusion",
+                "excludedBecause": "pre-GYMDOCS-01",
             }
         )
     legacy_path = reports / "legacy.json"
@@ -675,6 +682,8 @@ def test_per_attempt_rejects_contradictory_reasoning(tmp_path):
         "gpt-6-astra",
         "gpt-6-luna",
         "gpt-6-sol",
+        "gpt-6.2-astra",
+        "gpt-6.2-sol",
         "gemini-4-argon",
     ],
 )
@@ -735,10 +744,10 @@ def test_explicit_model_effort_still_rejects_conflicting_field(label):
         Path("exports") / V2_SAMPLE.name,
     ],
 )
-def test_each_eval_bench_export_keeps_its_own_price_table(tmp_path, monkeypatch, first):
-    reports, results = tmp_path / "reports", tmp_path / "results"
-    reports.mkdir()
-    shutil.copytree(lb.DEFAULT_RESULTS / "prices", results / "prices")
+def test_each_eval_bench_export_keeps_its_own_price_table(
+    import_tree, monkeypatch, first
+):
+    reports, results = import_tree
     # A newer table with every input rate doubled.
     newer = json.loads((results / "prices" / "2026-10-25.json").read_text())
     newer["date"] = "2026-11-01"
@@ -790,11 +799,9 @@ def test_each_eval_bench_export_keeps_its_own_price_table(tmp_path, monkeypatch,
 
 @pytest.mark.parametrize("compressed", [False, True])
 def test_registered_v2_source_builds_with_deduplication_and_current_prices(
-    tmp_path, monkeypatch, capsys, compressed
+    import_tree, monkeypatch, capsys, compressed
 ):
-    reports, results = tmp_path / "reports", tmp_path / "results"
-    reports.mkdir()
-    shutil.copytree(lb.DEFAULT_RESULTS / "prices", results / "prices")
+    reports, results = import_tree
     source_name = V2_SAMPLE.name + (".gz" if compressed else "")
     source_bytes = V2_SAMPLE.read_bytes()
     (reports / source_name).write_bytes(
@@ -823,11 +830,21 @@ def test_registered_v2_source_builds_with_deduplication_and_current_prices(
     )
     # Another published bundle is not a registered source but still owns its id.
     other = results / ("2026-10-17-other.json" + (".gz" if compressed else ""))
+    sample, _, _ = import_eval_bench.import_eval_bench(
+        reports / source_name,
+        lb.load_results().price_tables[FIXTURE_PRICE_TABLE],
+        set(),
+    )
+    owned = _v2_record(sample, 3)
+    config_hash = owned["harness"]["config_hash"]
     lb.write_document(
         other,
         {
+            **sample,
             "id": "other",
-            "records": [{"run_id": _synthetic_id(3)}],
+            "date": "2026-10-17",
+            "records": [owned],
+            "harness_configs": {config_hash: sample["harness_configs"][config_hash]},
         },
     )
     monkeypatch.setattr(
@@ -1008,6 +1025,143 @@ def test_haiku_price_table_preserves_previous_entries_and_note():
             "source": "published-rate",
         },
     }
+
+
+@pytest.mark.parametrize(
+    ("model", "rates", "cost"),
+    [
+        ("gpt-6.2-sol", (2.0, 0.10, 10.0), 0.0052),
+        ("gpt-6.2-astra", (8.0, 0.40, 40.0), 0.0208),
+    ],
+)
+def test_gpt_6_2_import_uses_the_new_default_price_table(
+    import_tree, monkeypatch, result_store, model, rates, cost
+):
+    previous = result_store.price_tables["2026-11-03"]
+    current = result_store.price_tables["2026-12-12"]
+    assert current.note == previous.note
+    assert {name: current.models[name] for name in previous.models} == previous.models
+    assert current.models.keys() - previous.models.keys() == {
+        "openai/gpt-6.2-sol",
+        "openai/gpt-6.2-astra",
+    }
+    input_rate, cache, output = rates
+    assert current.models[f"openai/{model}"] == {
+        "as_of": "2026-12-12",
+        "input": input_rate,
+        "cache": cache,
+        "output": output,
+        "note": previous.models["openai/gpt-6.1-sol"]["note"],
+        "reference": "https://developers.openai.com/api/docs/pricing",
+        "source": "published-rate",
+    }
+    reports, results = import_tree
+    raw = json.loads(V2_SAMPLE.read_text())
+    raw["generatedAt"] = current.date
+    raw["rows"] = [{**raw["rows"][0], "cls": "codex", "model": model}]
+    (reports / "current.json").write_text(json.dumps(raw))
+    monkeypatch.setattr(
+        import_eval_bench,
+        "SOURCES",
+        (("current.json", import_eval_bench.import_eval_bench),),
+    )
+    files = import_eval_bench.build(reports, results)
+    document = json.loads(files["2026-12-12-eval-bench.json.gz"])
+    assert document["price_table"] == current.date
+    assert document["records"][0]["cost"] == {
+        "usd": cost,
+        "source": "published-rate",
+        "reason": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        ({"model": "unknown-model"}, "unknown model label"),
+        ({"excludedBecause": "pre-UNKNOWN"}, "neither infra:<reason>"),
+        ({"windowLimited": "true"}, "windowLimited must be a boolean"),
+        ({"windowLimited": None}, "windowLimited must be a boolean"),
+    ],
+)
+def test_import_rejects_invalid_record_metadata(
+    import_tree, monkeypatch, change, error
+):
+    reports, results = import_tree
+    raw = json.loads(V2_SAMPLE.read_text())
+    raw["rows"] = [{**raw["rows"][0], **change}]
+    (reports / "incoming.json").write_text(json.dumps(raw))
+    monkeypatch.setattr(
+        import_eval_bench,
+        "SOURCES",
+        (("incoming.json", import_eval_bench.import_eval_bench),),
+    )
+    with pytest.raises(import_eval_bench.SourceError, match=error):
+        import_eval_bench.build(reports, results)
+
+
+def test_import_replaces_published_regrades_in_place(import_tree, monkeypatch, capsys):
+    reports, results = import_tree
+    raw = json.loads(V2_SAMPLE.read_text())
+    first, second = raw["rows"][:2]
+    raw["rows"] = [first, second]
+    (reports / "early.json").write_text(json.dumps(raw))
+    v2 = import_eval_bench.import_eval_bench
+    monkeypatch.setattr(import_eval_bench, "SOURCES", (("early.json", v2),))
+    monkeypatch.setattr(
+        import_eval_bench,
+        "EVAL_BENCH_PRICE_TABLES",
+        {"early.json": FIXTURE_PRICE_TABLE},
+    )
+    args = ["--reports", str(reports), "--results", str(results)]
+    assert import_eval_bench.main(args) == 0
+    original_name = "2026-10-18-eval-bench.json.gz"
+    original = lb.load_results(results).documents[original_name]
+    checks_name = "2026-10-18-eval-bench.checks.json.gz"
+    checks = {
+        **dict(
+            zip(
+                ("run_id", "task", "task_version", "attempt"),
+                lb.check_identity(original["records"][0]),
+            )
+        ),
+        "checks": [{"name": "result", "ok": True, "required": True}],
+    }
+    lb.write_document_text(
+        results / checks_name,
+        json.dumps({"schema": 1, "document": "eval-bench", "runs": [checks]}),
+    )
+    later = {
+        **raw,
+        "generatedAt": "2026-12-12",
+        "rows": [
+            {**first, "verdict": "failed", "score": 0.25, "windowLimited": True},
+            {**second, "excludedBecause": "pre-CODEXEFFORT-01"},
+        ],
+    }
+    (reports / "late.json").write_text(json.dumps(later))
+    monkeypatch.setattr(
+        import_eval_bench, "SOURCES", (("early.json", v2), ("late.json", v2))
+    )
+    assert import_eval_bench.main(args + ["--check"]) == 1
+    assert import_eval_bench.main(args) == 0
+    assert "replaced regraded run" in capsys.readouterr().err
+    loaded = lb.load_results(results)
+    assert list(loaded.documents) == [original_name]
+    document = loaded.documents[original_name]
+    assert document["price_table"] == FIXTURE_PRICE_TABLE
+    assert document["records"][0] == {
+        **original["records"][0],
+        "verdict": "failed",
+        "score": 0.25,
+        "windowLimited": True,
+    }
+    assert document["records"][1] == {
+        **original["records"][1],
+        "excludedBecause": "pre-CODEXEFFORT-01",
+    }
+    assert import_eval_bench.main(args + ["--check"]) == 0
+    assert "replaced regraded run" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("suffix", [".json", ".json.gz"])

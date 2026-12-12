@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import html
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from . import glyphs
 from .routes import BAR, PANEL, SITE_URL, Route, nav_routes
@@ -154,6 +154,9 @@ CSS = """
 /* Keep intrinsic content inside its grid cell, including long provider ids. */
 main, main > div, section, article { min-width: 0; }
 main, .footer { overflow-wrap: anywhere; }
+.results-as-of { color: var(--muted); font-size: 0.875rem; margin: 0.5rem 0 1rem; }
+.window-limited { font-size: 0.8rem; font-weight: 600; color: var(--ink); }
+.home > .results-as-of { text-align: center; }
 button, input, select { font: inherit; }
 button, summary, select { min-height: 44px; min-width: 44px; }
 :focus-visible { outline: 3px solid var(--blue-ink); outline-offset: 3px; }
@@ -279,6 +282,20 @@ button, summary, select { min-height: 44px; min-width: 44px; }
 
 def esc(value: Any) -> str:
     return html.escape(str(value), quote=True)
+
+
+def results_as_of(date: str | None) -> str:
+    if date is None:
+        return ""
+    return f'<p class="results-as-of">Results as of <time datetime="{esc(date)}">{esc(date)}</time></p>'
+
+
+def window_limited(entry: Mapping[str, Any]) -> str:
+    return (
+        '<span class="window-limited">Window-limited</span>'
+        if entry.get("windowLimited")
+        else ""
+    )
 
 
 def tokens_css(path: Path = TOKENS_PATH) -> str:

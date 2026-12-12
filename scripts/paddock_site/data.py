@@ -16,8 +16,9 @@ otherwise; everything else defaults to ``self-reported``
 back to untrusted data. ``community.json`` remains ``"state": "live"`` whenever
 results documents exist, listing every document and entry with its trust badge.
 
-Races are the local tasks at the version their ``task.toml`` names. The
-calendar is the races with at least :data:`leaderboard.DIFFICULTY_MIN_RUNS`
+Each race uses the task version in the newest trusted results that record
+it. Local task files supply public race details when their version matches.
+The calendar is the races with at least :data:`leaderboard.DIFFICULTY_MIN_RUNS`
 counted runs: the runs it takes to give a race a difficulty band. Standings
 place the entries with a first result on every calendar race, so every placed
 entry is measured on the same races; the others are listed as ``partial``.
@@ -113,7 +114,7 @@ SCHEMAS = {
 
 @dataclass(frozen=True)
 class Race:
-    """One local task at its current version, and its public track card."""
+    """One version of a task, with public track details when available."""
 
     id: str
     suite: str
@@ -328,9 +329,9 @@ class SiteData:
     races: dict[tuple[str, str, int], Race]
     trust: dict[str, tuple[str, str]]
     trusted: dict[str, Mapping[str, Any]]
-    #: Every counted trusted run on a local race, by race.
+    #: Every counted trusted run at its race's published version.
     runs: dict[tuple[str, str, int], list[Mapping[str, Any]]]
-    #: The first counted trusted result per identity on a local race, by race.
+    #: The first counted trusted result per identity at each published version.
     firsts: dict[tuple[str, str, int], list[Mapping[str, Any]]]
     calendar: list[Race]
     #: Resolved document trust by globally unique run id.
@@ -345,17 +346,47 @@ class SiteData:
 
     @property
     def generated_at(self) -> str | None:
-        return max(
-            (doc["date"] for doc in self.results.documents.values()), default=None
-        )
+        return self.results.generated_at
 
 
 def model(results: lb.Results, tasks_dir: Path) -> SiteData:
-    races = load_races(tasks_dir)
+    trust = {
+        name: lb.document_trust(name, document, results.trust)
+        for name, document in results.documents.items()
+    }
+    trusted = {
+        name: document
+        for name, document in results.documents.items()
+        if trust[name][0] in lb.TRUSTED_LEVELS
+    }
+    newest: dict[tuple[str, str], tuple[str, int]] = {}
+    for document in trusted.values():
+        for record in document["records"]:
+            if "track" in record:
+                continue
+            suite, task, version = race_key(record)
+            identity_key = (suite, task)
+            newest[identity_key] = max(
+                newest.get(identity_key, ("", 0)), (document["date"], version)
+            )
+    local = load_races(tasks_dir)
+    races = {}
+    for (suite, task), (_, version) in newest.items():
+        key = (suite, task, version)
+        races[key] = local.get(key) or Race(
+            id=task,
+            suite=suite,
+            version=version,
+            title=None,
+            name=race_name(task, suite),
+            checkpoints=(),
+            short_name=names.short_name(task, suite),
+        )
     glossary = lb.read_toml(CHECKPOINT_GLOSSARY)
     # A track card owns disclosure. Without one, the grading's checks supply
-    # the map in recorded order. Resolve label and about independently, so a
-    # card can override either field while borrowing the other from the glossary.
+    # the map in recorded order. Only count checks when the local version differs
+    # or is absent, since there is no matching disclosure policy. Resolve label
+    # and about independently so a card can borrow either from the glossary.
     for key, race in list(races.items()):
         checks = {}
         if not race.has_card:
@@ -370,7 +401,7 @@ def model(results: lb.Results, tasks_dir: Path) -> SiteData:
                 {
                     "check": name,
                     "disclose": "count"
-                    if name.startswith(lb.FACT_CHECK_PREFIX)
+                    if race.task_dir is None or name.startswith(lb.FACT_CHECK_PREFIX)
                     else "label",
                 }
                 for name in checks
@@ -388,15 +419,6 @@ def model(results: lb.Results, tasks_dir: Path) -> SiteData:
                 for checkpoint in checkpoints
             ),
         )
-    trust = {
-        name: lb.document_trust(name, document, results.trust)
-        for name, document in results.documents.items()
-    }
-    trusted = {
-        name: document
-        for name, document in results.documents.items()
-        if trust[name][0] in lb.TRUSTED_LEVELS
-    }
     record_trust = {
         record["run_id"]: trust[name][0]
         for name, document in trusted.items()
@@ -435,7 +457,7 @@ def _basis(data: SiteData, counts: str) -> dict[str, Any]:
         "counts": counts,
         "trust": list(lb.TRUSTED_LEVELS),
         "documents": sorted(document_id(data.trusted[name]) for name in data.trusted),
-        "races": "local tasks at the version their task.toml names",
+        "races": "each task at its version in the newest trusted results that record it",
         "calendar": (
             f"races with at least {lb.DIFFICULTY_MIN_RUNS} counted runs"
             if data.trusted
@@ -460,6 +482,12 @@ def _head(data: SiteData, kind: str, counts: str) -> dict[str, Any]:
 def _entry_rows(data: SiteData) -> tuple[list[dict], list[dict], dict[tuple, str]]:
     """Placed and partial standings rows, and every identity's entry id."""
     calendar = {race.key for race in data.calendar}
+    window_limited = {
+        identity(run)
+        for key in calendar
+        for run in data.runs[key]
+        if run.get("windowLimited")
+    }
     by_identity: dict[tuple, list] = defaultdict(list)
     for key, records in data.firsts.items():
         for record in records:
@@ -481,6 +509,7 @@ def _entry_rows(data: SiteData) -> tuple[list[dict], list[dict], dict[tuple, str
             {
                 "key": key,
                 **summary,
+                "windowLimited": key in window_limited,
                 "unpriced_runs": len(unpriced),
                 "unmetered_runs": sum(
                     r["cost"].get("reason") == "tokens_not_measured" for r in unpriced
@@ -516,6 +545,7 @@ def _standing(row: Mapping[str, Any], ids: Mapping[tuple, str]) -> dict[str, Any
         "hi": row["ci"][1],
         "place": row["place"],
         "tie": row["tie"],
+        "windowLimited": row["windowLimited"],
         "costPerPass": cost["usd"],
         "costSource": cost["source"],
         "unpricedRuns": row["unpriced_runs"],
@@ -901,6 +931,7 @@ def entry(
         "range": {"lo": standing["lo"], "hi": standing["hi"]},
         "place": standing["place"],
         "tie": standing["tie"],
+        "windowLimited": standing["windowLimited"],
         "fullCalendar": bool(row["full"]),
         "fuel": {
             "costPerPass": standing["costPerPass"],

@@ -1665,7 +1665,7 @@ def _site_tree(tmp_path: Path, trust: dict | None = None) -> Path:
         record("A", "fix-gamma", "fix", 1, "passed", 1, 20.0),
         record("B", "fix-gamma", "fix", 1, "failed", 1, 21.0),
         record("C", "fix-gamma", "fix", 1, "passed", 1, None),
-        # A superseded task version and a task that is not local: never races.
+        # Published races below the calendar threshold, without matching local files.
         record("A", "coding-old", "coding", 1, "passed", 1, 10.0),
         record("A", "coding-elsewhere", "coding", 1, "passed", 1, 10.0),
     ]
@@ -1990,12 +1990,192 @@ def test_site_data_entry_lists_every_first_result(tmp_path):
     alpha = next(row for row in standings["entries"] if row["car"] == "alpha-cli")
     entry = _site_json(files, f"entries/{alpha['id']}.json")
     assert [(r["race"], r["calendar"], r["passed"]) for r in entry["races"]] == [
+        ("coding-elsewhere", False, True),
+        ("coding-old", False, True),
         ("docs-beta", True, True),
         ("fix-gamma", False, True),
         ("hard-review-alpha", True, True),
     ]
     assert entry["medianLapSeconds"] == 80.0
     assert entry["fullCalendar"] is True
+
+
+def test_task_version_bump_keeps_published_calendar_and_places(tmp_path):
+    results = _site_tree(tmp_path)
+    before = build_site.build(results)
+    manifest = tmp_path / "tasks/hard-review-alpha/task.toml"
+    manifest.write_text(
+        manifest.read_text().replace("task_version = 2", "task_version = 3")
+    )
+    after = build_site.build(results)
+    assert after["data/standings.json"] == before["data/standings.json"]
+
+    def calendar(files):
+        return [
+            (race["id"], race["version"], race["n"])
+            for race in _site_json(files, "races.json")["races"]
+            if race["calendar"]
+        ]
+
+    assert (
+        calendar(after)
+        == calendar(before)
+        == [
+            ("docs-beta", 1, 12),
+            ("hard-review-alpha", 2, 14),
+        ]
+    )
+    race_file = "races/hard-review-alpha/index.html"
+    assert "Review the alpha change" in before[race_file]
+    assert "Review the alpha change" not in after[race_file]
+    assert "Read the code" not in after[race_file]
+    assert "HIDDEN_CHECK_SENTINEL" not in after[race_file]
+
+    # A newly published task version takes over once it has enough graded runs.
+    document = json.loads(lb.read_document_text(results / BENCH))
+    document["id"], document["date"] = "later", "2026-01-07"
+    document["records"] = [
+        {**run, "run_id": f"new-{run['run_id']}", "task_version": 3}
+        for run in document["records"]
+        if run["task"] == "hard-review-alpha"
+    ]
+    lb.write_document(results / "2026-01-07-later.json", document)
+    with_new_results = build_site.build(results)
+    assert calendar(with_new_results) == [
+        ("docs-beta", 1, 12),
+        ("hard-review-alpha", 3, 14),
+    ]
+    assert "Review the alpha change" in with_new_results[race_file]
+
+
+def test_results_as_of_is_visible_on_home_standings_and_boards(tmp_path):
+    files = build_site.build(_site_tree(tmp_path))
+    date = _site_json(files, "standings.json")["generatedAt"]
+    assert date == "2026-01-06"
+    for name in (
+        "index.html",
+        "standings/index.html",
+        "leaderboard.html",
+        "board-hard-review-v2.html",
+    ):
+        assert f'Results as of <time datetime="{date}">{date}</time>' in files[name]
+
+
+@pytest.mark.parametrize(
+    ("tag", "kind", "date"),
+    [
+        ("pre-TOCMARKER-01", "grading", "2026-10-18"),
+        ("pre-HRDEFECT-01", "task", "2026-12-12"),
+        ("pre-CODEXEFFORT-01", "harness", "2026-10-14"),
+        ("pre-UNKNOWN", None, None),
+    ],
+)
+def test_site_excludes_tagged_records_from_board_and_standings(
+    tmp_path, tag, kind, date
+):
+    results = _site_tree(tmp_path)
+    shutil.copy(
+        lb.DEFAULT_RESULTS / "meta/changelog.json", results / "meta/changelog.json"
+    )
+    path = results / BENCH
+    document = json.loads(lb.read_document_text(path))
+    affected = document["records"][0]
+    affected["excludedBecause"] = tag
+    lb.write_document(path, document)
+    if kind is None:
+        with pytest.raises(lb.ResultsError, match="neither infra:<reason>"):
+            build_site.build(results)
+        return
+
+    loaded = lb.load_results(results)
+    entry = next(item for item in loaded.changelog if item["excludes"] == tag)
+    assert (entry["kind"], entry["date"]) == (kind, date)
+    files = build_site.build(results)
+    board = files["board-hard-review-v2.html"]
+    assert tag in board
+    assert tag in files["changelog.html"]
+    row = next(
+        row
+        for row in _site_json(files, "standings.json")["entries"]
+        if row["car"] == "alpha-cli" and row["map"] == "high"
+    )
+    race = _site_json(files, "races/hard-review-alpha.json")
+    assert race["n"] == 13
+    assert row["k"] == 2  # the next counted attempt supplies the first result
+
+
+def test_site_check_detects_a_regrade_even_when_output_is_current(tmp_path, capsys):
+    results = _site_tree(tmp_path)
+    args = ["--results", str(results), "--out", str(tmp_path / "site")]
+    assert build_site.main(args) == 0
+    source = tmp_path / "incoming.json"
+    source.write_text(
+        json.dumps(
+            {
+                "schema": "eval-bench-evidence/v2",
+                "generatedAt": "2026-01-07",
+                "rows": [
+                    {
+                        "runId": "synthetic-001",
+                        "verdict": "passed",
+                        "excludedBecause": None,
+                    },
+                ],
+            }
+        )
+    )
+    check = [*args, "--check", "--reports", str(source)]
+    assert build_site.main(check) == 0
+    raw = json.loads(source.read_text())
+    raw["rows"][0]["verdict"] = "failed"
+    source.write_text(json.dumps(raw))
+    assert build_site.main(check) == 1
+    assert "published verdict passed, export verdict failed" in capsys.readouterr().err
+
+
+def test_window_limited_attempt_flags_its_board_and_standings_entry(tmp_path):
+    results = _site_tree(tmp_path)
+    path = results / BENCH
+    document = json.loads(lb.read_document_text(path))
+    # Flag an entry from a later attempt, even when its first attempt supplies the score.
+    document["records"][1]["windowLimited"] = True
+    document["records"][4]["windowLimited"] = False
+    lb.write_document(path, document)
+    files = build_site.build(results)
+    standings = _site_json(files, "standings.json")
+    marked = [row for row in standings["entries"] if row["windowLimited"]]
+    assert [(row["car"], row["map"]) for row in marked] == [("alpha-cli", "high")]
+    for name in (
+        "index.html",
+        "standings/index.html",
+        "pit-wall/index.html",
+        "entries/index.html",
+        f"entries/{marked[0]['id']}/index.html",
+        "leaderboard.html",
+        "board-hard-review-v2.html",
+    ):
+        assert files[name].count(">Window-limited</span>") == 1
+    assert "Window-limited" not in files["board-docs-v1.html"]
+    assert "continued after a usage window ended." in files["methodology.html"]
+
+
+def test_tied_board_rows_share_a_rank_on_both_views(tmp_path):
+    files = build_site.build(_site_tree(tmp_path))
+    board = files["board-hard-review-v2.html"]
+    assert re.findall(r'<td class="pos[^"]*">([^<]+)</td>', board) == [
+        "1",
+        "=2",
+        "=2",
+        "=2",
+        "5",
+        "6",
+    ]
+    overview = files["leaderboard.html"].split(
+        '<article class="card" id="hard-review-v2">'
+    )[1]
+    assert re.findall(
+        r'<span class="pos[^"]*">([^<]+)</span>', overview.split("</article>")[0]
+    ) == ["1", "=2", "=2", "=2", "5"]
 
 
 def test_build_writes_site_data_beside_the_pages(tmp_path):
@@ -2494,8 +2674,7 @@ def test_races_build_one_page_per_calendar_race(tmp_path):
         assert site_races.race_file(race) in real
         assert "still racing" not in real[site_races.race_file(race)]
     assert "still racing" not in real["paddock.js"]
-    # A race that review_checks does not grade: the hard-review races leave the
-    # calendar until results are published at their new task versions.
+    # The hard-fix race has a local track card matching its published version.
     decoy = json.loads(real["data/races/hard-fix-cross-file.json"])
     page = real[site_races.race_file(decoy["id"])]
     runs = decoy["funnel"]["runs"]
@@ -4920,8 +5099,7 @@ def test_the_built_learn_page_embeds_the_view_of_its_own_drivers_json(tmp_path):
     # The committed results build too, with real ladders and cars.
     real = build_site.build(lb.DEFAULT_RESULTS)
     view = _embedded_view(real["learn/index.html"])
-    # Ladders compare hard-review runs, which leave the calendar until results
-    # are published at the new task versions; the view still follows the data.
+    # Ladders compare hard-review runs at the versions in the results.
     assert view == learn.view(json.loads(real["data/drivers.json"]))
     assert view["cars"]["sets"]
 

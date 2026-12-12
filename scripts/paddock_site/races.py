@@ -912,7 +912,7 @@ def _header(race: Mapping[str, Any], calendar_size: int) -> str:
             f"<span><b>Difficulty not rated</b><br>fewer than {lb.DIFFICULTY_MIN_RUNS} counted runs</span>"
         )
     label = challenge_label(race["challenge"])
-    lede = race["title"].removeprefix(race["shortName"] + ": ").strip()
+    lede = (race["title"] or "").removeprefix(race["shortName"] + ": ").strip()
     return (
         f'<p class="rc-back"><a href="../index.html">All {plural(calendar_size, "race")}</a></p>'
         '<section class="rc-head">'

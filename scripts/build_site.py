@@ -546,14 +546,14 @@ def finish(row: Mapping[str, Any]) -> str:
 
 def board_html(board: Mapping[str, Any]) -> str:
     rows = []
-    for rank, row in enumerate(board["rows"], start=1):
+    for row, (rank, tie) in zip(board["rows"], lb.places(board["rows"])):
         key = row["key"]
         low, high = row["ci"]
         mean = "" if row["mean_score"] is None else f"{row['mean_score']:.2f}"
         rows.append(
             "<tr>"
-            f'<td class="pos{" p1" if rank == 1 else ""}">{rank}</td>'
-            f'<td>{livery(key)}</td><td class="who">{who(key)}</td>'
+            f'<td class="pos{" p1" if rank == 1 else ""}">{standings_pages.place_label(rank, tie)}</td>'
+            f'<td>{livery(key)}</td><td class="who">{who(key)}{layout.window_limited(row)}</td>'
             f'<td class="fin">{finish(row)}</td>'
             f"<td>{ci_svg(low, high, row['rate'])} {pct(low)}–{pct(high)}</td>"
             f"<td>{mean}</td><td>{row['tasks']}</td><td>{tokens_cell(row)}</td>"
@@ -580,14 +580,14 @@ def board_html(board: Mapping[str, Any]) -> str:
     )
 
 
-def board_page(board: Mapping[str, Any]) -> str:
+def board_page(board: Mapping[str, Any], generated_at: str | None) -> str:
     body = hero(
         f"Board · task version {board['task_version']}", board["suite"], COMPARABILITY
     )
     return document(
         board_title(board),
         LEADERBOARD,
-        body + board_html(board),
+        body + layout.results_as_of(generated_at) + board_html(board),
         filename=board_filename(board),
     )
 
@@ -602,10 +602,10 @@ def board_counts(board: Mapping[str, Any]) -> str:
 def board_card(board: Mapping[str, Any], others: Sequence[Mapping[str, Any]]) -> str:
     """A suite's card: the featured board's mini tower, then one line per other board."""
     rows = "".join(
-        f'<li class="tower-row"><span class="pos{" p1" if rank == 1 else ""}">{rank}</span>'
-        f'{livery(row["key"])}<div class="who">{who(row["key"])}</div>'
+        f'<li class="tower-row"><span class="pos{" p1" if rank == 1 else ""}">{standings_pages.place_label(rank, tie)}</span>'
+        f'{livery(row["key"])}<div class="who">{who(row["key"])}{layout.window_limited(row)}</div>'
         f'<span class="fin">{finish(row)}</span></li>'
-        for rank, row in enumerate(board["rows"][:5], start=1)
+        for row, (rank, tie) in zip(board["rows"][:5], lb.places(board["rows"]))
     )
     also = "".join(
         f'<li><a id="{esc(board_anchor(other))}" href="{esc(board_filename(other))}">'
@@ -646,6 +646,7 @@ def index_page(results: lb.Results) -> str:
     )
     body = (
         hero(PRODUCT, "Leaderboard", f"{DESCRIPTION} {TASK_VERSIONS}")
+        + layout.results_as_of(results.generated_at)
         + f'<div class="facts">{facts_html}</div>'
         + fairness_banner(results)
         + '<section aria-labelledby="current-boards"><h2 id="current-boards">Current boards</h2>'
@@ -930,12 +931,13 @@ column.</li>
 two versions has two boards.</li>
 <li>Rows from different harness configurations are different rows, even with the same harness
 name and model: the configuration hash is part of the row.</li>
+<li>A window-limited entry includes runs that continued after a usage window ended.</li>
 </ul>
 <h3>Statistics</h3>
 <p>Pass rate is passed / n with a 95% Wilson score interval (z = 1.96). Mean is partial credit,
 the fraction of a task's sub-checks passed, averaged over scored attempts that report one.
-Boards rank by pass rate, then by the interval's lower bound. Most cells are small (n of 4 to
-18): overlapping intervals are not a ranking.</p>
+Rows with the same pass rate share a place. The interval's lower bound orders the rows within
+a tie. Most cells are small (n of 4 to 18), so a place can come from just a few runs.</p>
 <h3>Tokens and cost</h3>
 <ul>
 <li>Tokens are what the harness reported: fresh input, cache-read input and output (reasoning
@@ -1146,11 +1148,26 @@ PAGES = tuple((route.file, route.title) for route in ROUTES)
 
 
 def build(
-    results_dir: Path = lb.DEFAULT_RESULTS, config: Mapping[str, Any] | None = None
+    results_dir: Path = lb.DEFAULT_RESULTS,
+    config: Mapping[str, Any] | None = None,
+    *,
+    reports: Path | None = None,
 ) -> dict[str, str | bytes]:
     """Site files; raises ``ResultsError`` on invalid results, ``ConfigError`` on
     an invalid site config or ``FileNotFoundError`` for a missing card."""
     results = lb.load_results(results_dir)
+    if reports is not None:
+        from import_eval_bench import verdict_mismatches
+
+        try:
+            mismatches = verdict_mismatches(reports, results.documents)
+        except (OSError, ValueError, KeyError) as exc:
+            raise lb.ResultsError(f"cannot read the eval-bench export: {exc}") from exc
+        if mismatches:
+            raise lb.ResultsError(
+                "published verdicts differ from the eval-bench export:\n"
+                + "\n".join(mismatches)
+            )
     try:
         card = CARD_PNG.read_bytes()
     except FileNotFoundError as exc:
@@ -1201,7 +1218,7 @@ def build(
         }
     )
     for board in lb.boards(results.records):
-        files[board_filename(board)] = board_page(board)
+        files[board_filename(board)] = board_page(board, results.generated_at)
     files.update(data_files)
     return files
 
@@ -1214,14 +1231,21 @@ def main(argv: list[str] | None = None) -> int:
         "--check", action="store_true", help="fail if --out differs from a build"
     )
     parser.add_argument(
+        "--reports",
+        type=Path,
+        help="with --check, compare published verdicts with an export or reports directory",
+    )
+    parser.add_argument(
         "--config",
         type=Path,
         default=None,
         help="a JSON object overriding site settings such as live_feed_url",
     )
     args = parser.parse_args(argv)
+    if args.reports is not None and not args.check:
+        parser.error("--reports requires --check")
     try:
-        files = build(args.results, site_config.load(args.config))
+        files = build(args.results, site_config.load(args.config), reports=args.reports)
     except lb.ResultsError as exc:
         print(f"results/ does not validate:\n{exc}", file=sys.stderr)
         return 1
