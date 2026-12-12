@@ -510,6 +510,7 @@ def test_read_evidence_resumes_after_shell_arithmetic(command):
     [
         "((cat src/store.py) | head -n 50)",
         "((cd /work && cat src/store.py) | head)",
+        "x=$((echo hi; cat src/store.py) | head)",
         "((cat src/store.py) | (head))",
         "((bash <<'SH') | head)\ncat src/store.py\nSH",
     ],
@@ -584,8 +585,9 @@ def read_evidence(calls, **kwargs):
     return next(c for c in result if c["name"] == "read_evidence")
 
 
-def test_read_evidence_credits_targets_the_read_diff_shows_whole():
-    assert read_evidence(WHOLE_READS, diff_shows_whole=list(WHOLE_FILES))["ok"]
+@pytest.mark.parametrize("container", [list, iter])
+def test_read_evidence_credits_targets_the_read_diff_shows_whole(container):
+    assert read_evidence(WHOLE_READS, diff_shows_whole=container(WHOLE_FILES))["ok"]
     # The diff is read through a shell reader as well.
     shell = [{"name": "exec_command", "arguments": {"cmd": "cat pr.md change.diff"}}]
     assert read_evidence(shell, diff_shows_whole=list(WHOLE_FILES))["ok"]
@@ -626,6 +628,12 @@ def test_diff_shows_whole_credit_names_the_unread_target_in_a_full_evaluation():
 def test_diff_shows_whole_rejects_what_is_not_a_read_target(declared):
     with pytest.raises(ValueError, match="diff_shows_whole"):
         read_evidence(WHOLE_READS, diff_shows_whole=declared)
+
+
+@pytest.mark.parametrize("entry", ["src/other.py", []], ids=["non-target", "unhashable"])
+def test_diff_shows_whole_validates_single_pass_entries(entry):
+    with pytest.raises(ValueError, match="diff_shows_whole"):
+        read_evidence(WHOLE_READS, diff_shows_whole=iter([entry]))
 
 
 ROOT = Path(__file__).resolve().parent.parent

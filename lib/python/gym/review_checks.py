@@ -487,11 +487,14 @@ def evaluate(
     )
     if not files:
         raise ValueError("read_files required for clean controls")
-    if isinstance(diff_shows_whole, (str, bytes)) or not all(
-        isinstance(path, str) for path in diff_shows_whole
-    ):
-        raise ValueError("diff_shows_whole must be a list of file names")
-    if not set(diff_shows_whole) <= files:
+    if isinstance(diff_shows_whole, (str, bytes)):
+        raise ValueError("diff_shows_whole must be an iterable of file names")
+    whole = set()
+    for path in diff_shows_whole:
+        if not isinstance(path, str):
+            raise ValueError("diff_shows_whole must be an iterable of file names")
+        whole.add(path)
+    if not whole <= files:
         raise ValueError("diff_shows_whole must list only read targets")
     calls = toolcalls.get("calls", []) if isinstance(toolcalls, dict) else toolcalls
     arguments = [s for call in calls for s in _read_arguments(call)]
@@ -503,11 +506,11 @@ def evaluate(
         return any(pattern.search(s) or suffix.search(s) for s in arguments)
 
     # A target the staged diff shows whole is read when the diff is read.
-    diff_read = bool(diff_shows_whole) and mentioned("change.diff")
+    diff_read = bool(whole) and mentioned("change.diff")
     add(
         "read_evidence",
         all(
-            mentioned(path) or (diff_read and path in diff_shows_whole)
+            mentioned(path) or (diff_read and path in whole)
             for path in files
         ),
         "each target file appears in read-like tool arguments or a read command segment",

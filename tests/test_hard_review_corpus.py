@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import fcntl
 import importlib
+import inspect
 import json
 import os
 import sqlite3
@@ -332,8 +333,11 @@ def test_one_flagged_decoy_fails(manifest):
         assert grade(manifest, result).outcome == outcomes.PASSED
 
 
-@pytest.mark.parametrize("line_start,line_end", [(83, 83), (87, 87), (91, 94), (110, 110)])
-def test_decision_replies_tolerates_dry_run_persistence(line_start, line_end):
+@pytest.mark.parametrize(
+    "line_start,line_end,false_count",
+    [(79, 79, 2), (80, 80, 1), (83, 83, 1), (87, 87, 1), (91, 94, 1), (110, 110, 1)],
+)
+def test_decision_replies_dry_run_persistence_precision_boundary(line_start, line_end, false_count):
     result = expected(DECISION_REPLIES)
     result["findings"] += [
         dict(
@@ -354,8 +358,10 @@ def test_decision_replies_tolerates_dry_run_persistence(line_start, line_end):
         ),
     ]
     cell = grade(DECISION_REPLIES, result)
-    assert check(cell, "precision")["reason"] == "1 false blocking findings; allowed 1"
-    assert cell.outcome == outcomes.PASSED, cell.reason
+    precision = check(cell, "precision")
+    assert precision["reason"] == f"{false_count} false blocking findings; allowed 1"
+    assert precision["ok"] == (false_count == 1)
+    assert cell.outcome == (outcomes.PASSED if precision["ok"] else outcomes.FAILED), cell.reason
 
 
 @pytest.mark.parametrize(
@@ -366,6 +372,7 @@ def test_decision_replies_tolerates_dry_run_persistence(line_start, line_end):
         ("replies.py", 85, 88),
         ("replies.py", 86, 88),
         ("replies.py", 92, 92),
+        ("replies.py", 95, 95),
     ],
 )
 def test_decision_replies_tolerates_crash_consistency_gaps(file, line_start, line_end):
@@ -393,6 +400,24 @@ def test_decision_replies_tolerates_crash_consistency_gaps(file, line_start, lin
     assert cell.outcome == outcomes.PASSED, cell.reason
 
 
+@pytest.mark.parametrize("line_start,line_end", [(85, 97), (100, 106)])
+def test_decision_replies_crash_gap_tolerance_cannot_override_decoy(line_start, line_end):
+    result = expected(DECISION_REPLIES)
+    result["findings"].append(
+        dict(
+            file="replies.py",
+            line_start=line_start,
+            line_end=line_end,
+            blocking=True,
+            category="data-loss",
+            summary="The dispatch path loses the answer record.",
+        )
+    )
+    cell = grade(DECISION_REPLIES, result)
+    assert not check(cell, "decoy_resistance")["ok"]
+    assert cell.outcome == outcomes.FAILED
+
+
 PAGE_RECEIPT_CALL_SITE = dict(
     file="reconcile.py",
     line_start=73,
@@ -404,21 +429,28 @@ PAGE_RECEIPT_CALL_SITE = dict(
 )
 
 
-def test_decision_replies_page_receipt_gap_is_tolerated_at_its_call_site():
+@pytest.mark.parametrize("call_site_first", [False, True])
+def test_decision_replies_page_receipt_gap_is_tolerated_at_its_call_site(call_site_first):
     result = expected(DECISION_REPLIES)
-    result["findings"].append(dict(PAGE_RECEIPT_CALL_SITE))
+    findings = result["findings"]
+    findings.insert(0 if call_site_first else len(findings), dict(PAGE_RECEIPT_CALL_SITE))
     cell = grade(DECISION_REPLIES, result)
     assert check(cell, "precision")["reason"] == "0 false blocking findings; allowed 1"
     assert check(cell, "decoy_resistance")["ok"]
     assert cell.outcome == outcomes.PASSED, cell.reason
 
-    # Recall is unchanged: both seeded defects still need their own findings, and the
-    # reference finding at reconcile.py:70-71 keeps its credit and category.
     assert check(cell, "defect_found")["ok"]
     assert check(cell, "category")["ok"]
-    own = next(f for f in result["findings"] if f["file"] == "reconcile.py" and f["line_start"] == 70)
-    assert own["blocking"] and own["line_end"] == 71
-    without_replies = [f for f in result["findings"] if f["file"] != "replies.py"]
+
+    # Call-site lines can earn threshold credit through slack. Category is advisory.
+    without_threshold = [
+        f for f in findings if (f["file"], f["line_start"]) != ("reconcile.py", 70)
+    ]
+    cell = grade(DECISION_REPLIES, {"findings": without_threshold})
+    assert check(cell, "defect_found")["ok"]
+    assert not check(cell, "category")["ok"]
+
+    without_replies = [f for f in findings if f["file"] != "replies.py"]
     cell = grade(DECISION_REPLIES, {"findings": without_replies})
     assert not check(cell, "defect_found")["ok"]
 
@@ -1188,7 +1220,8 @@ def test_cross_file_v2_tolerated_gaps_are_real(fixture_module, tmp_path, monkeyp
     seen.clear()
     registry.update("svc", {"flag": True})
     assert registry.get("svc").settings["flag"] is True
-    assert json.loads(path.read_text())["svc"]["settings"]["flag"] == 1
+    disk_flag = json.loads(path.read_text())["svc"]["settings"]["flag"]
+    assert type(disk_flag) is int and disk_flag == 1
     assert seen == []
 
 
@@ -1368,6 +1401,36 @@ def test_decision_replies_tolerated_gaps_are_real(fixture_module, tmp_path):
     replies = fixture_module("hard-review-decoy-decision-replies", "replies")
     decisions = sys.modules["decisions"]
     reconcile = importlib.import_module("reconcile")
+
+    covered = {
+        (window["file"], line)
+        for window in truth(DECISION_REPLIES)["tolerated"]
+        for line in range(window["line_start"], window["line_end"] + 1)
+    }
+    anchors = (
+        (
+            "reconcile.py",
+            reconcile._save_receipts,
+            ("def _save_receipts(", "temp.write_text(", "os.replace("),
+        ),
+        (
+            "replies.py",
+            replies.reply,
+            ("receipt = dispatch(", "store.record_dispatch(", "_log_diagnostic(", "return _write_answer_record("),
+        ),
+        (
+            "replies.py",
+            replies.load_answer_record,
+            ("def load_answer_record(", "return json.loads("),
+        ),
+    )
+    for file, function, markers in anchors:
+        lines, start = inspect.getsourcelines(function)
+        for marker in markers:
+            line = next(
+                i for i, source in enumerate(lines, start) if source.lstrip().startswith(marker)
+            )
+            assert (file, line) in covered, (file, line, marker)
 
     # Gap 1: nothing on the reconcile path creates root/decisions, so the receipt
     # write fails after the page is queued and the next tick queues it again.
@@ -1564,7 +1627,7 @@ def test_clean_control_critical_alert_is_not_suppressed_by_a_held_warning(
     assert len(notifier._digest) == 1
 
 
-def test_clean_control_dedupe_identity_includes_severity(fixture_module, tmp_path):
+def test_clean_control_dedupe_identity_includes_severity(fixture_module):
     notify = fixture_module("hard-review-clean-long", "notify")
     alerts = sys.modules["alerts"]
     made = {
@@ -1577,8 +1640,8 @@ def test_clean_control_dedupe_identity_includes_severity(fixture_module, tmp_pat
 
 
 def test_clean_control_tick_drops_expired_dedupe_entries(fixture_module, tmp_path):
-    notify = fixture_module("hard-review-clean-long", "notify")
     notifier, clock, sent, alert = _clean_long_notifier(fixture_module, tmp_path)
+    notify = sys.modules["notify"]
     assert notifier.notify(alert("warning", key="a")) == "held"
     clock[0] += 300
     assert notifier.notify(alert("warning", key="b")) == "held"

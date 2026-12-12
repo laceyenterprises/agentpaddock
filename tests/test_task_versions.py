@@ -39,11 +39,12 @@ READ_EVIDENCE_REGRADED = frozenset(
 )
 # Version 3 fixed the fixture's write-once record and added tolerance for the
 # dry-run finding (DECOYREPLIES-01).
-# Version 4 extends dry-run tolerance to the replay and paging calls in tick().
-DECOY_REPLIES_FIXED = frozenset({"hard-review-decoy-decision-replies"})
+# Version 4 extends dry-run tolerance to the replay and paging calls in tick()
+# (DECOYREPLIES-02).
+DECOY_REPLIES_FIX_BUMPS = {"hard-review-decoy-decision-replies": 2}
 # Version 5 tolerates two real crash-consistency gaps in the staged code (DECOYREPLIES-03).
 DECOY_REPLIES_GAPS_TOLERATED = frozenset({"hard-review-decoy-decision-replies"})
-# Version 8 removes two real gaps that sat inside decoy windows (DECOYREPLIES-03).
+# Version 8 removes two real gaps that sat inside decoy windows (DECOYREPLIES-04).
 DECOY_REPLIES_GAPS_REMOVED = frozenset({"hard-review-decoy-decision-replies"})
 # Version 9 also tolerates the page-receipt gap at its call site in page_deadlines (DECOYREPLIES-05).
 DECOY_REPLIES_CALL_SITE_TOLERATED = frozenset({"hard-review-decoy-decision-replies"})
@@ -68,7 +69,7 @@ DIFF_SHOWN_WHOLE_CREDITED = frozenset(
         "review-rescue-local-tip",
     }
 )
-# Regraded once more when two staged diffs began showing notify.py and jobs.py whole (READEV-05).
+# Advanced task_version when two staged diffs began showing notify.py and jobs.py whole (READEV-05).
 DIFF_SHOWS_MORE_FILES = frozenset({"hard-review-clean-long", "hard-review-decoy-job-leases"})
 
 
@@ -153,7 +154,7 @@ def test_every_task_declares_task_version(manifest):
             }
         )
         + (manifest.parent.name in READ_EVIDENCE_REGRADED)
-        + 2 * (manifest.parent.name in DECOY_REPLIES_FIXED)
+        + DECOY_REPLIES_FIX_BUMPS.get(manifest.parent.name, 0)
         + (manifest.parent.name in DECOY_REPLIES_GAPS_TOLERATED)
         + (manifest.parent.name in CLEAN_LONG_HONOURS_PR)
         + (manifest.parent.name in CROSS_V2_GAPS_TOLERATED)
@@ -162,6 +163,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in DECOY_REPLIES_GAPS_REMOVED)
         + (manifest.parent.name in DIFF_SHOWS_MORE_FILES)
         + (manifest.parent.name in DECOY_REPLIES_CALL_SITE_TOLERATED)
+        + (manifest.parent.name in {"docs-gym-baseline-keys", "docs-retry-behavior-diff"})  # DOCSFACT-03
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

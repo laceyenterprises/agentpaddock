@@ -218,10 +218,8 @@ def _shell_segments(command: str, keep_heredocs: bool) -> list[tuple[str, str, s
             keep_heredocs
             and char == "("
             and command.startswith("((", i)
-            and (
-                (i > 0 and command[i - 1] == "$")
-                or (word_start and _arithmetic_command(command, i))
-            )
+            and (word_start or (i > 0 and command[i - 1] == "$"))
+            and _arithmetic_command(command, i)
         ):
             arithmetic_depth = 2
             skip_until = i + 2
@@ -261,7 +259,11 @@ def _shell_segments(command: str, keep_heredocs: bool) -> list[tuple[str, str, s
             word_start = True
         elif char in ";|&\n":
             if char == "&" and (
-                (i > 0 and command[i - 1] in "><")
+                (
+                    i > 0
+                    and command[i - 1] in "><"
+                    and not command.endswith(HOST_PATH_PLACEHOLDER, 0, i)
+                )
                 or (i + 1 < len(command) and command[i + 1] == ">")
             ):
                 # Descriptor duplication/closure and combined output redirects
