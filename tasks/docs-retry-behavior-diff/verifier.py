@@ -16,7 +16,7 @@ CONTRACT = {
             "patterns": [
                 "\\bTimeoutError\\b",
                 r"(?<!not )(?<!never )(?<!no longer )(?<!n.t )\bretr\w*"
-                r"|caught|catches|\bnext (?:delivery )?attempt (?:starts?|begins?)\b"
+                r"|caught|catches|(?<!no )\bnext (?:delivery )?attempt (?:starts?|begins?)\b"
                 r"|\b(?:is|are) attempted again\b",
             ],
             "scope": "unit",
@@ -27,32 +27,39 @@ CONTRACT = {
                 r"\b(?:not|never|no longer|doesn.t) (?:catch|catches) "
                 r"(?:an? )?[`*]*TimeoutError\b",
                 # The final timeout is caught but cannot start another attempt.
-                r"^(?!.*\b(?:(?:on|after|at|during) (?:the )?(?:third|final|last) (?:delivery )?attempt"
+                r"^(?!.*\b(?:(?:on|after|at|during) (?:the )?(?:third|final|last) (?:(?:delivery )?attempt|timeout)"
                 r"|once (?:all )?(?:attempts|retries) are exhausted)\b)"
                 r".*(?:(?<!other than )(?<![\w`*])[`*]*\bTimeoutError\b[`*]* "
                 r"(?:(?:is |was |will be )?(?:not|never|no longer)|isn.t) "
                 r"(?:retr\w*|attempted again)\b"
-                r"|\b(?:not|never|no longer|doesn.t) (?:retry|retries) (?:an? )?[`*]*TimeoutError\b)",
+                r"|\b(?:not|never|no longer|doesn.t) (?:retry|retries) (?:an? )?[`*]*TimeoutError\b"
+                r"|\bTimeoutError\b(?:(?!\b(?:if|when|whenever|unless|on|after|for)\b)[^,;.!?])*"
+                r",? (?:(?:and|but) )?"
+                r"no next (?:delivery )?attempt (?:starts?|begins?)\b)",
                 # Match the whole subject, including any conjoined TimeoutError,
                 # so a negated subject cannot be matched from inside the phrase.
                 r"(?<![\w`*])(?<!no )(?<!neither )(?<!nor )(?<!no exception )(?<!no exceptions )"
+                r"(?<!no error )(?<!no errors )(?<!nothing )"
                 r"(?:[`*]*TimeoutError\b[`*]* (?:and|or) )?"
                 r"(?:other than [`*]*TimeoutError|(?:other|non[ -]timeout) exceptions?|"
                 r"[`*]*(?!TimeoutError\b)[a-z]\w*(?:Error|Exception))\b[`*]*"
                 r"(?: (?:and|or) [`*]*TimeoutError\b[`*]*)? "
                 r"(?:is|are) (?:retried|caught|attempted again)\b",
                 r"(?<!not )(?<!never )(?<!no longer )(?<!n.t )"
-                r"(?<!(?:not|n.t) (?:catch|retry) or )(?<!never (?:catch|retry) or )"
-                r"(?<!no longer (?:catch|retry) or )\b(?:retry|retries|catch|catches) "
+                r"(?<!(?:not|n.t) (?:catch|retry) or )"
+                r"(?<!never (?:catch|retry) or )(?<!never (?:catches|retries) or )"
+                r"(?<!no longer (?:catch|retry) or )(?<!no longer (?:catches|retries) or )"
+                r"\b(?:retry|retries|catch|catches) "
                 r"(?:only )?(?:an? )?(?:[`*]*TimeoutError\b[`*]* (?:and|or) )?"
                 r"(?:exceptions? other than [`*]*TimeoutError|"
                 r"(?:other|non[ -]timeout) exceptions?|"
                 r"[`*]*(?!TimeoutError\b)[a-z]\w*(?:Error|Exception))\b",
-                r"\b(?:if|when|whenever|on|after) [^,;.!?]*?"
+                r"\b(?:if|when|whenever|on|after|for) [^,;.!?]*?"
                 r"(?<![\w`*])(?<!no )(?<!neither )(?<!nor )"
+                r"(?<!not )(?<!instead of )(?<!rather than )"
                 r"(?:exceptions? other than [`*]*TimeoutError|(?:other|non[ -]timeout) exceptions?|"
                 r"[`*]*(?!TimeoutError\b)[a-z]\w*(?:Error|Exception))\b[`*]*"
-                r"(?:[^,;.!?]*,)? (?:(?!\b(?:if|when|whenever|unless)\b)[^,;.!?])*?"
+                r"(?:[^,;.!?]*,)? (?:(?!\b(?:if|when|whenever|unless|on|after|for)\b)[^,;.!?])*?"
                 r"(?:\b(?<!no )next (?:delivery )?attempt (?:starts?|begins?)\b|\b(?:is|are) attempted again\b)",
             ],
         },
