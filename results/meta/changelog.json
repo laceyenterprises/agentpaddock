@@ -279,6 +279,14 @@
       "excludes": null,
       "summary": "hard-review-clean-long and hard-review-decoy-job-leases advance one task_version. Their staged diffs now show notify.py and jobs.py in full: each file's section was regenerated with git diff so the two hunks that left out one line (notify.py) and two lines (jobs.py) between them became one hunk. Both tasks now declare those files, so a run that reads change.diff earns read credit for them. The diff showed the same lines before apart from those unchanged context lines; the staged files and every other diff section are unchanged. Credit is only added: no earlier passing read is lost.",
       "boundary": "hard-review-clean-long moves from version 5 to 6 and hard-review-decoy-job-leases from version 4 to 5. Earlier results keep their original versions and are not regraded in place or pooled with the new versions; the races leave the calendar until results are published at the new versions."
+    },
+    {
+      "id": "DECOYREPLIES-05",
+      "date": "2026-12-11",
+      "kind": "task",
+      "excludes": null,
+      "summary": "hard-review-decoy-decision-replies moved to task_version 9. The page-receipt gap, where a page is queued and the receipt write then fails so the next tick queues it again, was already tolerated at the receipt helper. It is now also tolerated at its call site in the deadline-paging loop, where reviews cite it, so those reviews are no longer charged a false blocking finding. The staged code, the seeded defects and the decoys are unchanged.",
+      "boundary": "Version 9 replaces version 8. Version-8 and earlier results keep their original versions and are not regraded or excluded. The race leaves the calendar until version-9 results are published."
     }
   ],
   "schema": "paddock-changelog/v1"
