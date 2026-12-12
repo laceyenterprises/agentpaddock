@@ -101,14 +101,14 @@ published. `build()` imports legacy sources first at their pinned 2026-10-25
 prices, then v2 rows at each export's own table: `EVAL_BENCH_PRICE_TABLES`
 pins a published export to the table it was published with (the 2026-10-29
 export to 2026-10-25), and an unlisted export uses `EVAL_BENCH_PRICE_TABLE`.
-When the newest export changes a published eval-bench run's verdict, the
-importer replaces that record in its original document, uses that document's
-price table, and reports the replacement. Legacy reports supply their own
-grades and exclusions. Per-attempt exports supply measured tokens for those
-legacy records. For published eval-bench runs, the importer applies the
-latest export's exclusion, including clearing obsolete tags. It carries
-exported window-limit flags, skips duplicate runs, and reports skip counts for
-published ids and `version-unrecorded` rows on stderr. Native,
+The importer applies verdict changes in chronological order on fresh and repeat
+imports. A regrade stays in the run's original document, uses that document's
+price table, and is reported on stderr. The latest export supplies the
+exclusion, including clearing obsolete tags. An omitted window-limit flag
+preserves the last explicit value. Legacy reports supply their own grades
+and exclusions, and per-attempt exports supply measured tokens for those
+legacy records. The importer skips duplicate runs and reports skip counts
+for published ids and `version-unrecorded` rows on stderr. Native,
 provider-qualified and proxy labels for the added OpenAI models and Gemini 4
 Argon resolve to the same provider id. `reasoningLevel` supplies effort when
 the label has none, and conflicting explicit efforts are rejected.

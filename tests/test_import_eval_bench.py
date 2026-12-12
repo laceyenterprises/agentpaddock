@@ -1195,6 +1195,115 @@ def test_import_replaces_published_regrades_in_place(import_tree, monkeypatch, c
     assert import_eval_bench.main(args + ["--check"]) == 0
 
 
+@pytest.mark.parametrize("same_day", [False, True])
+def test_fresh_import_replays_regrades_and_flags(import_tree, monkeypatch, same_day):
+    reports, results = import_tree
+    raw = json.loads(V2_SAMPLE.read_text())
+    first, second = raw["rows"][:2]
+    third = next(row for row in raw["rows"] if row["runId"] == _synthetic_id(3))
+    later_date = raw["generatedAt"] if same_day else "2026-12-12"
+    corrected_checks = [{"name": "corrected", "ok": True, "required": True}]
+    sources = [
+        ("early.json", raw["generatedAt"], [first, second]),
+        (
+            "late.json",
+            later_date,
+            [
+                {**first, "verdict": "failed", "score": 0.25, "windowLimited": True},
+                {**second, "excludedBecause": "pre-CODEXEFFORT-01"},
+                third,
+            ],
+        ),
+        (
+            "correction.json",
+            later_date,
+            [{**first, "verdict": "passed", "score": 0.75, "checks": corrected_checks}],
+        ),
+    ]
+    v2 = import_eval_bench.import_eval_bench
+    monkeypatch.setattr(
+        import_eval_bench, "EVAL_BENCH_PRICE_TABLE", FIXTURE_PRICE_TABLE
+    )
+    args = ["--reports", str(reports), "--results", str(results)]
+    for name, date, rows in sources:
+        (reports / name).write_text(
+            json.dumps({**raw, "generatedAt": date, "rows": rows})
+        )
+    registered = tuple((name, v2) for name, _, _ in sources)
+    monkeypatch.setattr(import_eval_bench, "SOURCES", registered[:2])
+
+    assert import_eval_bench.main(args) == 0
+    assert import_eval_bench.main(args + ["--check"]) == 0
+    original_name = "2026-10-18-eval-bench.json.gz"
+    documents = lb.load_results(results).documents
+    first_record = _v2_record(documents[original_name], 1)
+    assert first_record["verdict"] == "failed"
+    assert first_record["windowLimited"] is True
+    assert (
+        _v2_record(documents[original_name], 2)["excludedBecause"]
+        == "pre-CODEXEFFORT-01"
+    )
+    late_document = documents[f"{later_date}-eval-bench.json.gz"]
+    assert _v2_record(late_document, 3)["verdict"] == third["verdict"]
+
+    monkeypatch.setattr(import_eval_bench, "SOURCES", registered)
+    assert import_eval_bench.main(args) == 0
+    assert import_eval_bench.main(args + ["--check"]) == 0
+    documents = lb.load_results(results).documents
+    corrected = _v2_record(documents[original_name], 1)
+    assert (corrected["verdict"], corrected["score"]) == ("passed", 0.75)
+    assert corrected["checks"] == corrected_checks
+    assert corrected["windowLimited"] is True
+    assert import_eval_bench.grading_mismatches(reports, documents) == []
+
+    published = {
+        path.name: lb.read_document_text(path) for path in lb.result_paths(results)
+    }
+    for name in published:
+        (results / name).unlink()
+    assert import_eval_bench.build(reports, results) == published
+
+
+def test_refresh_keeps_stored_records_in_run_id_order(import_tree, monkeypatch):
+    reports, results = import_tree
+    raw = json.loads(V2_SAMPLE.read_text())
+    first, second = raw["rows"][:2]
+    source = reports / "source.json"
+    source.write_text(
+        json.dumps({**raw, "rows": [{**first, "windowLimited": True}, second]})
+    )
+    v2 = import_eval_bench.import_eval_bench
+    monkeypatch.setattr(
+        import_eval_bench, "EVAL_BENCH_PRICE_TABLE", FIXTURE_PRICE_TABLE
+    )
+    monkeypatch.setattr(import_eval_bench, "SOURCES", ((source.name, v2),))
+    args = ["--reports", str(reports), "--results", str(results)]
+    assert import_eval_bench.main(args) == 0
+
+    source.write_text(json.dumps({**raw, "rows": [second]}))
+    (reports / "later.json").write_text(
+        json.dumps(
+            {
+                **raw,
+                "generatedAt": "2026-12-12",
+                "rows": [{**first, "verdict": "failed"}],
+            }
+        )
+    )
+    monkeypatch.setattr(
+        import_eval_bench, "SOURCES", ((source.name, v2), ("later.json", v2))
+    )
+    assert import_eval_bench.main(args) == 0
+    document = lb.load_results(results).documents["2026-10-18-eval-bench.json.gz"]
+    assert [record["run_id"] for record in document["records"]] == [
+        first["runId"],
+        second["runId"],
+    ]
+    assert document["records"][0]["verdict"] == "failed"
+    assert document["records"][0]["windowLimited"] is True
+    assert import_eval_bench.main(args + ["--check"]) == 0
+
+
 @pytest.mark.parametrize("suffix", [".json", ".json.gz"])
 def test_import_writes_rendered_text_and_removes_alternate_storage(
     tmp_path, monkeypatch, suffix

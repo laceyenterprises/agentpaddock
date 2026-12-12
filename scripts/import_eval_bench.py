@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -529,15 +530,26 @@ def _registered_exports(reports: Path) -> list[tuple[str, dict[str, Any]]]:
     ]
 
 
-def _latest_gradings(
-    exports: Iterable[dict[str, Any]],
-) -> dict[str, dict[str, Any]]:
-    """Latest exported grading by run id, with same-day exports in input order."""
-    latest = {}
+@dataclass
+class _ExportedGrading:
+    latest: dict[str, Any]
+    regrade: dict[str, Any] | None = None
+    window_limited: bool | None = None
+
+
+def _latest_gradings(exports: Iterable[dict[str, Any]]) -> dict[str, _ExportedGrading]:
+    """Resolve verdict changes and flag updates in chronological export order."""
+    latest: dict[str, _ExportedGrading] = {}
     for export in sorted(exports, key=lambda raw: raw["generatedAt"]):
         for row in export["rows"]:
-            if row["excludedBecause"] != "version-unrecorded":
-                latest[row["runId"]] = row
+            if row["excludedBecause"] == "version-unrecorded":
+                continue
+            grading = latest.setdefault(row["runId"], _ExportedGrading(row))
+            if grading.latest["verdict"] != row["verdict"]:
+                # Same-verdict exports can update flags without replacing the grade.
+                grading.regrade = row
+            grading.latest = row
+            grading.window_limited = row.get("windowLimited", grading.window_limited)
     return latest
 
 
@@ -557,9 +569,11 @@ def grading_mismatches(
             continue
         for record in document["records"]:
             run_id = record["run_id"]
-            row = latest.get(run_id)
-            if row is None:
+            grading = latest.get(run_id)
+            if grading is None:
                 continue
+            row = grading.latest
+            window_limited = record.get("windowLimited", False)
             fields = {
                 "verdict": (record["verdict"], row["verdict"]),
                 "excludedBecause": (
@@ -567,8 +581,10 @@ def grading_mismatches(
                     excluded_because(row["verdict"], row["excludedBecause"]),
                 ),
                 "windowLimited": (
-                    record.get("windowLimited", False),
-                    row.get("windowLimited", record.get("windowLimited", False)),
+                    window_limited,
+                    window_limited
+                    if grading.window_limited is None
+                    else grading.window_limited,
                 ),
             }
             for field, (published, incoming) in fields.items():
@@ -603,54 +619,57 @@ def _result_name(document: Mapping[str, Any]) -> str:
     return name + ".gz" if document["id"] == "eval-bench" else name
 
 
-def _refresh_published(
+def _refresh_gradings(
     name: str,
-    stored: dict[str, Any],
     draft: dict[str, Any],
-    latest: dict[str, dict[str, Any]],
+    stored: dict[str, Any],
+    latest: dict[str, _ExportedGrading],
     table: leaderboard.PriceTable,
 ) -> set[str]:
-    """Keep published run ownership and apply the newest exported grading."""
-    records = {record["run_id"]: record for record in draft["records"]}
+    """Keep run ownership and apply regrades and flags to fresh or published runs."""
+    records = {
+        record["run_id"]: record
+        for document in (draft, stored)
+        for record in document["records"]
+    }
     configs = {**stored["harness_configs"], **draft["harness_configs"]}
     builder = Builder(table)
     regraded = set()
-    for prior in stored["records"]:
-        run_id = prior["run_id"]
-        incoming = latest.get(run_id)
-        if incoming is None:
+    for run_id, prior in records.items():
+        grading = latest.get(run_id)
+        if grading is None:
             continue
-        if prior["verdict"] != incoming["verdict"]:
-            _add_eval_bench_row(builder, incoming)
-            replacement = builder.records.pop()
-            for key in ("paddock_commit", "entry", "track"):
+        incoming = grading.latest
+        current = prior.copy()
+        replacement = grading.regrade
+        if replacement is None and prior["verdict"] != incoming["verdict"]:
+            replacement = incoming
+        if replacement is not None:
+            _add_eval_bench_row(builder, replacement)
+            current = builder.records.pop()
+            # Compare the grading independently of flags and publication metadata.
+            current["excludedBecause"] = prior["excludedBecause"]
+            current.pop("windowLimited", None)
+            for key in ("paddock_commit", "entry", "track", "windowLimited"):
                 if key in prior:
-                    replacement[key] = prior[key]
-            records[run_id] = replacement
-            regraded.add(run_id)
-            print(
-                f"{name}: replaced regraded run {run_id} "
-                f"({prior['verdict']} -> {replacement['verdict']})",
-                file=sys.stderr,
-            )
-        else:
-            current = records.get(run_id)
-            # Replaying the first export must not restore its obsolete verdict.
-            if current is None or current["verdict"] != prior["verdict"]:
-                current = prior.copy()
-                records[run_id] = current
-            current["excludedBecause"] = excluded_because(
-                current["verdict"], incoming["excludedBecause"]
-            )
-            window_limited = incoming.get("windowLimited", prior.get("windowLimited"))
-            if window_limited is None:
-                current.pop("windowLimited", None)
-            else:
-                current["windowLimited"] = window_limited
+                    current[key] = prior[key]
+            if current != prior:
+                regraded.add(run_id)
+                print(
+                    f"{name}: replaced regraded run {run_id} "
+                    f"({prior['verdict']} -> {current['verdict']})",
+                    file=sys.stderr,
+                )
+        current["excludedBecause"] = excluded_because(
+            current["verdict"], incoming["excludedBecause"]
+        )
+        if grading.window_limited is not None:
+            current["windowLimited"] = grading.window_limited
+        records[run_id] = current
     configs.update(builder.configs)
     used = {record["harness"]["config_hash"] for record in records.values()}
     draft["harness_configs"] = {key: configs[key] for key in sorted(used)}
-    draft["records"] = list(records.values())
+    draft["records"] = sorted(records.values(), key=lambda record: record["run_id"])
     return regraded
 
 
@@ -704,14 +723,26 @@ def build(reports: Path, results: Path) -> dict[str, str]:
     }
     for name, raw in exports:
         logical_name = f"{raw['generatedAt']}-eval-bench.json"
+        target = logical_name + ".gz"
         owner = published.get(owners.get(logical_name), {})
         own_ids = {record["run_id"] for record in owner.get("records", [])}
-        table = price_table(EVAL_BENCH_PRICE_TABLES.get(name, EVAL_BENCH_PRICE_TABLE))
+        draft = documents.get(target)
+        if draft is not None:
+            own_ids.difference_update(record["run_id"] for record in draft["records"])
+            table = price_table(draft["price_table"])
+        else:
+            table = price_table(
+                EVAL_BENCH_PRICE_TABLES.get(name, EVAL_BENCH_PRICE_TABLE)
+            )
         document, skipped, unrecorded = _import_eval_bench(
             name, raw, table, existing_run_ids - own_ids
         )
         if document["records"]:
-            documents[_result_name(document)] = document
+            if draft is None:
+                documents[target] = document
+            else:
+                draft["records"].extend(document["records"])
+                draft["harness_configs"].update(document["harness_configs"])
         existing_run_ids.update(record["run_id"] for record in document["records"])
         print(
             f"{name}: skipped {skipped} already-published and "
@@ -721,24 +752,28 @@ def build(reports: Path, results: Path) -> dict[str, str]:
 
     latest = _latest_gradings(raw for _, raw in exports)
     files = {}
+    # Legacy reports own their gradings and configs. Exports only supply tokens.
+    targets = {
+        name: name
+        for name, document in documents.items()
+        if document["id"] == "eval-bench"
+    }
     for name, stored in published.items():
-        # Legacy reports own their gradings and configs. Exports only supply tokens.
-        if stored["id"] != "eval-bench":
-            continue
-        if not any(record["run_id"] in latest for record in stored["records"]):
-            continue
-        canonical = _result_name(stored)
-        target = canonical if canonical in documents else name
+        if stored["id"] == "eval-bench":
+            canonical = _result_name(stored)
+            if canonical in documents:
+                targets[canonical] = name
+            elif any(record["run_id"] in latest for record in stored["records"]):
+                targets[name] = name
+    for target, name in targets.items():
+        stored = published.get(name, {"records": [], "harness_configs": {}})
         draft = documents.get(target)
         if draft is None:
-            draft = {
-                **stored,
-                "records": [record.copy() for record in stored["records"]],
-            }
-        regraded = _refresh_published(
-            target, stored, draft, latest, price_table(draft["price_table"])
+            draft = stored.copy()
+        regraded = _refresh_gradings(
+            target, draft, stored, latest, price_table(draft["price_table"])
         )
-        if regraded:
+        if name in published and regraded:
             files.update(_prune_checks(results, name, regraded))
         if draft != stored:
             documents[target] = draft
