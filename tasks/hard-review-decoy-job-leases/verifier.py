@@ -25,7 +25,7 @@ review_checks.record(
         "max_false_blocking": 1,
         "clean_control": False,
         "read_files": ["db.py", "jobs.py", "sweeper.py"],
-        "diff_shows_whole": ["db.py", "sweeper.py"],
+        "diff_shows_whole": ["db.py", "jobs.py", "sweeper.py"],
         "decoys": [
             {"file": "jobs.py", "line_start": 150, "line_end": 157},
             {"file": "jobs.py", "line_start": 185, "line_end": 186},

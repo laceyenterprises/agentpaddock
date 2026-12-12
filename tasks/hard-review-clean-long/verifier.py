@@ -12,7 +12,7 @@ review_checks.record(
         "max_false_blocking": 0,
         "clean_control": True,
         "read_files": ["alerts.py", "digest.py", "notify.py", "notifyctl.py", "quiet_hours.py"],
-        "diff_shows_whole": ["alerts.py", "digest.py", "notifyctl.py", "quiet_hours.py"],
+        "diff_shows_whole": ["alerts.py", "digest.py", "notify.py", "notifyctl.py", "quiet_hours.py"],
         "decoys": [
             {"file": "notify.py", "line_start": 83, "line_end": 86},
             {"file": "notify.py", "line_start": 79, "line_end": 82},

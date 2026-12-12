@@ -166,7 +166,7 @@ new file mode 100644
 diff --git a/notify.py b/notify.py
 --- a/notify.py
 +++ b/notify.py
-@@ -1,74 +1,104 @@
+@@ -1,78 +1,130 @@
 -"""Alert notifications: deliver each alert to the operator as it arrives."""
 +"""Alert notifications: deduplicate, rate-limit, and hold non-critical alerts in quiet hours."""
  
@@ -308,7 +308,7 @@ diff --git a/notify.py b/notify.py
  
      def notify_many(self, alerts: list[Alert]) -> dict[str, int]:
          outcomes: dict[str, int] = {}
-@@ -76,3 +106,25 @@ class Notifier:
+         for alert in alerts:
              outcome = self.notify(alert)
              outcomes[outcome] = outcomes.get(outcome, 0) + 1
          return outcomes

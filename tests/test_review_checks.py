@@ -682,6 +682,16 @@ def test_declared_diff_shows_whole_matches_the_fixture(task):
     assert sorted(declared) == sorted(shown_whole(task) & targets)
 
 
+@pytest.mark.parametrize(
+    ("task", "name"),
+    [("hard-review-clean-long", "notify.py"), ("hard-review-decoy-job-leases", "jobs.py")],
+)
+def test_split_file_diffs_show_the_file_in_full_and_declare_it(task, name):
+    root = ROOT / "tasks" / task
+    assert name in shown_whole(root)
+    assert name in declared_kwargs(root / "verifier.py")["diff_shows_whole"]
+
+
 # A host may redact absolute paths in tool-call evidence to ``<host-path>``.
 HP = "<host-path>"
 FIVE = ("alerts.py", "digest.py", "notify.py", "notifyctl.py", "quiet_hours.py")

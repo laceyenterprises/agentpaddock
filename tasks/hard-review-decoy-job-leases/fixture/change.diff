@@ -86,7 +86,7 @@ new file mode 100644
 diff --git a/jobs.py b/jobs.py
 --- a/jobs.py
 +++ b/jobs.py
-@@ -1,33 +1,45 @@
+@@ -1,124 +1,192 @@
 -"""Durable job queue: workers claim queued jobs and report results."""
 +"""Durable job queue: workers lease queued jobs and report results."""
  
@@ -152,7 +152,8 @@ diff --git a/jobs.py b/jobs.py
  
  
  @dataclass(frozen=True)
-@@ -36,89 +48,145 @@ class Job:
+ class Job:
+     id: int
      kind: str
      payload: dict
      state: str
