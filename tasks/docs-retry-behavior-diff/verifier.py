@@ -13,9 +13,55 @@ CONTRACT = {
             "reject": ["\\b(?:4|four)\\s+(?:delivery\\s+)?attempts"],
         },
         "timeout": {
-            "patterns": ["\\bTimeoutError\\b", "retr\\w*|caught|catches"],
+            "patterns": [
+                "\\bTimeoutError\\b",
+                r"(?<!not )(?<!never )(?<!no longer )(?<!n.t )\bretr\w*"
+                r"|caught|catches|(?<!no )\bnext (?:delivery )?attempt (?:starts?|begins?)\b"
+                r"|\b(?:is|are) attempted again\b",
+            ],
             "scope": "unit",
-            "reject": ["only\\s+(?:retr\\w*\\s+)?ValueError"],
+            "reject": [
+                "only\\s+(?:retr\\w*\\s+)?ValueError",
+                r"(?<!other than )(?<![\w`*])[`*]*\bTimeoutError\b[`*]* "
+                r"(?:propagates?|(?:(?:is |was |will be )?(?:not|never|no longer)|isn.t) caught)\b",
+                r"\b(?:not|never|no longer|doesn.t) (?:catch|catches) "
+                r"(?:an? )?[`*]*TimeoutError\b",
+                # The final timeout is caught but cannot start another attempt.
+                r"^(?!.*\b(?:(?:on|after|at|during) (?:the )?(?:third|final|last) (?:(?:delivery )?attempt|timeout)"
+                r"|once (?:all )?(?:attempts|retries) are exhausted)\b)"
+                r".*(?:(?<!other than )(?<![\w`*])[`*]*\bTimeoutError\b[`*]* "
+                r"(?:(?:is |was |will be )?(?:not|never|no longer)|isn.t) "
+                r"(?:retr\w*|attempted again)\b"
+                r"|\b(?:not|never|no longer|doesn.t) (?:retry|retries) (?:an? )?[`*]*TimeoutError\b"
+                r"|\bTimeoutError\b(?:(?!\b(?:if|when|whenever|unless|on|after|for)\b)[^,;.!?])*"
+                r",? (?:(?:and|but) )?"
+                r"no next (?:delivery )?attempt (?:starts?|begins?)\b)",
+                # Match the whole subject, including any conjoined TimeoutError,
+                # so a negated subject cannot be matched from inside the phrase.
+                r"(?<![\w`*])(?<!no )(?<!neither )(?<!nor )(?<!no exception )(?<!no exceptions )"
+                r"(?<!no error )(?<!no errors )(?<!nothing )"
+                r"(?:[`*]*TimeoutError\b[`*]* (?:and|or) )?"
+                r"(?:other than [`*]*TimeoutError|(?:other|non[ -]timeout) exceptions?|"
+                r"[`*]*(?!TimeoutError\b)[a-z]\w*(?:Error|Exception))\b[`*]*"
+                r"(?: (?:and|or) [`*]*TimeoutError\b[`*]*)? "
+                r"(?:is|are) (?:retried|caught|attempted again)\b",
+                r"(?<!not )(?<!never )(?<!no longer )(?<!n.t )"
+                r"(?<!(?:not|n.t) (?:catch|retry) or )"
+                r"(?<!never (?:catch|retry) or )(?<!never (?:catches|retries) or )"
+                r"(?<!no longer (?:catch|retry) or )(?<!no longer (?:catches|retries) or )"
+                r"\b(?:retry|retries|catch|catches) "
+                r"(?:only )?(?:an? )?(?:[`*]*TimeoutError\b[`*]* (?:and|or) )?"
+                r"(?:exceptions? other than [`*]*TimeoutError|"
+                r"(?:other|non[ -]timeout) exceptions?|"
+                r"[`*]*(?!TimeoutError\b)[a-z]\w*(?:Error|Exception))\b",
+                r"\b(?:if|when|whenever|on|after|for) [^,;.!?]*?"
+                r"(?<![\w`*])(?<!no )(?<!neither )(?<!nor )"
+                r"(?<!not )(?<!instead of )(?<!rather than )"
+                r"(?:exceptions? other than [`*]*TimeoutError|(?:other|non[ -]timeout) exceptions?|"
+                r"[`*]*(?!TimeoutError\b)[a-z]\w*(?:Error|Exception))\b[`*]*"
+                r"(?:[^,;.!?]*,)? (?:(?!\b(?:if|when|whenever|unless|on|after|for)\b)[^,;.!?])*?"
+                r"(?:\b(?<!no )next (?:delivery )?attempt (?:starts?|begins?)\b|\b(?:is|are) attempted again\b)",
+            ],
         },
         "other": {
             "patterns": [
@@ -42,13 +88,14 @@ CONTRACT = {
         },
         "success": {
             "patterns": [
-                "success\\w*|succeed\\w*|without raising",
+                r"success\w*|succeed\w*|without raising|\breturns? normally\b|\bwithout (?:an|any) exceptions?\b",
                 "(?<![\\w.+-])0\\b(?!\\.\\d)",
             ],
             "scope": "unit",
             "reject": [
-                "\\b(?:returns?|exits?)(?:\\s+(?:with|exit|code|status)){0,3}\\s*[ "
-                "`\"\\']*(?!0\\b)\\d+\\b"
+                # "Even when it returns ..." describes the callback's result.
+                r"(?<!even when it )\b(?:returns?|exits?)(?: (?:with|exit|code|status)){0,3}"
+                r""" [`"'*]*(?!0\b(?!\.\d))[+-]?\d+\b""",
             ],
         },
     },

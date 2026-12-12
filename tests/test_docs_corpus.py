@@ -1547,6 +1547,379 @@ def test_docs_sibling_fact_wording(
 
 
 @pytest.mark.parametrize(
+    "task_id,fact,claim,ok",
+    [
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally on attempt index `0`, it returns **-1**.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally on attempt index `0`, `deliver()` immediately returns **-1**.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally on attempt index `0`, it returns `0.5`.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is retried, and no other exception is retried.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is retried; no exception other than `TimeoutError` is retried.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is retried on the first two attempts; on the third attempt, `TimeoutError` is not retried and `deliver()` returns `4`.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is retried on the first two attempts; `TimeoutError` is not retried on the final attempt.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is not retried on the final attempt.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is retried while attempts remain; once all attempts are exhausted, delivery does not retry `TimeoutError`.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `deliver()` catches `TimeoutError` and does not catch or retry other exceptions.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- If `send()` raises any exception other than `TimeoutError`, the next attempt starts immediately.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- On any exception other than `TimeoutError`, the call is attempted again.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- On any exception other than `TimeoutError` the next delivery attempt begins.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- If `send()` raises any exception other than `TimeoutError`, the call is not attempted again; otherwise `TimeoutError` is retried.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- On any exception other than `TimeoutError`, the exception propagates and only when `TimeoutError` occurs does the next attempt start.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Delivery retries `TimeoutError` and `TypeError`.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `ValueError` and `TimeoutError` are retried.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` or `ValueError` is retried.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- If `send()` raises `TimeoutError`, no next attempt starts.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- On the third attempt, if `send()` raises `TimeoutError`, no next attempt starts.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is caught, but no next delivery attempt begins.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- For any exception other than `TimeoutError`, the next attempt starts immediately.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- For any exception other than `TimeoutError`, the call is attempted again.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `deliver()` catches `TimeoutError` and never catches or retries other exceptions.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `deliver()` catches `TimeoutError` and no longer catches or retries other exceptions.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- On any exception other than `TimeoutError`, the exception propagates and on `TimeoutError` the next attempt starts.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- For any exception other than `TimeoutError`, the exception propagates and for `TimeoutError` the call is attempted again.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- If `send()` raises `TimeoutError` rather than other exceptions, it is retried and the next attempt starts.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- If `send()` raises `TimeoutError` instead of other exceptions, the call is attempted again.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is retried; no error other than `TimeoutError` is retried.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is retried; nothing other than `TimeoutError` is retried.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is retried on the first two attempts; on the third timeout, `TimeoutError` is not retried.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is retried on the first two attempts; on the third timeout, no next attempt starts.",
+            True,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- `2` instead of `1` for invalid command-line arguments.",
+            True,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- `2`, not **-2** for invalid command-line arguments.",
+            True,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- **-2** for invalid command-line arguments (previously `2`).",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally on any attempt, `deliver()` returns `0`.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally, `deliver` returns `0`, regardless of the callback's return value.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- When `send()` returns without an exception, `deliver` returns `0`.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally, even when it returns `-1`, `deliver()` returns `0`.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally on attempt index `0`, `deliver()` returns `1`.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally on attempt index `0`, `deliver()` returns **-1**.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- If either of the first two attempts raises `TimeoutError`, the next attempt starts immediately. On the third timeout, `deliver` returns `4` immediately.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- On `TimeoutError`, the call is attempted again if attempts remain.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Only `TimeoutError` is caught, and any exception other than `TimeoutError` is not caught.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is not retried.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Delivery does not retry `TimeoutError`.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Any exception other than `TimeoutError` is attempted again.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `ValueError` is retried, while `TimeoutError` propagates.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Delivery retries `TypeError` and `TimeoutError`.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Delivery retries exceptions other than `TimeoutError`.",
+            False,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- `2` for invalid command-line arguments.",
+            True,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- Invalid command line arguments exit with status `2`.",
+            True,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- Invalid CLI arguments exit `2`.",
+            True,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- invalid command-line arguments exit 1",
+            False,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- Invalid command-line arguments exit `1` instead of `2`.",
+            False,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- Invalid command-line arguments exit **-2** instead of `2`.",
+            False,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- `1` for invalid command-line arguments (previously `2`).",
+            False,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "| Code | Meaning |\n| --- | --- |\n| 3 | Invalid CLI arguments; 2 was the old code. |",
+            False,
+        ),
+    ],
+)
+def test_delivery_and_exit_status_fact_wording(task_id, fact, claim, ok, tmp_path):
+    original = {
+        "success": "Success returns `0`. ",
+        "timeout": " Delivery only retries TimeoutError.",
+        "invalid": ", 2 for invalid arguments",
+    }[fact]
+    text = ALTERNATE_DOCS[task_id]
+    assert original in text
+    cell = run_doc(TASKS / task_id, text.replace(original, "") + "\n" + claim, tmp_path)
+    assert cell.outcome == ("passed" if ok else "failed"), cell.reason
+    if not ok:
+        assert cell.reason == f"missing fact: {fact}"
+
+
+@pytest.mark.parametrize(
     "task,fact,text,ok",
     [
         (

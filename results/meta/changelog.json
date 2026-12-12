@@ -295,6 +295,14 @@
       "excludes": null,
       "summary": "docs-gym-baseline-keys and docs-snapshot-new-command move to task_version 4. docs-cache-config and docs-gym-run-flags move to task_version 3. Baseline key checks now accept hyphenated placeholders, a model-column table, more forms of resolve and pin, and wording such as \"before model selection\". Wrong key separators and false migration claims still fail. Run flags also accept the hyphenated task placeholder, cache checks accept \"writing\" in the bypass description, and snapshot checks accept \"rows are not mutated\".",
       "boundary": "Earlier and newer versions of each task are not comparable. Saved submissions can be regraded under the new versions. Old results retain their original task versions."
+    },
+    {
+      "id": "DOCSFACT-02",
+      "date": "2026-12-12",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "docs-retry-behavior-diff moves to task_version 4 and docs-snapshot-new-command moves to task_version 5. Their fact checks accept correct documentation of a normal return, a timeout retry and invalid command-line arguments. Wrong codes and wrong retry claims still fail.",
+      "boundary": "Earlier and newer versions of each task are not comparable. Saved submissions can be regraded under the new versions. Old results retain their original task versions."
     }
   ],
   "schema": "paddock-changelog/v1"
