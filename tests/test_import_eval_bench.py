@@ -417,11 +417,17 @@ def test_legacy_fill_uses_first_complete_export_and_only_changes_tokens_and_cost
             }
         )
     legacy_path = reports / "legacy.json"
+    if legacy_importer is import_eval_bench.import_hrf:
+        monkeypatch.setattr(
+            import_eval_bench, "HRF_SOURCE_EXCLUDED", {_synthetic_id(1)}
+        )
     legacy_path.write_text(
         json.dumps(
             {
                 "rows": rows,
-                "runs": rows,
+                "runs": rows[1:]
+                if legacy_importer is import_eval_bench.import_ossharn
+                else rows,
                 "suite": "review",
                 "reruns": [{"runs": rows[:1]}],
             }
@@ -469,6 +475,8 @@ def test_legacy_fill_uses_first_complete_export_and_only_changes_tokens_and_cost
         ),
     )
     alone = import_eval_bench.build(reports, results)
+    name = f"{baseline['date']}-{baseline['id']}.json"
+    lb.write_document_text(results / name, alone[name])
     monkeypatch.setattr(
         import_eval_bench,
         "SOURCES",
@@ -479,7 +487,11 @@ def test_legacy_fill_uses_first_complete_export_and_only_changes_tokens_and_cost
         ),
     )
     files = import_eval_bench.build(reports, results)
-    name = f"{baseline['date']}-{baseline['id']}.json"
+    assert set(files) == {name}
+    assert (
+        import_eval_bench.grading_mismatches(reports, {name: json.loads(alone[name])})
+        == []
+    )
     document = json.loads(files[name])
     expected = {
         _synthetic_id(1): {"input": 1000, "cache": 2000, "output": 300},
@@ -1162,6 +1174,25 @@ def test_import_replaces_published_regrades_in_place(import_tree, monkeypatch, c
     }
     assert import_eval_bench.main(args + ["--check"]) == 0
     assert "replaced regraded run" not in capsys.readouterr().err
+
+    # A later export clears the tag without changing the verdict.
+    correction = {
+        **raw,
+        "generatedAt": "2026-12-13",
+        "rows": [{**first, "verdict": "failed", "score": 0.25}, second],
+    }
+    (reports / "correction.json").write_text(json.dumps(correction))
+    monkeypatch.setattr(
+        import_eval_bench,
+        "SOURCES",
+        (("early.json", v2), ("late.json", v2), ("correction.json", v2)),
+    )
+    assert import_eval_bench.main(args + ["--check"]) == 1
+    assert import_eval_bench.main(args) == 0
+    corrected = lb.load_results(results).documents[original_name]["records"]
+    assert corrected[0] == document["records"][0]
+    assert corrected[1] == original["records"][1]
+    assert import_eval_bench.main(args + ["--check"]) == 0
 
 
 @pytest.mark.parametrize("suffix", [".json", ".json.gz"])

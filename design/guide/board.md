@@ -63,8 +63,8 @@ Run these commands from the repository root. For the importer, replace
 `/path/to/exported-reports` with the directory containing the published raw
 eval-bench JSON exports listed in `scripts/import_eval_bench.py`; those source
 exports are not included in this repository. The site check also accepts that
-directory, or one incoming raw export, and fails if a published run has a
-different verdict in the supplied data.
+directory, or one incoming raw export, and checks matching published
+eval-bench records for differences in verdicts, exclusions and window-limit flags.
 
 The build fails with a render command if the committed share card is missing.
 The renderer discovers Chrome automatically; `CHROME` overrides discovery with
@@ -77,14 +77,19 @@ per-task discrimination view, the methodology with the price tables and the
 fairness checklist, and the grading changelog. Every link is relative.
 
 The standings calendar uses each task's version in the newest trusted
-results that record it. It pools counted runs at that version to decide
-whether the race qualifies for the calendar. Matching files under `tasks/`
-supply race names, briefings, track details and checkpoint descriptions.
+results with a counted run for that task. It pools counted runs at that
+version to decide whether the race qualifies for the calendar. If every run
+is excluded, the newest reported version remains visible off the calendar.
+Matching files under `tasks/` supply race names, briefings, track details and
+checkpoint descriptions. The home and standings pages date their results from
+the newest trusted document. A window-limited badge marks an entry with at
+least one counted run that continued past a usage window within that view.
 
 `results/` starts with the eval-bench evidence (RFD and HRF calibrations,
 the OSSHARN-04 open-weight matrix and the OMT-08 local rows), imported with
-every source exclusion kept. The source exports carry no token measurements,
-so those rows' tokens are null and their cost `unknown`. The frontier coding
+every source exclusion kept. Legacy reports have no token measurements of
+their own. Without a matching per-attempt measurement, their tokens are null
+and their cost is `unknown`. The frontier coding
 and rca aggregates of the
 first eval-bench report have no
 published per-attempt rows and are not imported. `CONTRIBUTING.md` covers
@@ -96,10 +101,13 @@ published. `build()` imports legacy sources first at their pinned 2026-10-25
 prices, then v2 rows at each export's own table: `EVAL_BENCH_PRICE_TABLES`
 pins a published export to the table it was published with (the 2026-10-29
 export to 2026-10-25), and an unlisted export uses `EVAL_BENCH_PRICE_TABLE`.
-When the newest export changes a published run's verdict, the importer
-replaces that record in its original document, uses that document's price
-table, and reports the replacement. It skips duplicate runs, carries
-exported exclusion and window-limit flags, and reports skip counts for
+When the newest export changes a published eval-bench run's verdict, the
+importer replaces that record in its original document, uses that document's
+price table, and reports the replacement. Legacy reports supply their own
+grades and exclusions. Per-attempt exports supply measured tokens for those
+legacy records. For published eval-bench runs, the importer applies the
+latest export's exclusion, including clearing obsolete tags. It carries
+exported window-limit flags, skips duplicate runs, and reports skip counts for
 published ids and `version-unrecorded` rows on stderr. Native,
 provider-qualified and proxy labels for the added OpenAI models and Gemini 4
 Argon resolve to the same provider id. `reasoningLevel` supplies effort when

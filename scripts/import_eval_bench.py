@@ -541,10 +541,10 @@ def _latest_gradings(
     return latest
 
 
-def verdict_mismatches(
+def grading_mismatches(
     reports: Path, documents: Mapping[str, Mapping[str, Any]]
 ) -> list[str]:
-    """Describe published verdicts that disagree with the incoming export."""
+    """Compare published eval-bench verdicts and grading flags with the export."""
     exports = (
         [_eval_bench_export(reports)]
         if reports.is_file()
@@ -553,14 +553,30 @@ def verdict_mismatches(
     latest = _latest_gradings(exports)
     mismatches = []
     for name, document in documents.items():
+        if document["id"] != "eval-bench":
+            continue
         for record in document["records"]:
             run_id = record["run_id"]
             row = latest.get(run_id)
-            if row is not None and row["verdict"] != record["verdict"]:
-                mismatches.append(
-                    f"{name}: {run_id}: published verdict {record['verdict']}, "
-                    f"export verdict {row['verdict']}"
-                )
+            if row is None:
+                continue
+            fields = {
+                "verdict": (record["verdict"], row["verdict"]),
+                "excludedBecause": (
+                    record["excludedBecause"],
+                    excluded_because(row["verdict"], row["excludedBecause"]),
+                ),
+                "windowLimited": (
+                    record.get("windowLimited", False),
+                    row.get("windowLimited", record.get("windowLimited", False)),
+                ),
+            }
+            for field, (published, incoming) in fields.items():
+                if published != incoming:
+                    mismatches.append(
+                        f"{name}: {run_id}: published {field} {published}, "
+                        f"export {field} {incoming}"
+                    )
     return mismatches
 
 
@@ -623,12 +639,14 @@ def _refresh_published(
             if current is None or current["verdict"] != prior["verdict"]:
                 current = prior.copy()
                 records[run_id] = current
-            if incoming["excludedBecause"] is not None:
-                current["excludedBecause"] = excluded_because(
-                    current["verdict"], incoming["excludedBecause"]
-                )
-            if "windowLimited" in incoming:
-                current["windowLimited"] = incoming["windowLimited"]
+            current["excludedBecause"] = excluded_because(
+                current["verdict"], incoming["excludedBecause"]
+            )
+            window_limited = incoming.get("windowLimited", prior.get("windowLimited"))
+            if window_limited is None:
+                current.pop("windowLimited", None)
+            else:
+                current["windowLimited"] = window_limited
     configs.update(builder.configs)
     used = {record["harness"]["config_hash"] for record in records.values()}
     draft["harness_configs"] = {key: configs[key] for key in sorted(used)}
@@ -704,6 +722,9 @@ def build(reports: Path, results: Path) -> dict[str, str]:
     latest = _latest_gradings(raw for _, raw in exports)
     files = {}
     for name, stored in published.items():
+        # Legacy reports own their gradings and configs. Exports only supply tokens.
+        if stored["id"] != "eval-bench":
+            continue
         if not any(record["run_id"] in latest for record in stored["records"]):
             continue
         canonical = _result_name(stored)

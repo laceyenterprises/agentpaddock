@@ -931,7 +931,7 @@ column.</li>
 two versions has two boards.</li>
 <li>Rows from different harness configurations are different rows, even with the same harness
 name and model: the configuration hash is part of the row.</li>
-<li>A window-limited entry includes runs that continued after a usage window ended.</li>
+<li>A window-limited entry includes counted runs that continued after a usage window ended.</li>
 </ul>
 <h3>Statistics</h3>
 <p>Pass rate is passed / n with a 95% Wilson score interval (z = 1.96). Mean is partial credit,
@@ -1157,15 +1157,15 @@ def build(
     an invalid site config or ``FileNotFoundError`` for a missing card."""
     results = lb.load_results(results_dir)
     if reports is not None:
-        from import_eval_bench import verdict_mismatches
+        from import_eval_bench import grading_mismatches
 
         try:
-            mismatches = verdict_mismatches(reports, results.documents)
+            mismatches = grading_mismatches(reports, results.documents)
         except (OSError, ValueError, KeyError) as exc:
             raise lb.ResultsError(f"cannot read the eval-bench export: {exc}") from exc
         if mismatches:
             raise lb.ResultsError(
-                "published verdicts differ from the eval-bench export:\n"
+                "published verdicts or grading flags differ from the eval-bench export:\n"
                 + "\n".join(mismatches)
             )
     try:
@@ -1233,7 +1233,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--reports",
         type=Path,
-        help="with --check, compare published verdicts with an export or reports directory",
+        help="with --check, compare eval-bench verdicts, exclusions and window-limit flags",
     )
     parser.add_argument(
         "--config",

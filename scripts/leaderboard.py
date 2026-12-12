@@ -1879,7 +1879,9 @@ def boards(records: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
                 {
                     "key": key,
                     **summary,
-                    "windowLimited": any(r.get("windowLimited") for r in row_records),
+                    "windowLimited": any(
+                        r.get("windowLimited") for r in row_records if included(r)
+                    ),
                 }
             )
         board_rows.sort(key=standing_key)

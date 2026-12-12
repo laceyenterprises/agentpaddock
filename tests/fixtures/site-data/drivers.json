@@ -1,6 +1,6 @@
 {
   "schema": "paddock-site-drivers/v1",
-  "generatedAt": "2026-01-06",
+  "generatedAt": "2026-01-05",
   "state": "live",
   "basis": {
     "counts": "ladders: every counted hard-review run on the calendar; cars: placed standings entries",
@@ -11,7 +11,7 @@
     "documents": [
       "2026-01-05-bench"
     ],
-    "races": "each task at its version in the newest trusted results that record it",
+    "races": "each task at its version in the newest trusted results with a counted run",
     "calendar": "races with at least 10 counted runs",
     "calendarRaces": 2
   },

@@ -1767,7 +1767,9 @@ def test_site_data_matches_the_golden_file_per_schema(tmp_path, monkeypatch):
     for name, text in files.items():
         value = json.loads(text)
         assert {"schema", "generatedAt", "basis"} <= set(value), name
-        assert value["generatedAt"] == "2026-01-06", name
+        assert value["generatedAt"] == (
+            "2026-01-06" if name == "data/community.json" else "2026-01-05"
+        ), name
     # The same tree elsewhere builds the same bytes.
     assert _site_files(_site_tree(tmp_path / "again")) == files
 
@@ -1828,6 +1830,7 @@ def test_an_empty_trusted_set_awaits_sign_off_and_never_falls_back(tmp_path):
     files = _site_files(_site_tree(tmp_path, demoted))
     standings = _site_json(files, "standings.json")
     assert standings["state"] == "awaiting-trust-sign-off"
+    assert standings["generatedAt"] is None
     assert standings["entries"] == [] and standings["partial"] == []
     assert _site_json(files, "races.json")["races"] == []
     drivers = _site_json(files, "drivers.json")
@@ -2039,7 +2042,19 @@ def test_task_version_bump_keeps_published_calendar_and_places(tmp_path):
         for run in document["records"]
         if run["task"] == "hard-review-alpha"
     ]
-    lb.write_document(results / "2026-01-07-later.json", document)
+    later = results / "2026-01-07-later.json"
+    lb.write_document(
+        later,
+        {
+            **document,
+            "records": [
+                {**run, "excludedBecause": "infra:version_excluded"}
+                for run in document["records"]
+            ],
+        },
+    )
+    assert calendar(build_site.build(results)) == calendar(before)
+    lb.write_document(later, document)
     with_new_results = build_site.build(results)
     assert calendar(with_new_results) == [
         ("docs-beta", 1, 12),
@@ -2051,14 +2066,13 @@ def test_task_version_bump_keeps_published_calendar_and_places(tmp_path):
 def test_results_as_of_is_visible_on_home_standings_and_boards(tmp_path):
     files = build_site.build(_site_tree(tmp_path))
     date = _site_json(files, "standings.json")["generatedAt"]
-    assert date == "2026-01-06"
-    for name in (
-        "index.html",
-        "standings/index.html",
-        "leaderboard.html",
-        "board-hard-review-v2.html",
-    ):
+    assert date == "2026-01-05"
+    for name in ("index.html", "standings/index.html"):
         assert f'Results as of <time datetime="{date}">{date}</time>' in files[name]
+    for name in ("leaderboard.html", "board-hard-review-v2.html"):
+        assert (
+            'Results as of <time datetime="2026-01-06">2026-01-06</time>' in files[name]
+        )
 
 
 @pytest.mark.parametrize(
@@ -2104,8 +2118,29 @@ def test_site_excludes_tagged_records_from_board_and_standings(
     assert row["k"] == 2  # the next counted attempt supplies the first result
 
 
-def test_site_check_detects_a_regrade_even_when_output_is_current(tmp_path, capsys):
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"verdict": "failed"}, "published verdict passed, export verdict failed"),
+        (
+            {"excludedBecause": "pre-CODEXEFFORT-01"},
+            "published excludedBecause None, export excludedBecause pre-CODEXEFFORT-01",
+        ),
+        (
+            {"windowLimited": True},
+            "published windowLimited False, export windowLimited True",
+        ),
+    ],
+)
+def test_site_check_detects_grading_drift_even_when_output_is_current(
+    tmp_path, capsys, change, message
+):
     results = _site_tree(tmp_path)
+    bench = results / BENCH
+    document = json.loads(lb.read_document_text(bench))
+    document["id"] = "eval-bench"
+    bench.unlink()
+    lb.write_document(results / "2026-01-05-eval-bench.json", document)
     args = ["--results", str(results), "--out", str(tmp_path / "site")]
     assert build_site.main(args) == 0
     source = tmp_path / "incoming.json"
@@ -2127,10 +2162,10 @@ def test_site_check_detects_a_regrade_even_when_output_is_current(tmp_path, caps
     check = [*args, "--check", "--reports", str(source)]
     assert build_site.main(check) == 0
     raw = json.loads(source.read_text())
-    raw["rows"][0]["verdict"] = "failed"
+    raw["rows"][0].update(change)
     source.write_text(json.dumps(raw))
     assert build_site.main(check) == 1
-    assert "published verdict passed, export verdict failed" in capsys.readouterr().err
+    assert message in capsys.readouterr().err
 
 
 def test_window_limited_attempt_flags_its_board_and_standings_entry(tmp_path):
@@ -2139,6 +2174,7 @@ def test_window_limited_attempt_flags_its_board_and_standings_entry(tmp_path):
     document = json.loads(lb.read_document_text(path))
     # Flag an entry from a later attempt, even when its first attempt supplies the score.
     document["records"][1]["windowLimited"] = True
+    document["records"][3]["windowLimited"] = True  # already excluded as infra
     document["records"][4]["windowLimited"] = False
     lb.write_document(path, document)
     files = build_site.build(results)
@@ -2157,6 +2193,12 @@ def test_window_limited_attempt_flags_its_board_and_standings_entry(tmp_path):
         assert files[name].count(">Window-limited</span>") == 1
     assert "Window-limited" not in files["board-docs-v1.html"]
     assert "continued after a usage window ended." in files["methodology.html"]
+    # The excluded attempt alone cannot mark the entry on either page.
+    document["records"][1]["windowLimited"] = False
+    lb.write_document(path, document)
+    files = build_site.build(results)
+    for name in ("standings/index.html", "board-hard-review-v2.html"):
+        assert ">Window-limited</span>" not in files[name]
 
 
 def test_tied_board_rows_share_a_rank_on_both_views(tmp_path):

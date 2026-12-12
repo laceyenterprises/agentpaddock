@@ -16,8 +16,10 @@ otherwise; everything else defaults to ``self-reported``
 back to untrusted data. ``community.json`` remains ``"state": "live"`` whenever
 results documents exist, listing every document and entry with its trust badge.
 
-Each race uses the task version in the newest trusted results that record
-it. Local task files supply public race details when their version matches.
+Each race uses the task version in the newest trusted results with a counted
+run for that task. If all runs are excluded, the newest reported version
+remains visible off the calendar. Local task files supply public race details
+when their version matches.
 The calendar is the races with at least :data:`leaderboard.DIFFICULTY_MIN_RUNS`
 counted runs: the runs it takes to give a race a difficulty band. Standings
 place the entries with a first result on every calendar race, so every placed
@@ -46,8 +48,8 @@ file's value once, so the pages (``races.py``) read the numbers the files hold.
 
 ``scripts/build_site.py`` writes the files under ``site/data/``; nothing under
 ``site/`` is committed. Every file carries ``schema``, ``generatedAt`` (the
-date of the newest results document, so the same ``results/`` builds the same
-bytes) and ``basis`` (what was counted).
+date of the newest trusted results document, or the newest document of any
+trust level for community data) and ``basis`` (what was counted).
 
     data/standings.json         paddock-site-standings/v1
     data/races.json             paddock-site-races/v1
@@ -346,7 +348,9 @@ class SiteData:
 
     @property
     def generated_at(self) -> str | None:
-        return self.results.generated_at
+        return max(
+            (document["date"] for document in self.trusted.values()), default=None
+        )
 
 
 def model(results: lb.Results, tasks_dir: Path) -> SiteData:
@@ -359,19 +363,21 @@ def model(results: lb.Results, tasks_dir: Path) -> SiteData:
         for name, document in results.documents.items()
         if trust[name][0] in lb.TRUSTED_LEVELS
     }
-    newest: dict[tuple[str, str], tuple[str, int]] = {}
+    newest: dict[tuple[str, str], tuple[bool, str, int]] = {}
     for document in trusted.values():
         for record in document["records"]:
             if "track" in record:
                 continue
             suite, task, version = race_key(record)
             identity_key = (suite, task)
+            # Prefer counted runs, with an off-calendar fallback for excluded-only races.
             newest[identity_key] = max(
-                newest.get(identity_key, ("", 0)), (document["date"], version)
+                newest.get(identity_key, (False, "", 0)),
+                (lb.included(record), document["date"], version),
             )
     local = load_races(tasks_dir)
     races = {}
-    for (suite, task), (_, version) in newest.items():
+    for (suite, task), (_, _, version) in newest.items():
         key = (suite, task, version)
         races[key] = local.get(key) or Race(
             id=task,
@@ -457,7 +463,7 @@ def _basis(data: SiteData, counts: str) -> dict[str, Any]:
         "counts": counts,
         "trust": list(lb.TRUSTED_LEVELS),
         "documents": sorted(document_id(data.trusted[name]) for name in data.trusted),
-        "races": "each task at its version in the newest trusted results that record it",
+        "races": "each task at its version in the newest trusted results with a counted run",
         "calendar": (
             f"races with at least {lb.DIFFICULTY_MIN_RUNS} counted runs"
             if data.trusted
@@ -1103,7 +1109,7 @@ def community(data: SiteData) -> dict[str, Any]:
             )
     return {
         "schema": SCHEMAS["community"],
-        "generatedAt": data.generated_at,
+        "generatedAt": data.results.generated_at,
         "state": LIVE if data.results.documents else AWAITING,
         "basis": {
             "counts": "each entry's first counted result per race, "
