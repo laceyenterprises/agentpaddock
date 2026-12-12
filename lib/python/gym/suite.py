@@ -277,6 +277,8 @@ class SuiteResult:
                 view["fix_audit"] = cell.fix_audit
             if cell.execution_provenance is not None:
                 view["execution_provenance"] = cell.execution_provenance
+            if cell.fact_judgments:
+                view["fact_judgments"] = cell.fact_judgments
             cells_view.append(cell.result_redactor(view) if cell.result_redactor else view)
         return {
             "suite": self.suite,

@@ -484,3 +484,14 @@ def check_document(gv, text: str | None, **contract) -> None:
     """Record all checks through the verifier runtime; caller emits the verdict."""
     for item in checks(text, **contract):
         gv.check(**item)
+
+
+def verify_captured_document(gv, path: str, **contract) -> None:
+    """Run the deterministic checks and give the host the fact definitions."""
+    check_document(gv, gv.workspace_text(path), **contract)
+    facts = {
+        name: {"statement": spec.get("statement"), "reject": spec.get("reject", ())}
+        for name, spec in contract["required_facts"].items()
+        if isinstance(spec, Mapping) and spec.get("statement")
+    }
+    gv.passed(fact_appeal={"path": path, "facts": facts})

@@ -1,9 +1,10 @@
 import gym_verifier as gv
-from gym_doc_checks import check_document
+from gym_doc_checks import verify_captured_document
 
 CONTRACT = {
     "required_facts": {
         "levels": {
+            "statement": "The --reasoning-level option accepts low, medium, high, and xhigh.",
             "patterns": [
                 "--reasoning-level\\b",
                 "\\blow\\b",
@@ -14,6 +15,7 @@ CONTRACT = {
             "scope": "section",
         },
         "alias": {
+            "statement": "The reasoning level max is an alias for xhigh.",
             "patterns": [
                 "\\bmax\\b",
                 "\\bxhigh\\b",
@@ -22,6 +24,7 @@ CONTRACT = {
             "scope": "unit",
         },
         "omitted": {
+            "statement": "Omitting --reasoning-level preserves the existing baseline keys and slices.",
             "patterns": [
                 "--reasoning-level\\b|reasoning|level",
                 "omit\\w*|without|unset|not (?:set|supplied|specified)|unspecified",
@@ -31,6 +34,7 @@ CONTRACT = {
             "scope": "paragraph",
         },
         "cohort": {
+            "statement": "A requested reasoning level adds an @effort:<level> segment after the model and before any skill digest in the verdict key.",
             "patterns": [
                 "effort:",
                 "(?:model[^@]{0,20}@effort:|effort:[^.]{0,100}after\\s+(?:the\\s+)?[`\"\\']*(?:model|<?task(?:[-_ ]id)?>?@<?model>?))",
@@ -88,5 +92,4 @@ CONTRACT = {
     ],
 }
 
-check_document(gv, gv.workspace_text("guide.md"), **CONTRACT)
-gv.passed()
+verify_captured_document(gv, "guide.md", **CONTRACT)

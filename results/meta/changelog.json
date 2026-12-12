@@ -309,8 +309,8 @@
       "date": "2026-12-12",
       "kind": "grading",
       "excludes": null,
-      "summary": "docs-gym-baseline-keys and docs-retry-behavior-diff move to task_version 5. Baseline-key checks accept prose that contrasts the two key forms, describes the model suffix or negates migration with an interjection. They require pinned-side migration guidance and reject claims that pinned keys stay bare or that unmodelled comparisons require a migration. Retry checks accept exhausted-attempt explanations phrased with when, after or if and reject claims that another attempt starts unless a timeout occurs.",
-      "boundary": "Version-5 results form separate boards. Earlier results retain their original task versions and grades."
+      "summary": "docs-config-loader-keys moves to task_version 3, docs-cache-config and docs-gym-run-flags move to version 4, and docs-gym-baseline-keys, docs-retry-behavior-diff and docs-snapshot-new-command move to version 6. After the pattern checks, a missed required fact can be accepted only when judges from at least two different vendors all agree and each quotes the document verbatim. Every other check stays deterministic. Results record which facts the judges accepted. Grading is unchanged on a host with no judges configured. In the earlier version 5, docs-gym-baseline-keys accepted more ways to contrast the two key forms, describe the model suffix and negate migration, while requiring migration guidance for pinned models and rejecting claims that pinned keys stay bare or that unmodelled runs require migration. The version 5 retry task accepted more explanations of retry exhaustion and rejected claims that another attempt begins without a timeout.",
+      "boundary": "Earlier and newer versions of each task are not comparable. Saved submissions can be regraded under the new versions. Old results retain their original task versions and grades."
     },
     {
       "id": "READEV-06",

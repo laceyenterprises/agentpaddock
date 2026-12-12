@@ -1,5 +1,5 @@
 import gym_verifier as gv
-from gym_doc_checks import check_document
+from gym_doc_checks import verify_captured_document
 
 # Keep the condition and key in the same branch of a contrastive sentence.
 BRANCH_TEXT = r"(?:(?!\b(?:but|while|whereas|otherwise)\b)[^.!?;])"
@@ -14,6 +14,7 @@ MODEL_RESOLVES = r"model\s+(?:resolves|(?:is|gets)\s+(?:pinned|selected|resolved
 CONTRACT = {
     "required_facts": {
         "bare": {
+            "statement": "When no model is resolved, the baseline key is the task ID alone.",
             "patterns": [
                 r"unmodel(?:l)?ed|no model|without (?:a )?model|falsy"
                 r"|\bmodel (?:is )?(?:unset|empty|missing)\b"
@@ -26,6 +27,7 @@ CONTRACT = {
             "scope": "unit",
         },
         "pinned": {
+            "statement": "When a model is pinned, the baseline key is the task ID, an at sign, then the model name.",
             "patterns": [
                 r"pinned to a model|tasks? that resolve to a model|model[ -]pinned"
                 r"|task[ -](?:pinned|level|pin)|pinned model|(?:tasks?|cells?|runs?)\s+with a model"
@@ -65,6 +67,7 @@ CONTRACT = {
             ],
         },
         "migration": {
+            "statement": "Existing baselines for model-pinned tasks need a one-time update to use model-qualified keys.",
             "patterns": [
                 r"old|legacy|existing|before models?\b|prior to model",
                 "baseline",
@@ -133,5 +136,4 @@ CONTRACT = {
     ],
 }
 
-check_document(gv, gv.workspace_text("guide.md"), **CONTRACT)
-gv.passed()
+verify_captured_document(gv, "guide.md", **CONTRACT)

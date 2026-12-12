@@ -684,6 +684,15 @@ def build_parser(prog: str = "hq gym") -> argparse.ArgumentParser:
     show.add_argument("--certificate")
     show.add_argument("--key", help="Operator-only private key path; never available to workers.")
 
+    regrade = sub.add_parser(
+        "regrade", help="Grade a saved docs submission without dispatch."
+    )
+    regrade.add_argument("task")
+    regrade.add_argument("document", type=Path)
+    regrade.add_argument(
+        "--tasks-dir", type=Path, default=suite_mod.default_tasks_dir()
+    )
+
     run = sub.add_parser("run", help="Run a suite and diff it against the committed baseline.")
     run.add_argument("--suite", choices=sorted(suite_mod.SELECTABLE_SUITES), default=None)
     run.add_argument(
@@ -831,6 +840,20 @@ def main(
 
     if args.command == "show":
         return cmd_show(args, out=out)
+
+    if args.command == "regrade":
+        try:
+            task = suite_mod.discover_tasks(
+                args.tasks_dir, suite="docs", task=args.task
+            )[0]
+            cell = grader.regrade_document(
+                task, args.document.read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError, grader.GraderError) as exc:
+            print(f"regrade: {exc}", file=sys.stderr)
+            return EXIT_ERROR
+        print(json.dumps(cell.to_dict(), indent=2), file=out)
+        return EXIT_OK if cell.outcome == outcomes.PASSED else EXIT_ERROR
 
     if args.command == "run" or (args.command == "baseline" and args.baseline_command == "update"):
         # Pin one gym-library version before any cell dispatches (GYMSKEW-02).

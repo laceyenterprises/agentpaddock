@@ -1,9 +1,10 @@
 import gym_verifier as gv
-from gym_doc_checks import check_document
+from gym_doc_checks import verify_captured_document
 
 CONTRACT = {
     "required_facts": {
         "entries": {
+            "statement": "The default for cache.max_entries is 128.",
             "patterns": [
                 "cache\\.max_entries\\b",
                 "(?<![\\w.+-])128\\b(?!\\.\\d)",
@@ -14,6 +15,7 @@ CONTRACT = {
             "default_column": True,
         },
         "ttl": {
+            "statement": "The default for cache.ttl_seconds is 60 seconds.",
             "patterns": [
                 "cache\\.ttl_seconds\\b",
                 "(?<![\\w.+-])60\\b(?!\\.\\d)",
@@ -24,6 +26,7 @@ CONTRACT = {
             "default_column": True,
         },
         "disabled": {
+            "statement": "Setting cache.ttl_seconds to zero disables caching.",
             "patterns": [
                 "(?:cache\\.)?ttl_seconds\\b",
                 "(?<![\\w.+-])0\\b(?!\\.\\d)",
@@ -35,6 +38,7 @@ CONTRACT = {
             ],
         },
         "invalid": {
+            "statement": "A negative TTL is invalid and causes the command to exit with status 2.",
             "patterns": ["\\bnegative\\b", "(?<![\\w.+-])2\\b(?!\\.\\d)"],
             "scope": "unit",
             "reject": [
@@ -43,6 +47,7 @@ CONTRACT = {
             ],
         },
         "eviction": {
+            "statement": "The cache evicts the least recently used entry first.",
             "patterns": [
                 "evict\\w*|replacement",
                 "least[ -]recently[ -]used|\\bLRU\\b",
@@ -50,6 +55,7 @@ CONTRACT = {
             "scope": "unit",
         },
         "bypass": {
+            "statement": "The --no-cache flag bypasses both cache reads and cache writes.",
             "patterns": [
                 "--no-cache\\b",
                 "bypass\\w*|skip\\w*|disabl\\w*",
@@ -69,5 +75,4 @@ CONTRACT = {
     "preserved_headings": ["## Cache"],
 }
 
-check_document(gv, gv.workspace_text("guide.md"), **CONTRACT)
-gv.passed()
+verify_captured_document(gv, "guide.md", **CONTRACT)

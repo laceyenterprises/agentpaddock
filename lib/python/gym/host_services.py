@@ -12,6 +12,7 @@ reach for directly comes from one :class:`HostServices` object:
 * a lock provider: the live tool surface that ``locks/<agent>.lock.json``
   pins (:class:`gym.locks.ToolSurfaceResolver`);
 * an optional audit-encryption recipient for fix audits;
+* optional fact judges for docs grading appeals;
 * an alerter, where ``gym_regression`` pages go (:class:`gym.alerting.Alerter`);
 * and a few host facts: host config (the taint mode reads it), reasoning-level
   normalization, the tool-output-compression command labels, and the home
@@ -41,10 +42,14 @@ import json
 import os
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
+from importlib import metadata
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
+
+from gym.fact_judge import FactJudge
 
 DATA_DIR_ENV = "PADDOCK_DATA_DIR"
 PRICE_TABLE_ENV = "PADDOCK_PRICE_TABLE"
@@ -53,6 +58,7 @@ PRICE_TABLE_NAME = "price-table.yaml"
 RESULTS_NAME = "results"
 ALERTS_NAME = "alerts.jsonl"
 ENV_SECRET_PREFIX = "env:"
+FACT_JUDGE_ENTRY_POINT_GROUP = "paddock.fact_judges"
 
 
 class HostServiceError(RuntimeError):
@@ -250,6 +256,10 @@ class HostServices:
         """Where the fix-audit recipient certificate is expected, or None for none."""
         raise NotImplementedError
 
+    def fact_judges(self) -> Sequence[FactJudge]:
+        """The host's deterministically configured judges for docs fact appeals."""
+        return ()
+
     def alerter(self) -> Any:
         """Where regression alerts go: a :class:`gym.alerting.Alerter`."""
         raise NotImplementedError
@@ -334,6 +344,42 @@ class StandaloneServices(HostServices):
 
     def audit_recipient(self) -> Path | None:
         return self._root / "audit" / AUDIT_RECIPIENT_NAME
+
+    def fact_judges(self) -> Sequence[FactJudge]:
+        return self._fact_judges
+
+    @cached_property
+    def _fact_judges(self) -> Sequence[FactJudge]:
+        names = self._config.get("fact_judges", [])
+        if not isinstance(names, list) or any(
+            not isinstance(name, str) or not name.strip() for name in names
+        ):
+            raise HostServiceError(
+                "fact_judges in the paddock config must be a list of names"
+            )
+        if not names:
+            return ()
+        entries = metadata.entry_points(group=FACT_JUDGE_ENTRY_POINT_GROUP)
+        judges = []
+        for name in names:
+            matches = entries.select(name=name)
+            if len(matches) != 1:
+                raise HostServiceError(
+                    f"fact judge {name!r} must name one installed entry point"
+                )
+            (entry,) = matches
+            try:
+                judge = entry.load()()
+                if (
+                    not callable(judge.judge)
+                    or not isinstance(judge.judge_id, str)
+                    or not isinstance(judge.vendor, str)
+                ):
+                    raise TypeError
+            except Exception:
+                raise HostServiceError(f"could not load fact judge {name!r}") from None
+            judges.append(judge)
+        return tuple(judges)
 
     def alerter(self) -> Any:
         from gym.alerting import FileAlerter
