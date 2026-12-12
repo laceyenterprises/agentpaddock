@@ -735,6 +735,9 @@ def test_redacted_path_operand_credits_the_file(command):
         (f"cat a.py >> {HP}/b.py", {"a.py", "b.py"}),
         (f"echo hi > {HP}/b.py", set()),
         (f"cat < {HP}/a.py", {"a.py"}),
+        (f"cat <{HP}/a.py\ncat b.py", {"a.py", "b.py"}),
+        (f"cat 0<{HP}/a.py\ncat b.py", {"a.py", "b.py"}),
+        (f"cat <{HP} | head\ncat b.py", {"b.py"}),
         ("cat < a.py", {"a.py"}),
     ],
 )

@@ -103,7 +103,9 @@ _ENV = re.compile(
 # sits in; its angle brackets are not a redirection.
 HOST_PATH_PLACEHOLDER = "<host-path>"
 _REDIRECTION = re.compile(
-    r"(?P<fd>[0-9]*)(?P<operator><<<|<<-|<<|<&|<>|<|&>>?|>>|>&|>\|?)[ \t]*(?!#)"
+    # A stdin redirect can touch the placeholder without forming a heredoc.
+    rf"(?P<fd>[0-9]*)(?P<operator><<<|<<-|<(?={re.escape(HOST_PATH_PLACEHOLDER)})"
+    r"|<<|<&|<>|<|&>>?|>>|>&|>\|?)[ \t]*(?!#)"
     r"(?P<target>(?:" + re.escape(HOST_PATH_PLACEHOLDER) + r"|"
     r"""[^\s;|&<>()'"\\]|\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*")+)"""
 )
@@ -237,7 +239,7 @@ def _shell_segments(command: str, keep_heredocs: bool) -> list[tuple[str, str, s
         elif char == "#" and word_start:
             finish(i)
             comment = True
-        elif keep_heredocs and command.startswith(HOST_PATH_PLACEHOLDER, i):
+        elif command.startswith(HOST_PATH_PLACEHOLDER, i):
             skip_until = i + len(HOST_PATH_PLACEHOLDER)
             word_start = False
         elif (
