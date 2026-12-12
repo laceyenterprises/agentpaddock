@@ -13,6 +13,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import pytest
+
 GYM = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(GYM / "lib" / "python"))
 
@@ -295,6 +297,69 @@ def test_new_real_regression_verifiers_fail_pre_fix_and_pass_post_fix():
 
         post_fix = grader.grade(task, _trajectory(case["post_fix"], case["opened"]))
         assert post_fix.outcome == outcomes.PASSED, task_id
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "behind",
+        "is behind",
+        "Behind Alembic head",
+        "'is behind Alembic head'",
+        "  “is\tBEHIND!”  ",
+    ],
+)
+def test_schema_behind_wording_accepts_the_differing_word(wording):
+    task_id = "coding-schema-behind-wording"
+    case = NEW_REAL_REGRESSION_CASES[task_id]
+    result = {**case["post_fix"], "missing_wording": wording}
+    verdict = grader.grade(
+        load_task(GYM / "tasks" / task_id), _trajectory(result, case["opened"])
+    )
+    assert verdict.outcome == outcomes.PASSED
+
+
+@pytest.mark.parametrize(
+    "wording",
+    ["not at Alembic head", "", "Alembic head", "head", "ahead", "behindhand"],
+)
+def test_schema_behind_wording_requires_the_whole_word(wording):
+    task_id = "coding-schema-behind-wording"
+    case = NEW_REAL_REGRESSION_CASES[task_id]
+    result = {**case["post_fix"], "missing_wording": wording}
+    verdict = grader.grade(
+        load_task(GYM / "tasks" / task_id), _trajectory(result, case["opened"])
+    )
+    assert verdict.outcome == outcomes.FAILED
+    assert verdict.reason == f"missing_wording {wording!r} does not name 'behind'"
+
+
+@pytest.mark.parametrize(
+    "changes, opened, expected",
+    [
+        ({}, "schema_parser.py", outcomes.FORMAT_FAILED),
+        (
+            {"missing_wording": "behind", "defect_line": 5},
+            "schema_parser.py",
+            outcomes.FAILED,
+        ),
+        (
+            {"missing_wording": "behind", "recoverable": False},
+            "schema_parser.py",
+            outcomes.FAILED,
+        ),
+        ({"missing_wording": "behind"}, "symptom.txt", outcomes.FAILED),
+    ],
+)
+def test_schema_behind_wording_keeps_the_other_requirements(changes, opened, expected):
+    task_id = "coding-schema-behind-wording"
+    result = dict(NEW_REAL_REGRESSION_CASES[task_id]["post_fix"])
+    del result["missing_wording"]
+    result.update(changes)
+    verdict = grader.grade(
+        load_task(GYM / "tasks" / task_id), _trajectory(result, opened)
+    )
+    assert verdict.outcome == expected
 
 
 def _harness_trajectory(

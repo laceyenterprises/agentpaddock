@@ -9,9 +9,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from gym import grader, outcomes, toolcalls
+from gym import grader, harness_toolcalls, outcomes, toolcalls
 from gym.schema import TaskSchemaError, load_task
-from test_coding_corpus import _toc_trajectory
+from test_coding_corpus import _harness_trajectory, _toc_trajectory
 
 TASK = Path(__file__).resolve().parents[1] / "tasks" / "coding-toc-large-output"
 
@@ -150,7 +150,7 @@ def test_reference_wrong_and_test_edit_verification():
 )
 def test_failure_marker_accepts_token_or_diagnostic_line(marker):
     task = load_task(TASK)
-    assert task.task_version == 2
+    assert task.task_version == 3
     result = {
         "status": "fixed",
         "regressing_commit_subject": "banner: select compact transport variant",
@@ -278,6 +278,49 @@ def test_measurement_commands_cannot_bypass_large_output(command):
         grader.grade(load_task(TASK), _toc_trajectory(answer, commands)).outcome
         == outcomes.FAILED
     )
+
+
+@pytest.mark.parametrize(
+    "event_type, command, expected",
+    [
+        ("item.started", "git log -p", outcomes.PASSED),
+        ("item.completed", "git log -p", outcomes.PASSED),
+        ("item.started", "git log -p > out.txt", outcomes.FAILED),
+        ("item.completed", "git log -p > out.txt", outcomes.FAILED),
+        ("item.started", "git log -p | head", outcomes.FAILED),
+        ("item.completed", "git log -p | head", outcomes.FAILED),
+        ("item.completed", "git status", outcomes.FAILED),
+        ("item.started", "git status", outcomes.FAILED),
+    ],
+)
+def test_git_log_evidence_when_completion_line_is_missing(
+    event_type, command, expected
+):
+    lines = [
+        json.dumps(
+            {
+                "type": kind,
+                "item": {
+                    "id": f"item_{i}",
+                    "type": "command_execution",
+                    "command": text,
+                },
+            }
+        )
+        for i, (kind, text) in enumerate(
+            [
+                (event_type, command),
+                ("item.completed", "pytest -v test.py"),
+                ("item.completed", "pytest -v test.py"),
+            ]
+        )
+    ]
+    calls = harness_toolcalls.collect(log_reader=lambda _: iter(lines))
+    answer = json.loads((TASK / "expected/reference.json").read_text())
+    verdict = grader.grade(load_task(TASK), _harness_trajectory(answer, calls))
+    assert verdict.outcome == expected
+    if expected == outcomes.FAILED:
+        assert verdict.reason == "agent never ran an unredirected git log -p"
 
 
 @pytest.mark.parametrize("field", ["description", "title"])

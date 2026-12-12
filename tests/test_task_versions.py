@@ -71,6 +71,15 @@ DIFF_SHOWN_WHOLE_CREDITED = frozenset(
 )
 # Advanced task_version when two staged diffs began showing notify.py and jobs.py whole (READEV-05).
 DIFF_SHOWS_MORE_FILES = frozenset({"hard-review-clean-long", "hard-review-decoy-job-leases"})
+# Advance once when a missing completion can be recovered from a tool start.
+STARTED_CALLS_RECOVERED = frozenset({"coding-toc-large-output"})
+# Advance the review tasks for line searches and both command tasks for whole-file writes.
+SEARCH_AND_WRITE_MAPPED = READ_EVIDENCE_REGRADED | {
+    "coding-toc-commands",
+    "coding-toc-large-output",
+}
+# Advance when the differing word alone satisfies missing_wording.
+BEHIND_WORD_ACCEPTED = frozenset({"coding-schema-behind-wording"})
 # Every docs verifier now supports an appeal for missed required facts.
 DOCS_FACT_APPEALS = frozenset(
     {
@@ -173,6 +182,8 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in DIFF_SHOWN_WHOLE_CREDITED)
         + (manifest.parent.name in DECOY_REPLIES_GAPS_REMOVED)
         + (manifest.parent.name in DIFF_SHOWS_MORE_FILES)
+        + (manifest.parent.name in (STARTED_CALLS_RECOVERED | SEARCH_AND_WRITE_MAPPED))
+        + (manifest.parent.name in BEHIND_WORD_ACCEPTED)
         + (manifest.parent.name in DECOY_REPLIES_CALL_SITE_TOLERATED)
         + (manifest.parent.name in {"docs-gym-baseline-keys", "docs-retry-behavior-diff"})  # DOCSFACT-03
         + (manifest.parent.name in DOCS_FACT_APPEALS)

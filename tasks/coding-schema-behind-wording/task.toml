@@ -3,7 +3,7 @@
 # "behind Alembic head" wording emitted on the actual behind-head path.
 
 id = "coding-schema-behind-wording"
-task_version = 1
+task_version = 2
 title = "The self-heal parser misses the live wording"
 suite = "coding"
 persona = "claude-code"

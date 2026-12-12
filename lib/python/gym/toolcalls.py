@@ -26,6 +26,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from gym.harness_toolcalls import _mark_stream_json_search_read
+
 
 def _row_get(row: Any, key: str) -> Any:
     """Read a column from a sqlite3.Row or a plain dict, defaulting to None."""
@@ -174,23 +176,34 @@ def build_snapshot(
 
     ``fallback_calls`` (``{"name", "arguments", "call_id"}`` in source order,
     from :mod:`gym.harness_toolcalls`) stand in only when the transcript rows
-    yield no call, so a run the ledger does see is graded exactly as before.
+    yield no call. Ledger ``Grep`` calls use the same output mode as stream-json.
     Calls may also carry optional ``original_name`` and ``original_arguments``
-    audit fields, retained in the snapshot. For agy, ``name`` can be a mapped
-    compatibility name (read/bash or Claude-cased edits); ``arguments`` retains
-    source keys and adds file_path/command aliases. The audit fields preserve
-    the unmodified harness name and arguments; unknown tools pass through.
+    audit fields, retained in the snapshot along with ``recovered_from`` and
+    ``search_read_paths``. A parser can map names to the shared file or shell
+    tools and add argument aliases. The audit fields preserve the unmodified
+    harness name and arguments.
     """
     calls = extract_tool_calls(transcript_rows)
+    for call in calls:
+        _mark_stream_json_search_read(call)
     if not calls and fallback_calls:
         calls = [
             {
                 **{
-                    key: call[key] for key in ("original_name", "original_arguments") if key in call
+                    key: call[key]
+                    for key in (
+                        "original_name",
+                        "original_arguments",
+                        "recovered_from",
+                        "search_read_paths",
+                    )
+                    if key in call
                 },
                 "ordinal": index,
                 "name": call.get("name"),
-                "arguments": call.get("arguments") if call.get("arguments") is not None else {},
+                "arguments": call.get("arguments")
+                if call.get("arguments") is not None
+                else {},
                 "call_id": call.get("call_id"),
             }
             for index, call in enumerate(fallback_calls)

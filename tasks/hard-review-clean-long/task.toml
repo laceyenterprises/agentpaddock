@@ -1,6 +1,6 @@
 # Source PR/review: synthetic; authored hard-review clean control for HRF-04. No defects; decoys only (see expected/PROVENANCE.md).
 id = "hard-review-clean-long"
-task_version = 6
+task_version = 7
 title = "Quiet hours, held-alert digest and dedupe (clean control)"
 suite = "hard-review"
 persona = "codex"

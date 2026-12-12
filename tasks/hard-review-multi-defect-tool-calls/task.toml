@@ -1,6 +1,6 @@
 # Source PR: none public; derived from a private review.
 id = "hard-review-multi-defect-tool-calls"
-task_version = 5
+task_version = 6
 title = "Tool calls must honour the offered tools and tool_choice"
 suite = "hard-review"
 persona = "codex"
