@@ -66,6 +66,8 @@ DIFF_SHOWN_WHOLE_CREDITED = frozenset(
         "review-rescue-local-tip",
     }
 )
+# Regraded once more when two staged diffs began showing notify.py and jobs.py whole (READEV-05).
+DIFF_SHOWS_MORE_FILES = frozenset({"hard-review-clean-long", "hard-review-decoy-job-leases"})
 
 
 def tokens(text):
@@ -140,6 +142,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in INLINE_PYTHON_READS_CREDITED)
         + (manifest.parent.name in DIFF_SHOWN_WHOLE_CREDITED)
         + (manifest.parent.name in DECOY_REPLIES_GAPS_REMOVED)
+        + (manifest.parent.name in DIFF_SHOWS_MORE_FILES)
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

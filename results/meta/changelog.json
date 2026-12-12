@@ -271,6 +271,14 @@
       "excludes": null,
       "summary": "No task_version changes. Read evidence again credits shell calls containing redacted path placeholders. A host may replace an absolute path in tool-call evidence with <host-path>; since READEV-02 the command parser read that placeholder as a pair of redirections, so a wrapped shell call (an absolute interpreter path around the command) was never unwrapped and earned no read credit. The placeholder now stays part of the word it is in; real redirections and heredocs are treated as before. Credit is only added: no earlier passing read is lost.",
       "boundary": "No task moves version; READEV-04 restores the credit the READEV-02 and READEV-03 versions were meant to give. Runs graded while the regression was live are regraded from saved evidence."
+    },
+    {
+      "id": "READEV-05",
+      "date": "2026-12-11",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "hard-review-clean-long and hard-review-decoy-job-leases advance one task_version. Their staged diffs now show notify.py and jobs.py in full: each file's section was regenerated with git diff so the two hunks that left out one line (notify.py) and two lines (jobs.py) between them became one hunk. Both tasks now declare those files, so a run that reads change.diff earns read credit for them. The diff showed the same lines before apart from those unchanged context lines; the staged files and every other diff section are unchanged. Credit is only added: no earlier passing read is lost.",
+      "boundary": "hard-review-clean-long moves from version 5 to 6 and hard-review-decoy-job-leases from version 4 to 5. Earlier results keep their original versions and are not regraded in place or pooled with the new versions; the races leave the calendar until results are published at the new versions."
     }
   ],
   "schema": "paddock-changelog/v1"
