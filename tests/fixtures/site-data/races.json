@@ -1,6 +1,6 @@
 {
   "schema": "paddock-site-races/v1",
-  "generatedAt": "2026-01-06",
+  "generatedAt": "2026-01-05",
   "state": "live",
   "basis": {
     "counts": "every counted run on each race",
@@ -11,11 +11,51 @@
     "documents": [
       "2026-01-05-bench"
     ],
-    "races": "local tasks at the version their task.toml names",
+    "races": "each task at its version in the newest trusted results with a counted run",
     "calendar": "races with at least 10 counted runs",
     "calendarRaces": 2
   },
   "races": [
+    {
+      "id": "coding-elsewhere",
+      "name": "Elsewhere",
+      "shortName": "Elsewhere",
+      "title": null,
+      "challenge": "coding",
+      "version": 1,
+      "calendar": false,
+      "n": 1,
+      "k": 1,
+      "rate": 1.0,
+      "lo": 0.2065493117918027,
+      "hi": 1.0,
+      "entries": 1,
+      "medianLapSeconds": 10.0,
+      "medianCostUsd": 0.0038,
+      "pricedRuns": 1,
+      "difficulty": null,
+      "stages": null
+    },
+    {
+      "id": "coding-old",
+      "name": "Old",
+      "shortName": "Old",
+      "title": null,
+      "challenge": "coding",
+      "version": 1,
+      "calendar": false,
+      "n": 1,
+      "k": 1,
+      "rate": 1.0,
+      "lo": 0.2065493117918027,
+      "hi": 1.0,
+      "entries": 1,
+      "medianLapSeconds": 10.0,
+      "medianCostUsd": 0.0038,
+      "pricedRuns": 1,
+      "difficulty": null,
+      "stages": null
+    },
     {
       "id": "docs-beta",
       "name": "Beta",

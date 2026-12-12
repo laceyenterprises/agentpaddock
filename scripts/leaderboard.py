@@ -90,7 +90,7 @@ DOCUMENT_KEYS = {
     "records",
 }
 SOURCE_KEYS = {"kind", "description", "evidence"}
-RECORD_OPTIONAL_KEYS = {"checks", "entry", "track"}
+RECORD_OPTIONAL_KEYS = {"checks", "entry", "track", "windowLimited"}
 RECORD_KEYS = {
     "run_id",
     "suite",
@@ -577,6 +577,8 @@ def _validate_record(
         return
     if "checks" in record:
         _validate_checks(at, record["checks"], errors)
+    if not isinstance(record.get("windowLimited", False), bool):
+        errors.append(f"{at}: windowLimited must be a boolean")
     if "entry" in record and not valid_id(record["entry"]):
         errors.append(f"{at}: entry must be an entry id")
     if "track" in record:
@@ -1490,6 +1492,10 @@ class Results:
 
     trust: dict[str, Any] = field(default_factory=dict)
 
+    @property
+    def generated_at(self) -> str | None:
+        return max((doc["date"] for doc in self.documents.values()), default=None)
+
     def configs(self) -> dict[str, dict[str, Any]]:
         merged: dict[str, dict[str, Any]] = {}
         for document in self.documents.values():
@@ -1869,7 +1875,15 @@ def boards(records: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
         board_rows = []
         for key, row_records in rows.items():
             summary = summarize(row_records)
-            board_rows.append({"key": key, **summary})
+            board_rows.append(
+                {
+                    "key": key,
+                    **summary,
+                    "windowLimited": any(
+                        r.get("windowLimited") for r in row_records if included(r)
+                    ),
+                }
+            )
         board_rows.sort(key=standing_key)
         out.append(
             {

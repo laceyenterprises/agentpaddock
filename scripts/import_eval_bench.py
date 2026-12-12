@@ -32,15 +32,16 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable, Mapping
 
 import leaderboard
 
 # 2026-10-10 lacks Claude Sonnet 5.5. Every rate shared with 2026-10-25
 # is identical, so using the later table changes no other price.
 PRICE_TABLE = "2026-10-25"
-EVAL_BENCH_PRICE_TABLE = "2026-11-03"
+EVAL_BENCH_PRICE_TABLE = "2026-12-12"
 #: Each published eval-bench export keeps the price table it was published with,
 #: so registering a later export at a newer table never re-renders an earlier
 #: document. A source not listed here is priced at EVAL_BENCH_PRICE_TABLE.
@@ -74,6 +75,8 @@ MODELS: dict[str, tuple[str, str | None]] = {
     "claude-haiku-4-5": ("anthropic/claude-haiku-4-5", None),
     "claude-haiku-5-5": ("anthropic/claude-haiku-5-5", None),
     "gpt-6.1-sol": ("openai/gpt-6.1-sol", None),
+    "gpt-6.2-sol": ("openai/gpt-6.2-sol", None),
+    "gpt-6.2-astra": ("openai/gpt-6.2-astra", None),
     "gpt-5.6-luna": ("openai/gpt-5.6-luna", None),
     "gpt-5.6-sol": ("openai/gpt-5.6-sol", None),
     "gpt-5.6-terra": ("openai/gpt-5.6-terra", None),
@@ -85,6 +88,8 @@ MODELS: dict[str, tuple[str, str | None]] = {
     "anthropic/claude-sonnet-5-5": ("anthropic/claude-sonnet-5-5", None),
     "anthropic/claude-haiku-5-5": ("anthropic/claude-haiku-5-5", None),
     "openai/gpt-6.1-sol": ("openai/gpt-6.1-sol", None),
+    "openai/gpt-6.2-sol": ("openai/gpt-6.2-sol", None),
+    "openai/gpt-6.2-astra": ("openai/gpt-6.2-astra", None),
     "openai/gpt-5.6-luna": ("openai/gpt-5.6-luna", None),
     "openai/gpt-5.6-sol": ("openai/gpt-5.6-sol", None),
     "openai/gpt-5.6-terra": ("openai/gpt-5.6-terra", None),
@@ -125,6 +130,8 @@ for _provider_id in (
     "anthropic/claude-sonnet-5-5",
     "anthropic/claude-haiku-5-5",
     "openai/gpt-6.1-sol",
+    "openai/gpt-6.2-sol",
+    "openai/gpt-6.2-astra",
     "openai/gpt-5.6-terra",
     "openai/gpt-6-luna",
 ):
@@ -221,6 +228,7 @@ class Builder:
         wall_seconds: float | None = None,
         reasoning_level: str | None = None,
         checks: list[dict[str, Any]] | None = None,
+        window_limited: bool | None = None,
     ) -> None:
         if not run_id:
             raise SourceError(f"{task}: a source row has no run id")
@@ -258,6 +266,8 @@ class Builder:
                 {"name": c["name"], "ok": c["ok"], "required": c["required"]}
                 for c in checks
             ]
+        if window_limited is not None:
+            record["windowLimited"] = window_limited
         self.records.append(record)
 
     def document(
@@ -434,9 +444,52 @@ def import_eval_bench(
     path: Path, table: leaderboard.PriceTable, existing_run_ids: set[str]
 ) -> tuple[dict[str, Any], int, int]:
     """Return the document, already-published count and unrecorded-version count."""
+    return _import_eval_bench(
+        path.name, _eval_bench_export(path), table, existing_run_ids
+    )
+
+
+def _eval_bench_export(path: Path) -> dict[str, Any]:
     raw = _load(path)
     if raw["schema"] != "eval-bench-evidence/v2":
         raise SourceError("expected eval-bench-evidence/v2")
+    for row in raw["rows"]:
+        if not isinstance(row.get("windowLimited", False), bool):
+            raise SourceError(f"{row['task']}: windowLimited must be a boolean")
+    return raw
+
+
+def _add_eval_bench_row(builder: Builder, row: dict[str, Any]) -> None:
+    tokens = row["tokens"] or {}
+    builder.add(
+        run_id=row["runId"],
+        suite=row["category"],
+        task=row["task"],
+        task_version=row["taskVersion"],
+        attempt=row["attempt"],
+        config=descriptor(row["cls"]),
+        model_label=row["model"],
+        reasoning_level=row["reasoningLevel"],
+        verdict=row["verdict"],
+        score=row["score"],
+        tokens={
+            "input": tokens.get("freshInput"),
+            "cache": tokens.get("cacheRead"),
+            "output": tokens.get("output"),
+        },
+        wall_seconds=row["wallSeconds"],
+        excluded=row["excludedBecause"],
+        checks=row.get("checks"),
+        window_limited=row.get("windowLimited"),
+    )
+
+
+def _import_eval_bench(
+    name: str,
+    raw: dict[str, Any],
+    table: leaderboard.PriceTable,
+    existing_run_ids: set[str],
+) -> tuple[dict[str, Any], int, int]:
     builder = Builder(table)
     already_published = version_unrecorded = 0
     for row in raw["rows"]:
@@ -446,33 +499,12 @@ def import_eval_bench(
         if row["excludedBecause"] == "version-unrecorded":
             version_unrecorded += 1
             continue
-        tokens = row["tokens"] or {}
-        builder.add(
-            run_id=row["runId"],
-            suite=row["category"],
-            task=row["task"],
-            task_version=row["taskVersion"],
-            attempt=row["attempt"],
-            config=descriptor(row["cls"]),
-            model_label=row["model"],
-            reasoning_level=row["reasoningLevel"],
-            verdict=row["verdict"],
-            score=row["score"],
-            tokens={
-                "input": tokens.get("freshInput"),
-                "cache": tokens.get("cacheRead"),
-                "output": tokens.get("output"),
-            },
-            wall_seconds=row["wallSeconds"],
-            excluded=row["excludedBecause"],
-            # Exports before the bench recorded per-run checks have no such key.
-            checks=row.get("checks"),
-        )
+        _add_eval_bench_row(builder, row)
     document = builder.document(
         id="eval-bench",
         date=raw["generatedAt"],
         description="Per-attempt eval-bench gradings with task versions, measured tokens and wall time.",
-        evidence=f"{path.name} (sanitized per-attempt rows; no submissions or hidden cases)",
+        evidence=f"{name} (sanitized per-attempt rows; no submissions or hidden cases)",
     )
     return document, already_published, version_unrecorded
 
@@ -490,15 +522,86 @@ SOURCES = (
 )
 
 
-def legacy_token_measurements(reports: Path) -> dict[str, dict[str, int]]:
+def _registered_exports(reports: Path) -> list[tuple[str, dict[str, Any]]]:
+    return [
+        (Path(name).name, _eval_bench_export(reports / name))
+        for name, importer in SOURCES
+        if importer is import_eval_bench
+    ]
+
+
+@dataclass
+class _ExportedGrading:
+    latest: dict[str, Any]
+    regrade: dict[str, Any] | None = None
+    window_limited: bool | None = None
+
+
+def _latest_gradings(exports: Iterable[dict[str, Any]]) -> dict[str, _ExportedGrading]:
+    """Resolve verdict changes and flag updates in chronological export order."""
+    latest: dict[str, _ExportedGrading] = {}
+    for export in sorted(exports, key=lambda raw: raw["generatedAt"]):
+        for row in export["rows"]:
+            if row["excludedBecause"] == "version-unrecorded":
+                continue
+            grading = latest.setdefault(row["runId"], _ExportedGrading(row))
+            if grading.latest["verdict"] != row["verdict"]:
+                # Same-verdict exports can update flags without replacing the grade.
+                grading.regrade = row
+            grading.latest = row
+            grading.window_limited = row.get("windowLimited", grading.window_limited)
+    return latest
+
+
+def grading_mismatches(
+    reports: Path, documents: Mapping[str, Mapping[str, Any]]
+) -> list[str]:
+    """Compare published eval-bench verdicts and grading flags with the export."""
+    exports = (
+        [_eval_bench_export(reports)]
+        if reports.is_file()
+        else [raw for _, raw in _registered_exports(reports)]
+    )
+    latest = _latest_gradings(exports)
+    mismatches = []
+    for name, document in documents.items():
+        if document["id"] != "eval-bench":
+            continue
+        for record in document["records"]:
+            run_id = record["run_id"]
+            grading = latest.get(run_id)
+            if grading is None:
+                continue
+            row = grading.latest
+            window_limited = record.get("windowLimited", False)
+            fields = {
+                "verdict": (record["verdict"], row["verdict"]),
+                "excludedBecause": (
+                    record["excludedBecause"],
+                    excluded_because(row["verdict"], row["excludedBecause"]),
+                ),
+                "windowLimited": (
+                    window_limited,
+                    window_limited
+                    if grading.window_limited is None
+                    else grading.window_limited,
+                ),
+            }
+            for field, (published, incoming) in fields.items():
+                if published != incoming:
+                    mismatches.append(
+                        f"{name}: {run_id}: published {field} {published}, "
+                        f"export {field} {incoming}"
+                    )
+    return mismatches
+
+
+def legacy_token_measurements(
+    exports: Iterable[dict[str, Any]],
+) -> dict[str, dict[str, int]]:
     """Keep the first complete measurement per run in export registration order."""
     measured: dict[str, dict[str, int]] = {}
-    for name, importer in SOURCES:
-        if importer is not import_eval_bench:
-            continue
-        raw = _load(reports / name)
-        if raw["schema"] != "eval-bench-evidence/v2":
-            raise SourceError("expected eval-bench-evidence/v2")
+    for raw in exports:
         for row in raw["rows"]:
             tokens = row["tokens"] or {}
             counts = {
@@ -511,55 +614,188 @@ def legacy_token_measurements(reports: Path) -> dict[str, dict[str, int]]:
     return measured
 
 
+def _result_name(document: Mapping[str, Any]) -> str:
+    name = f"{document['date']}-{document['id']}.json"
+    return name + ".gz" if document["id"] == "eval-bench" else name
+
+
+def _refresh_gradings(
+    name: str,
+    draft: dict[str, Any],
+    stored: dict[str, Any],
+    latest: dict[str, _ExportedGrading],
+    table: leaderboard.PriceTable,
+) -> set[str]:
+    """Keep run ownership and apply regrades and flags to fresh or published runs."""
+    records = {
+        record["run_id"]: record
+        for document in (draft, stored)
+        for record in document["records"]
+    }
+    configs = {**stored["harness_configs"], **draft["harness_configs"]}
+    builder = Builder(table)
+    regraded = set()
+    for run_id, prior in records.items():
+        grading = latest.get(run_id)
+        if grading is None:
+            continue
+        incoming = grading.latest
+        current = prior.copy()
+        replacement = grading.regrade
+        if replacement is None and prior["verdict"] != incoming["verdict"]:
+            replacement = incoming
+        if replacement is not None:
+            _add_eval_bench_row(builder, replacement)
+            current = builder.records.pop()
+            # Compare the grading independently of flags and publication metadata.
+            current["excludedBecause"] = prior["excludedBecause"]
+            current.pop("windowLimited", None)
+            for key in ("paddock_commit", "entry", "track", "windowLimited"):
+                if key in prior:
+                    current[key] = prior[key]
+            if current != prior:
+                regraded.add(run_id)
+                print(
+                    f"{name}: replaced regraded run {run_id} "
+                    f"({prior['verdict']} -> {current['verdict']})",
+                    file=sys.stderr,
+                )
+        current["excludedBecause"] = excluded_because(
+            current["verdict"], incoming["excludedBecause"]
+        )
+        if grading.window_limited is not None:
+            current["windowLimited"] = grading.window_limited
+        records[run_id] = current
+    configs.update(builder.configs)
+    used = {record["harness"]["config_hash"] for record in records.values()}
+    draft["harness_configs"] = {key: configs[key] for key in sorted(used)}
+    draft["records"] = sorted(records.values(), key=lambda record: record["run_id"])
+    return regraded
+
+
+def _prune_checks(results: Path, name: str, regraded: set[str]) -> dict[str, str]:
+    """A replaced grading cannot borrow checks from its old companion."""
+    stem = name.removesuffix(".gz").removesuffix(".json")
+    for suffix in (".checks.json.gz", ".checks.json"):
+        path = results / (stem + suffix)
+        if path.is_file():
+            companion = _load(path)
+            original = companion["runs"]
+            companion["runs"] = [
+                run for run in original if run["run_id"] not in regraded
+            ]
+            if companion["runs"] != original:
+                return {
+                    path.name: json.dumps(companion, sort_keys=True, indent=2) + "\n"
+                }
+            break
+    return {}
+
+
 def build(reports: Path, results: Path) -> dict[str, str]:
     """``{file name: text}`` for every imported document."""
-    paths = leaderboard.result_paths(results)
+    published = {path.name: _load(path) for path in leaderboard.result_paths(results)}
+    owners = {name.removesuffix(".gz"): name for name in published}
+    tables: dict[str, leaderboard.PriceTable] = {}
 
     def price_table(date: str) -> leaderboard.PriceTable:
-        raw = _load(results / "prices" / f"{date}.json")
-        return leaderboard.PriceTable(raw["date"], raw["models"], raw["note"])
+        if date not in tables:
+            raw = _load(results / "prices" / f"{date}.json")
+            tables[date] = leaderboard.PriceTable(
+                raw["date"], raw["models"], raw["note"]
+            )
+        return tables[date]
 
-    table = price_table(PRICE_TABLE)
-    measured_tokens = legacy_token_measurements(reports)
-    documents = []
+    exports = _registered_exports(reports)
+    measured_tokens = legacy_token_measurements(raw for _, raw in exports)
+    documents = {}
     for name, importer in SOURCES:
         if importer is not import_eval_bench:
-            documents.append(importer(reports / name, table, measured_tokens))
+            document = importer(
+                reports / name, price_table(PRICE_TABLE), measured_tokens
+            )
+            documents[_result_name(document)] = document
 
-    # Import legacy sources first regardless of registration order. Exclude the
-    # v2 output itself from published ids so --check and repeated builds are stable.
-    v2_sources = [name for name, importer in SOURCES if importer is import_eval_bench]
-    if v2_sources:
-        existing_run_ids = {
-            record["run_id"] for document in documents for record in document["records"]
-        }
-        for path in paths:
-            document = _load(path)
-            if document["id"] != "eval-bench":
-                existing_run_ids.update(
-                    record["run_id"] for record in document["records"]
-                )
-        for name in v2_sources:
-            table = price_table(
-                EVAL_BENCH_PRICE_TABLES.get(Path(name).name, EVAL_BENCH_PRICE_TABLE)
-            )
-            document, published, unrecorded = import_eval_bench(
-                reports / name, table, existing_run_ids
-            )
-            documents.append(document)
-            existing_run_ids.update(record["run_id"] for record in document["records"])
-            print(
-                f"{name}: skipped {published} already-published and "
-                f"{unrecorded} version-unrecorded rows",
-                file=sys.stderr,
-            )
-    return {
-        f"{document['date']}-{document['id']}.json"
-        + (
-            ".gz" if document["id"] == "eval-bench" else ""
-        ): leaderboard.render_document(document)
-        for document in documents
+    existing_run_ids = {
+        record["run_id"]
+        for document in (*published.values(), *documents.values())
+        for record in document["records"]
     }
+    for name, raw in exports:
+        logical_name = f"{raw['generatedAt']}-eval-bench.json"
+        target = logical_name + ".gz"
+        owner = published.get(owners.get(logical_name), {})
+        own_ids = {record["run_id"] for record in owner.get("records", [])}
+        draft = documents.get(target)
+        if draft is not None:
+            own_ids.difference_update(record["run_id"] for record in draft["records"])
+            table = price_table(draft["price_table"])
+        else:
+            table = price_table(
+                EVAL_BENCH_PRICE_TABLES.get(name, EVAL_BENCH_PRICE_TABLE)
+            )
+        document, skipped, unrecorded = _import_eval_bench(
+            name, raw, table, existing_run_ids - own_ids
+        )
+        if document["records"]:
+            if draft is None:
+                documents[target] = document
+            else:
+                draft["records"].extend(document["records"])
+                draft["harness_configs"].update(document["harness_configs"])
+        existing_run_ids.update(record["run_id"] for record in document["records"])
+        print(
+            f"{name}: skipped {skipped} already-published and "
+            f"{unrecorded} version-unrecorded rows",
+            file=sys.stderr,
+        )
+
+    latest = _latest_gradings(raw for _, raw in exports)
+    files = {}
+    # Legacy reports own their gradings and configs. Exports only supply tokens.
+    targets = {
+        name: name
+        for name, document in documents.items()
+        if document["id"] == "eval-bench"
+    }
+    for name, stored in published.items():
+        if stored["id"] == "eval-bench":
+            canonical = _result_name(stored)
+            if canonical in documents:
+                targets[canonical] = name
+            elif any(record["run_id"] in latest for record in stored["records"]):
+                targets[name] = name
+    for target, name in targets.items():
+        stored = published.get(name, {"records": [], "harness_configs": {}})
+        draft = documents.get(target)
+        if draft is None:
+            draft = stored.copy()
+        regraded = _refresh_gradings(
+            target, draft, stored, latest, price_table(draft["price_table"])
+        )
+        if name in published and regraded:
+            files.update(_prune_checks(results, name, regraded))
+        if draft != stored:
+            documents[target] = draft
+
+    changelog = results / "meta" / "changelog.json"
+    tags = (
+        {
+            entry["excludes"]
+            for entry in _load(changelog)["entries"]
+            if entry["excludes"]
+        }
+        if changelog.exists()
+        else set()
+    )
+    for name, document in documents.items():
+        errors = leaderboard.validate_document(
+            name, document, price_tables=tables, exclusion_tags=tags
+        )
+        if errors:
+            raise SourceError("\n".join(errors))
+        files[name] = leaderboard.render_document(document)
+    return files
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -137,6 +137,14 @@
       "boundary": "Version 2 results for these three tasks are not comparable with version 3 results. Saved submissions can be regraded under version 3; old results retain their original version. The other three docs tasks remain at version 2."
     },
     {
+      "id": "CODEXEFFORT-01",
+      "date": "2026-10-14",
+      "kind": "harness",
+      "excludes": "pre-CODEXEFFORT-01",
+      "summary": "Before 2026-10-14 at 01:05 UTC, the Codex harness did not pass the requested reasoning effort to the agent. Those runs used the agent's default effort.",
+      "boundary": "Rows launched through the affected harness before that time with a reasoning effort label carry excludedBecause pre-CODEXEFFORT-01 and are unscored."
+    },
+    {
       "id": "HARDFIX-01",
       "date": "2026-10-15",
       "kind": "task",
@@ -159,6 +167,14 @@
       "excludes": null,
       "summary": "Early gym versions did not record a task's version. Such runs are version 1 when they ran before the first version change (2026-10-10) or when the task never changed; the few that cannot be placed are not imported.",
       "boundary": "Results from the per-attempt export carry measured tokens and wall time; earlier imports keep null tokens."
+    },
+    {
+      "id": "TOCMARKER-01",
+      "date": "2026-10-18",
+      "kind": "grading",
+      "excludes": "pre-TOCMARKER-01",
+      "summary": "The coding-toc-large-output marker check now also accepts the full \"diagnostic marker: <marker>\" line that the prompt points to. The task moves from version 1 to 2.",
+      "boundary": "Rows graded at version 1 carry excludedBecause pre-TOCMARKER-01 and are unscored."
     },
     {
       "id": "PDKLEGACYTOKENS-01",
@@ -319,6 +335,22 @@
       "excludes": null,
       "summary": "Read evidence recognizes shell list operators immediately after a bare redacted path and distinguishes arithmetic expansion from a command substitution that starts with a subshell. Programmatic diff-coverage declarations are validated and reused when supplied as single-pass iterables.",
       "boundary": "No task moves version. Shell parsing restores read credit under the existing read-evidence rule, and staged diff declarations are unchanged."
+    },
+    {
+      "id": "HRDEFECT-01",
+      "date": "2026-12-12",
+      "kind": "task",
+      "excludes": "pre-HRDEFECT-01",
+      "summary": "Version 2 of hard-review-clean-long, hard-review-decoy-decision-replies and hard-review-cross-file-v2 graded correct reviews as wrong. Later versions corrected staged code, grading windows and read evidence.",
+      "boundary": "Rows at version 2 of these tasks carry excludedBecause pre-HRDEFECT-01 and do not count toward boards or standings. Later versions are unaffected."
+    },
+    {
+      "id": "GPT62-PRICING",
+      "date": "2026-12-12",
+      "kind": "pricing",
+      "excludes": null,
+      "summary": "The 2026-12-12 price table adds published short-context rates for GPT-6.2 Sol and GPT-6.2 Astra.",
+      "boundary": "New eval-bench exports use the new table by default. Earlier exports keep their dated tables, and all shared rates are unchanged."
     }
   ],
   "schema": "paddock-changelog/v1"

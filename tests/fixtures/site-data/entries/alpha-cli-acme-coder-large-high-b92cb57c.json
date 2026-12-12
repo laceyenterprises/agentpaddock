@@ -1,6 +1,6 @@
 {
   "schema": "paddock-site-entry/v1",
-  "generatedAt": "2026-01-06",
+  "generatedAt": "2026-01-05",
   "state": "live",
   "basis": {
     "counts": "the entry's first counted result on each race it ran",
@@ -11,7 +11,7 @@
     "documents": [
       "2026-01-05-bench"
     ],
-    "races": "local tasks at the version their task.toml names",
+    "races": "each task at its version in the newest trusted results with a counted run",
     "calendar": "races with at least 10 counted runs",
     "calendarRaces": 2
   },
@@ -34,6 +34,7 @@
   },
   "place": 1,
   "tie": true,
+  "windowLimited": false,
   "fullCalendar": true,
   "fuel": {
     "costPerPass": 0.0038,
@@ -54,6 +55,26 @@
     }
   },
   "races": [
+    {
+      "race": "coding-elsewhere",
+      "name": "Elsewhere",
+      "challenge": "coding",
+      "version": 1,
+      "calendar": false,
+      "passed": true,
+      "lapSeconds": 10.0,
+      "costUsd": 0.0038
+    },
+    {
+      "race": "coding-old",
+      "name": "Old",
+      "challenge": "coding",
+      "version": 1,
+      "calendar": false,
+      "passed": true,
+      "lapSeconds": 10.0,
+      "costUsd": 0.0038
+    },
     {
       "race": "docs-beta",
       "name": "Beta",

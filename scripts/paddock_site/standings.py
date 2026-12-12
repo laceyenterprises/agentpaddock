@@ -445,6 +445,7 @@ def _row(
         f'<span class="st-who"><span class="st-name">{who(row, names)}</span>'
         f'<span class="st-map"><span>{map_html(row["map"], row["car"], row["driver"])}'
         f"{setup_note(row, clash)}</span></span>"
+        + layout.window_limited(row)
         + _range_bar(row, BOARD_SCALE, "st-range st-pass-only st-ranges-only")
         + f'<span class="sr-only st-pass-only">, honest range {_range_text(row)}</span>'
         "</span>"
@@ -530,6 +531,7 @@ def standings_body(
     return (
         '<div class="st-page st-narrow">'
         + hero
+        + layout.results_as_of(standings.get("generatedAt"))
         + results_note(root, total)
         + (
             _scope(root, standings, races) + board(root, standings, races)
@@ -640,7 +642,9 @@ def _hero(entry: Mapping[str, Any], name: str | None = None) -> str:
         f"<div><h1>{esc(name or views.model_name(who_['driver']))}</h1>"
         f"<p>in {views.car_tag(who_['car'])} · "
         f"{map_html(who_['map'], who_['car'], who_['driver'])}"
-        f" · setup <code>{esc(short_hash(who_['configHash']))}</code></p></div></div>"
+        f" · setup <code>{esc(short_hash(who_['configHash']))}</code></p>"
+        + layout.window_limited(entry)
+        + "</div></div>"
         f'<p class="en-pct"><b class="num">{pct(totals["rate"])}</b>'
         f"<span>{totals['k']} of {totals['n']} races passed</span></p>"
         '<div class="en-range-wrap">'
@@ -809,8 +813,9 @@ def _entry_link(
         f'<span class="st-livery" style="--c:{livery(row["car"])}" aria-hidden="true"></span>'
         f'<span class="st-who"><span class="st-name">{who(row, names)}</span>'
         f'<span class="st-map"><span>{map_html(row["map"], row["car"], row["driver"], explain=False)}'
-        f"{setup_note(row, clash)}</span></span></span>"
-        f'<span class="st-value num">{pct(row["rate"])}<small>{row["k"]}/{row["n"]}</small>'
+        f"{setup_note(row, clash)}</span></span>"
+        + layout.window_limited(row)
+        + f'</span><span class="st-value num">{pct(row["rate"])}<small>{row["k"]}/{row["n"]}</small>'
         "</span></a></li>"
     )
 

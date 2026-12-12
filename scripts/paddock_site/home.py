@@ -432,7 +432,8 @@ def photo_finish(standings: Mapping[str, Any]) -> str:
         f"{_livery(row['car'])}"
         '<span class="home-leader-who">'
         f'<span class="home-leader-name">{entry_html(row, names, explain=False)}</span>'
-        f'<span class="home-range" style="--lo:{at(row["lo"])};--hi:{at(row["hi"])};'
+        + layout.window_limited(row)
+        + f'<span class="home-range" style="--lo:{at(row["lo"])};--hi:{at(row["hi"])};'
         f'--dot:{at(row["rate"])}" aria-hidden="true"><i></i><b></b><em></em></span>'
         f'<span class="sr-only">Honest range {pct(row["lo"])} to {pct(row["hi"])}</span>'
         "</span>"
@@ -689,6 +690,7 @@ def body(
         )
         + photo_finish(standings)
         + results_note(calendar)
+        + layout.results_as_of(standings.get("generatedAt"))
         + learn(standings)
         + challenges(races)
         + '<section class="home-cards">'

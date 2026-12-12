@@ -63,6 +63,7 @@ def model(site: views.SiteData) -> dict[str, Any]:
                 "n": entry["n"],
                 "place": entry["place"],
                 "tie": entry["tie"],
+                "windowLimited": entry.get("windowLimited", False),
                 "costPerPass": entry["costPerPass"],
                 "unpricedRuns": entry.get("unpricedRuns", 0),
                 "unmeteredRuns": entry.get("unmeteredRuns", 0),
@@ -103,7 +104,9 @@ def _row(row: Mapping[str, Any], index: int, root: str) -> str:
         # Each dot leads the item after it, so a line never ends on a dot and the
         # rank never sits alone.
         f"<small>{views.car_tag(row['car'])} {views.map_tag(row['map'], row['car'], row['driver'], views.DOT)}"
-        f' <span class="pw-place">·&nbsp;{esc(views.place(row))}</span></small></span></div></th>'
+        f' <span class="pw-place">·&nbsp;{esc(views.place(row))}</span></small>'
+        + layout.window_limited(row)
+        + "</span></div></th>"
         + cells
         + _cell(row["k"], row["n"], total=True)
         + f'<td class="pw-cell pw-fuel" data-usd="{"" if cost is None else cost}">'
