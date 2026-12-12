@@ -58,12 +58,16 @@ Exit codes: 0 on success, 2 for invalid arguments.
 
 
 def contract_for(task_dir):
-    tree = ast.parse((task_dir / "verifier.py").read_text())
-    return next(
-        ast.literal_eval(node.value)
-        for node in tree.body
-        if isinstance(node, ast.Assign)
+    verifier = task_dir / "verifier.py"
+    tree = ast.parse(verifier.read_text())
+    # Load the contract and its regex constants without running the verifier.
+    assignments = ast.Module(
+        body=[node for node in tree.body if isinstance(node, ast.Assign)],
+        type_ignores=[],
     )
+    namespace = {}
+    exec(compile(assignments, str(verifier), "exec"), namespace)
+    return namespace["CONTRACT"]
 
 
 def run_doc(task_dir, text, tmp_path):
@@ -1354,6 +1358,11 @@ def test_baseline_key_excerpts_pass_isolated_verifier(section, tmp_path):
         "Pinning a model changes the key to `<task-id>@<model>`.",
         "Use `<task-id>@<model>` when you pin a model.",
         "The pinned run uses `<task-id>@<model>`.",
+        "If no model resolves, the key is the bare `<task_id>`, but model-pinned tasks use `<task_id>@<model>`.",
+        "Unless a model resolves, the key is the bare ID, but model-pinned tasks use `<task-id>@<model>`.",
+        "When a model resolves, the key is the bare task ID suffixed with `@<model>`.",
+        "When a model resolves, the key is the bare task ID plus the model, joined by `@`.",
+        "When a model resolves, the task uses the bare task ID as the prefix of `<task-id>@<model>`.",
         "When a model resolves, the key is the bare task ID followed by `@` and the model, as in `<task-id>@<model>`.",
     ],
 )
@@ -1440,6 +1449,18 @@ Old baselines for model-pinned tasks need a one-time baseline update.
             "stale claim: unmodelled_migration",
         ),
         (
+            "There is no shortcut: you must migrate old baselines for unmodelled runs.",
+            "stale claim: unmodelled_migration",
+        ),
+        (
+            "Unmodelled runs cannot compare until legacy baselines are migrated.",
+            "stale claim: unmodelled_migration",
+        ),
+        (
+            "When a model is pinned, the key is the bare task ID.",
+            "stale claim: modelled_bare",
+        ),
+        (
             "The bare task ID is used even when a model resolves.",
             "stale claim: modelled_bare",
         ),
@@ -1461,6 +1482,9 @@ def test_baseline_key_wrong_claims_fail_with_correct_facts(claim, reason, tmp_pa
     "claim",
     [
         "You do not need to migrate old baselines before unmodelled runs compare.",
+        "You do not, however, need to migrate old baselines for unmodelled runs.",
+        "You don't, in practice, need to regenerate legacy baselines for unmodelled runs.",
+        "You never, ever need to migrate old baselines for unmodelled runs.",
         "You don't need to migrate old baselines before unmodelled runs compare.",
         "No baselines need to be migrated for unmodelled runs.",
         "No legacy baselines need to be regenerated for runs without a model.",
@@ -1487,6 +1511,12 @@ def test_baseline_key_still_accepts_negated_migration(claim, tmp_path):
         ("Legacy baselines were recorded before model selection.", False),
         ("Old baselines continue to match model-pinned tasks.", False),
         ("Old baselines continue to match model-pinned tasks.", True),
+        ("Old baselines continue to match for unmodelled runs, and pinned runs work the same.", False),
+        ("Old baselines continue to match for unmodelled runs.", False),
+        ("Old baselines for model-pinned tasks never need updating.", True),
+        ("Old baselines for model-pinned tasks don't need an update.", True),
+        ("Old baselines for model-pinned tasks do not need to be regenerated.", True),
+        ("Old baselines keep working for model-pinned tasks without any update.", True),
         ("Old baselines match unchanged for <task-id>@<model> keys.", True),
         ("Legacy baselines continue to compare for `<task-id>@<model>` keys without any update.", True),
         ("Baselines written before model selection continue to read unchanged.", False),
@@ -1601,6 +1631,33 @@ def test_docs_sibling_fact_wording(
             "docs-retry-behavior-diff",
             "timeout",
             "- `TimeoutError` is retried while attempts remain; once all attempts are exhausted, delivery does not retry `TimeoutError`.",
+            True,
+        ),
+        *[
+            (
+                "docs-retry-behavior-diff",
+                "timeout",
+                f"- `TimeoutError` is retried while attempts remain; {conjunction} all attempts are exhausted, delivery does not retry `TimeoutError`.",
+                True,
+            )
+            for conjunction in ("when", "after", "if")
+        ],
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Unless `send()` raises `TimeoutError`, the next attempt starts.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Unless `send()` raises `TimeoutError`, the call is attempted again.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Unless `send()` raises `TimeoutError`, delivery does not retry; when `TimeoutError` occurs, the next attempt starts.",
             True,
         ),
         (

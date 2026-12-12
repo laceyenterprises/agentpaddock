@@ -1,6 +1,16 @@
 import gym_verifier as gv
 from gym_doc_checks import check_document
 
+# Keep the condition and key in the same branch of a contrastive sentence.
+BRANCH_TEXT = r"(?:(?!\b(?:but|while|whereas|otherwise)\b)[^.!?;])"
+NO_MODEL = r"\b(?:unless|(?:when|if)\s+no)\b" + BRANCH_TEXT + r"{0,60}\bmodel\b"
+BARE_KEY_ONLY = (
+    r"bare\s+(?:task\s+)?id(?:entifier)?\b"
+    r"""(?![\s`"'*]*,?\s*(?:followed by|plus|\+|with|and|suffixed with|as (?:the )?prefix of)"""
+    + BRANCH_TEXT + r"{0,80}@)"
+)
+MODEL_RESOLVES = r"model\s+(?:resolves|(?:is|gets)\s+(?:pinned|selected|resolved))\b"
+
 CONTRACT = {
     "required_facts": {
         "bare": {
@@ -34,6 +44,7 @@ CONTRACT = {
                 r"""|task[-_ ]id[ `"']*(?:\s*\+|\s*,|\s+followed by)?\s*[ `"']*@[ `"']*"""
                 r"""(?:\s*\+|\s*,)?\s*(?:then|and|followed by)?\s*(?:the\s+)?[ `"']*model"""
                 r"|separated by\s*[`']*@|\btask[-_ ]id\b[^@\r\n.;]{0,100}@[^\r\n.;]{0,100}?\bmodel\b"
+                r"|\btask[-_ ]id\b[^@.;]{0,80}\bmodel\b[^@.;]{0,40}\bjoined by\s*`?@"
                 r'|@model\b[ `"\x27*]*\s+suffix\b'
                 r'|\b[\w-]{1,64}@([\w-]{1,64})[ `"\x27*]*\s+when\s+pinned\s+to\s+[ `"\x27*]*\1(?![\w-])'
                 r"|\b(?:model[ -]pinned\s+(?:tasks?|cells?|runs?)|pinned\s+tasks?)\b"
@@ -44,10 +55,10 @@ CONTRACT = {
             "scope": "unit",
             "reject": [
                 "\\bmodel[>}]*@[<{]?task(?:[-_ ]id)?\\b",
-                r"\b(?:key (?:is|remains)|keys? (?:use|keep)|keyed by)\s+(?:the\s+)?"
-                r"""bare\s+(?:task\s+)?id(?:entifier)?\b(?![\s`"'*]*(?:,\s*)?"""
-                r"""(?:followed by|plus|\+|with|and)\s*(?:(?:an?|the)\s+)?[`"']*@)""",
-                r"\b(?:unless|(?:when|if)\s+no)\b[^.!?;]{0,60}\bmodel\b[^.!?;]{0,60}@",
+                r"^(?!.*" + NO_MODEL + BRANCH_TEXT + r"{0,80}\b(?:but|while|whereas|otherwise)\b[^.!?;]{0,100}@)"
+                r".*?\b(?:key (?:is|remains)|keys? (?:use|keep)|keyed by)\s+(?:the\s+)?"
+                + BARE_KEY_ONLY,
+                NO_MODEL + BRANCH_TEXT + r"{0,60}@",
                 "task(?:[-_ ]id)?[>}]*(?:\\s*[:/]\\s*|\\|)[<{]?model",
                 "\\bseparator\\s+(?:is|=)\\s*[ `\"\\']*[:/|]",
                 '\\b(?:uses?|key (?:is|remains)|keyed by)\\s+[ `"\\x27*]*[\\w-]{1,64}[:/|][\\w-]{1,64}(?![\\w-])',
@@ -63,17 +74,17 @@ CONTRACT = {
                 r"|not rewritten|no longer match(?:es)?"
                 r"|\brecord (?:a |the )?baseline\b[^.!?;]{0,120}\bmodel-specific\b"
                 r"|\brecord\b[^.!?;]{0,100}task(?:[-_ ]id)?[>}]*@[<{]?model[>}]*`?\s+in the baseline\b"
-                # Legacy compatibility is evidence only on the unmodelled side.
-                r"|\b(?:continue(?:s)? to (?:read|compare|match)(?: and (?:read|compare|match))?(?: unchanged)?"
-                r"|(?:read|compare[ds]?|match(?:es)?) unchanged)"
-                r"\s+(?:for|with)\s+(?:unmodel(?:l)?ed|(?:tasks?|runs?)\s+(?:that still run )?without (?:a )?model)\b",
+                r"|\b(?:introduce|gain)\b[^.!?;]{0,60}\btask(?:[-_ ]id)?[>}]*@[<{]?model\b",
             ],
             "scope": "section",
             "reject_subject": [
-                r"model[ -]pinned|pinned to a model|tasks? that resolve to a model|task(?:[-_ ]id)?[>}]*@[<{]?model"
+                r"model[ -]pinned|pinned (?:tasks?|runs?|to a model)|tasks? that resolve to a model|task(?:[-_ ]id)?[>}]*@[<{]?model"
             ],
             "reject": [
                 r"no (?:changes|matching model-qualified keys|updat\w*|migration)|without requiring|do not require",
+                r"\b(?:never|don['’]t|do not)\s+need\b[^.!?;]{0,35}\b(?:updat|migrat|regenerat)\w*",
+                r"\bwithout (?:any|an?) (?:updat|migrat|regenerat)\w*",
+                r"\bpinned (?:tasks?|runs?)\s+work the same\b",
                 r"\b(?:unchanged|continue(?:s)? to (?:read|compare|match))\b"
                 r"(?!(?: and (?:read|compare|match))?(?: unchanged)?"
                 r"\s+(?:for|with)\s+(?:unmodel(?:l)?ed|(?:tasks?|runs?)\s+(?:that still run )?without (?:a )?model)\b)",
@@ -87,8 +98,8 @@ CONTRACT = {
         "unmodelled_migration": [
             # Start at a clause boundary so negation anywhere before the claim
             # is visible, including negation surrounded by Markdown emphasis.
-            r"(?:\A|(?<=[.!?;,])|^(?=[ \t]*(?:\r?$|#{1,6} |[-+*] )))"
-            r"(?:(?!\b(?:not|never|no|none|neither)\b|n['’]t)[^.!?;,]){0,120}"
+            r"(?:\A|(?<=[.!?;:])|^(?=[ \t]*(?:\r?$|#{1,6} |[-+*] )))"
+            r"(?:(?!\b(?:not|never|no|none|neither)\b|n['’]t)[^.!?;:]){0,120}"
             r"\b(?:baselines?\s+(?:must|needs?\s+to)\s+be\s+(?:migrated|regenerated)"
             r"|(?:must|needs?\s+to)\s+(?:migrate|regenerate)\s+"
             r"(?:the\s+)?(?:(?:old|legacy|existing)\s+)?baselines?)\s+"
@@ -96,14 +107,16 @@ CONTRACT = {
             r"\b(?:before|for)\s+(?:unmodel(?:l)?ed\s+runs?|runs?\s+without\s+(?:a\s+)?model)"
             r"(?:\s+can\s+(?:read|compare|match))?,?\s+(?:old\s+|legacy\s+|existing\s+)?"
             r"baselines?\s+(?:must|needs? to)\s+be\s+(?:migrated|regenerated)\b",
+            r"\b(?:unmodel(?:l)?ed\s+runs?|runs?\s+without\s+(?:a\s+)?model)\s+"
+            r"(?:cannot|can['’]t)\s+(?:read|compare|match)\s+until\s+"
+            r"(?:(?:old|legacy|existing)\s+)?baselines?\s+are\s+(?:migrated|regenerated)\b",
         ],
         "modelled_bare": [
             r"\bbare\s+(?:task\s+)?id\s+(?:is\s+(?:used|kept)|remains(?:\s+the\s+key)?)\s+"
-            r"(?:even\s+)?(?:when|if)\s+(?:a|the)\s+model\s+resolves\b",
-            r"\b(?:when|if|once)\s+(?:a|the)\s+model\s+resolves(?:\s+for\s+(?:a|the)\s+task)?,?\s+"
+            r"(?:even\s+)?(?:when|if)\s+(?:a|the)\s+" + MODEL_RESOLVES,
+            r"\b(?:when|if|once)\s+(?:a|the)\s+" + MODEL_RESOLVES + r"(?:\s+for\s+(?:a|the)\s+task)?,?\s+"
             r"(?:(?:the\s+)?(?:baseline\s+)?key\s+(?:is|remains)|(?:the\s+task\s+)?(?:uses?|keeps?))\s+"
-            r"""(?:the\s+)?bare\s+(?:task\s+)?id(?:entifier)?\b(?![\s`"'*]*(?:,\s*)?"""
-            r"""(?:followed by|plus|\+|with|and)\s*(?:(?:an?|the)\s+)?[`"']*@)""",
+            r"(?:the\s+)?" + BARE_KEY_ONLY,
         ],
     },
     "known_flags": [],

@@ -1354,6 +1354,17 @@ def test_hash_after_redacted_path_placeholder_is_part_of_its_word():
     assert _heredoc_commands(command) == [(part, part, None) for part in expected]
 
 
+@pytest.mark.parametrize(("prefix", "operator"), [("true", "&"), ("cd", "&&")])
+def test_operator_after_bare_redacted_path_placeholder_splits_commands(prefix, operator):
+    first = f"{prefix} {_HOST_PATH}"
+    call = {"name": "bash", "arguments": {"command": f"{first}{operator}cat a.py"}}
+    assert h.normalized_commands(call) == [first, "cat a.py"]
+    assert list(h.normalized_commands_with_heredocs(call)) == [
+        (first, first, None),
+        ("cat a.py", "cat a.py", None),
+    ]
+
+
 @pytest.mark.parametrize("redirect", ["<", "0<"])
 def test_unspaced_redacted_input_redirect_keeps_following_lines(redirect):
     header = f"cat {redirect}{_HOST_PATH}/a.py"

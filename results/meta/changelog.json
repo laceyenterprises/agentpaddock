@@ -277,7 +277,7 @@
       "date": "2026-12-11",
       "kind": "grading",
       "excludes": null,
-      "summary": "hard-review-clean-long and hard-review-decoy-job-leases advance one task_version. Their staged diffs now show notify.py and jobs.py in full: each file's section was regenerated with git diff so the two hunks that left out one line (notify.py) and two lines (jobs.py) between them became one hunk. Both tasks now declare those files, so a run that reads change.diff earns read credit for them. The diff showed the same lines before apart from those unchanged context lines; the staged files and every other diff section are unchanged. Credit is only added: no earlier passing read is lost.",
+      "summary": "hard-review-clean-long and hard-review-decoy-job-leases advance one task_version. Their staged diffs now show notify.py and jobs.py in full: each file's section was regenerated with git diff -U3 --inter-hunk-context=2 so the two hunks that left out one line (notify.py) and two lines (jobs.py) between them became one hunk. Both tasks now declare those files, so a run that reads change.diff earns read credit for them. The diff showed the same lines before apart from those unchanged context lines; the staged files and every other diff section are unchanged. Credit is only added: no earlier passing read is lost.",
       "boundary": "hard-review-clean-long moves from version 5 to 6 and hard-review-decoy-job-leases from version 4 to 5. Earlier results keep their original versions and are not regraded in place or pooled with the new versions; the races leave the calendar until results are published at the new versions."
     },
     {
@@ -303,6 +303,22 @@
       "excludes": null,
       "summary": "docs-retry-behavior-diff moves to task_version 4 and docs-snapshot-new-command moves to task_version 5. Their fact checks accept correct documentation of a normal return, a timeout retry and invalid command-line arguments. Wrong codes and wrong retry claims still fail.",
       "boundary": "Earlier and newer versions of each task are not comparable. Saved submissions can be regraded under the new versions. Old results retain their original task versions."
+    },
+    {
+      "id": "DOCSFACT-03",
+      "date": "2026-12-12",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "docs-gym-baseline-keys and docs-retry-behavior-diff move to task_version 5. Baseline-key checks accept prose that contrasts the two key forms, describes the model suffix or negates migration with an interjection. They require pinned-side migration guidance and reject claims that pinned keys stay bare or that unmodelled comparisons require a migration. Retry checks accept exhausted-attempt explanations phrased with when, after or if and reject claims that another attempt starts unless a timeout occurs.",
+      "boundary": "Version-5 results form separate boards. Earlier results retain their original task versions and grades."
+    },
+    {
+      "id": "READEV-06",
+      "date": "2026-12-12",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "Read evidence recognizes shell list operators immediately after a bare redacted path and distinguishes arithmetic expansion from a command substitution that starts with a subshell. Programmatic diff-coverage declarations are validated and reused when supplied as single-pass iterables.",
+      "boundary": "No task moves version. Shell parsing restores read credit under the existing read-evidence rule, and staged diff declarations are unchanged."
     }
   ],
   "schema": "paddock-changelog/v1"
