@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib/python"))
 
 from gym import grader, host_services, hosts, outcomes  # noqa: E402
-from gym.fact_judge import CACHE_NAME, appeal_missing_facts  # noqa: E402
+from gym.fact_judge import CACHE_NAME, appeal_missing_facts, eligible_judges  # noqa: E402
 from gym.suite import default_tasks_dir, discover_tasks  # noqa: E402
 
 
@@ -27,6 +27,10 @@ def main(argv: list[str] | None = None) -> int:
         fact_specs = {}
         host = host_services.current()
         judges = host.fact_judges()
+        if not eligible_judges(judges):
+            raise ValueError(
+                "calibration requires identified fact judges from at least two vendors"
+            )
         cache = host.data_dir() / CACHE_NAME
         with args.corpus.open(encoding="utf-8") as stream:
             for line_number, line in enumerate(stream, 1):

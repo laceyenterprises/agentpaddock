@@ -17,6 +17,9 @@ from gym import outcomes
 
 JUDGE_PROMPT_VERSION = 1
 CACHE_NAME = "fact-judgments.jsonl"
+_CACHE_RECORD_VERSION = 2
+_JUDGE_ERROR = "judge raised an error"
+_INVALID_VERDICT = "judge returned an invalid verdict"
 
 
 @dataclass(frozen=True)
@@ -101,15 +104,15 @@ def _valid_verdict(verdict: FactJudgeVerdict, judge: FactJudge) -> bool:
     )
 
 
-def _ask(judge: FactJudge, request: FactJudgeRequest) -> FactJudgeVerdict:
+def _ask(judge: FactJudge, request: FactJudgeRequest) -> tuple[FactJudgeVerdict, bool]:
     try:
         verdict = judge.judge(request)
         if _valid_verdict(verdict, judge):
-            return verdict
-        rationale = "judge returned an invalid verdict"
+            return verdict, True
+        rationale = _INVALID_VERDICT
     except Exception:
-        rationale = "judge raised an error"
-    return FactJudgeVerdict(judge.judge_id, judge.vendor, False, "", rationale)
+        rationale = _JUDGE_ERROR
+    return FactJudgeVerdict(judge.judge_id, judge.vendor, False, "", rationale), False
 
 
 def _cache_key(request: FactJudgeRequest, judges: Sequence[FactJudge]) -> str:
@@ -135,7 +138,18 @@ def _cached(
             record = json.loads(line)
             if not isinstance(record, dict) or record.get("key") != key:
                 continue
+            version = record.get("version", 1)
+            if version not in (1, _CACHE_RECORD_VERSION):
+                continue
             verdicts = [FactJudgeVerdict(**item) for item in record["verdicts"]]
+            # Legacy records could contain synthesized refusals after a call failure.
+            if version == 1 and any(
+                verdict.holds is False
+                and verdict.quote == ""
+                and verdict.rationale in (_JUDGE_ERROR, _INVALID_VERDICT)
+                for verdict in verdicts
+            ):
+                continue
             if len(verdicts) == len(judges) and all(
                 _valid_verdict(verdict, judge)
                 for verdict, judge in zip(verdicts, judges)
@@ -158,7 +172,10 @@ def _judgments(
     except OSError:
         pass
 
-    verdicts = [_ask(judge, request) for judge in judges]
+    responses = [_ask(judge, request) for judge in judges]
+    verdicts = [verdict for verdict, _ in responses]
+    if not all(received for _, received in responses):
+        return verdicts
     try:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(cache_path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
@@ -174,11 +191,27 @@ def _judgments(
                 stream.seek(-1, os.SEEK_END)
                 if stream.read(1) != b"\n":
                     stream.write(b"\n")
-            record = {"key": key, "verdicts": [asdict(verdict) for verdict in verdicts]}
+            record = {
+                "version": _CACHE_RECORD_VERSION,
+                "key": key,
+                "verdicts": [asdict(verdict) for verdict in verdicts],
+            }
             stream.write(json.dumps(record).encode() + b"\n")
     except OSError:
         pass
     return verdicts
+
+
+def eligible_judges(judges: Sequence[FactJudge]) -> bool:
+    return (
+        len(judges) >= 2
+        and all(
+            isinstance(value, str) and value.strip()
+            for judge in judges
+            for value in (judge.judge_id, judge.vendor)
+        )
+        and len({judge.vendor.strip().casefold() for judge in judges}) >= 2
+    )
 
 
 def appeal_missing_facts(
@@ -196,16 +229,7 @@ def appeal_missing_facts(
     """Upgrade misses only with unanimous, quote-backed agreement across vendors."""
     misses = missing_facts(outcome, subchecks)
     unchanged = FactAppeal(outcome, reason, subchecks, [])
-    if not misses or len(judges) < 2:
-        return unchanged
-    if (
-        any(
-            not isinstance(value, str) or not value.strip()
-            for judge in judges
-            for value in (judge.judge_id, judge.vendor)
-        )
-        or len({judge.vendor.strip().casefold() for judge in judges}) < 2
-    ):
+    if not misses or not eligible_judges(judges):
         return unchanged
     judges = sorted(judges, key=lambda judge: (judge.judge_id, judge.vendor))
     normalized_document = " ".join(document.split())

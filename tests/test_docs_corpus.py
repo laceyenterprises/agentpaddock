@@ -135,18 +135,23 @@ def test_every_required_fact_has_a_statement(task):
 
 
 class FakeFactJudge:
-    def __init__(self, label, quote="", *, vendor=None, holds=True, raises=False):
+    def __init__(
+        self, label, quote="", *, vendor=None, holds=True, raises=False, invalid=False
+    ):
         self.judge_id = f"fake-{label}"
         self.vendor = vendor or f"fake-vendor-{label}"
         self.holds = holds
         self.quote = quote
         self.raises = raises
+        self.invalid = invalid
         self.requests = []
 
     def judge(self, request):
         self.requests.append(request)
         if self.raises:
             raise RuntimeError("synthetic judge failure")
+        if self.invalid:
+            return None
         quote = self.quote(request) if callable(self.quote) else self.quote
         return FactJudgeVerdict(
             self.judge_id, self.vendor, self.holds, quote, "Fake rationale."
@@ -254,6 +259,41 @@ def test_docs_fact_appeal_agreement(case, tmp_path, configure_fact_judges):
         ]
         == cell.fact_judgments
     )
+
+
+def test_docs_judge_provenance_without_appeal(tmp_path, configure_fact_judges):
+    task, _, _, _ = _appeal_case(_APPEAL_CASES[0])
+    document = (task.task_dir / "expected/reference.md").read_text()
+    configure_fact_judges([])
+    unconfigured = _grade_doc(task, document, tmp_path)
+    judges = [FakeFactJudge("b"), FakeFactJudge("a")]
+    configure_fact_judges(judges)
+    configured = _grade_doc(task, document, tmp_path)
+
+    assert configured.outcome == unconfigured.outcome == outcomes.PASSED
+    assert all(not judge.requests for judge in judges)
+    assert "execution_provenance" not in unconfigured.to_dict()
+    expected = {"judge_ids": ["fake-a", "fake-b"], "prompt_version": JUDGE_PROMPT_VERSION}
+    assert configured.to_dict()["execution_provenance"]["fact_judges"] == expected
+    summary = SuiteResult("docs", [GradedCell(configured, None)]).summary_dict()
+    assert summary["cells"][0]["execution_provenance"]["fact_judges"] == expected
+
+
+def test_docs_judge_load_failure_is_reported(tmp_path, monkeypatch, caplog):
+    task, _, document, _ = _appeal_case(_APPEAL_CASES[0])
+    host = host_services.StandaloneServices(
+        tmp_path, env={}, config={"fact_judges": "not-a-list"}
+    )
+    monkeypatch.setattr(host_services, "current", lambda: host)
+    cell = _grade_doc(task, document, tmp_path)
+
+    assert cell.outcome == outcomes.FAILED
+    assert "Could not load fact judges" in caplog.text
+    assert cell.to_dict()["execution_provenance"]["fact_judges"] == {
+        "judge_ids": [],
+        "prompt_version": JUDGE_PROMPT_VERSION,
+        "load_failed": True,
+    }
 
 
 @pytest.mark.parametrize("failure", ["dissent", "error", "same-vendor", "one-judge"])
@@ -470,6 +510,10 @@ def test_fact_judge_cache_uses_document_and_statement_and_skips_corruption(tmp_p
 
     first = appeal(text, spec["statement"], judges)
     assert first.outcome == outcomes.PASSED
+    # Keep using genuine verdicts from an older cache.
+    record = json.loads(cache.read_bytes().splitlines()[-1])
+    del record["version"]
+    cache.write_text(json.dumps(record) + "\n")
     assert appeal(text, spec["statement"], judges[::-1]) == first
     assert all(len(judge.requests) == 1 for judge in judges)
     assert (
@@ -496,6 +540,40 @@ def test_regrade_saved_document_uses_shared_appeal_and_cache(
     assert all(len(judge.requests) == 1 for judge in judges)
 
 
+@pytest.mark.parametrize(
+    "failure, rationale",
+    [
+        ("raises", "judge raised an error"),
+        ("invalid", "judge returned an invalid verdict"),
+    ],
+)
+def test_regrade_retries_judge_failures(
+    tmp_path, configure_fact_judges, failure, rationale
+):
+    from gym.fact_judge import _cache_key
+    from gym.grader import regrade_document
+
+    task, _, text, quote = _appeal_case(_APPEAL_CASES[0])
+    judges = [FakeFactJudge("a", quote), FakeFactJudge("b", quote, **{failure: True})]
+    configure_fact_judges(judges)
+    cache = tmp_path / "judge-data" / CACHE_NAME
+
+    first = _grade_doc(task, text, tmp_path)
+    assert first.outcome == outcomes.FAILED
+    failed_verdicts = first.fact_judgments[0]["judges"]
+    assert failed_verdicts[1]["rationale"] == rationale
+    assert not cache.exists()
+
+    # Simulate an older cache that already persisted this failure.
+    cache.parent.mkdir()
+    key = _cache_key(judges[0].requests[0], judges)
+    cache.write_text(json.dumps({"key": key, "verdicts": failed_verdicts}) + "\n")
+    setattr(judges[1], failure, False)
+    assert regrade_document(task, text).outcome == outcomes.PASSED
+    assert regrade_document(task, text).outcome == outcomes.PASSED
+    assert all(len(judge.requests) == 2 for judge in judges)
+
+
 def test_fact_judge_calibration_reports_disagreements(
     tmp_path, capsys, configure_fact_judges
 ):
@@ -516,6 +594,26 @@ def test_fact_judge_calibration_reports_disagreements(
     assert "Agreement 1/3" in out
     assert "False upgrades 1" in out
     assert "Missed upgrades 1" in out
+
+
+@pytest.mark.parametrize("vendors", [(), ("a",), ("a", " A ")])
+def test_fact_judge_calibration_requires_distinct_vendors(
+    tmp_path, capsys, configure_fact_judges, vendors
+):
+    from fact_judge_calibration import main
+
+    judges = [
+        FakeFactJudge(str(index), vendor=vendor)
+        for index, vendor in enumerate(vendors)
+    ]
+    configure_fact_judges(judges)
+    corpus = tmp_path / "corpus.jsonl"
+    corpus.write_text("")
+    with pytest.raises(SystemExit) as error:
+        main([str(corpus)])
+    assert error.value.code == 2
+    assert "fact judges from at least two vendors" in capsys.readouterr().err
+    assert all(not judge.requests for judge in judges)
 
 
 def test_exactly_six_docs_three_real_and_three_synthetic():

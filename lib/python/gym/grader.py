@@ -20,6 +20,7 @@ Outcome resolution is a strict ladder (SPEC §10), exactly one per cell:
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import stat
@@ -30,9 +31,15 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Callable, Protocol, Sequence
 
-from gym import outcomes, toolcalls
+from gym import host_services, outcomes, toolcalls
+from gym.fact_judge import (
+    CACHE_NAME,
+    JUDGE_PROMPT_VERSION,
+    FactJudge,
+    appeal_missing_facts,
+)
 from gym.schema import Task, is_fix_family, validate_result
 
 # The one status spelling that is a clean run when the host supplies no verdict
@@ -644,21 +651,16 @@ def document_fact_specs(task: Task) -> dict[str, Any]:
     return verdict.fact_appeal.get("facts", {})
 
 
-def _appeal_document(task: Task, verdict: _Verdict) -> _Verdict:
+def _appeal_document(
+    task: Task,
+    verdict: _Verdict,
+    host: host_services.HostServices,
+    judges: Sequence[FactJudge],
+) -> _Verdict:
     if verdict.document is None:
         return verdict
     facts = verdict.fact_appeal.get("facts")
     if not isinstance(facts, dict) or not facts:
-        return verdict
-    from gym import host_services, hosts
-    from gym.fact_judge import CACHE_NAME, appeal_missing_facts
-
-    try:
-        host = host_services.current()
-        judges = host.fact_judges()
-    except (host_services.HostServiceError, hosts.RunnerResolutionError):
-        return verdict
-    if not judges:
         return verdict
     appeal = appeal_missing_facts(
         task_id=task.id,
@@ -705,7 +707,32 @@ def _grade(
         "metrics": trajectory.metrics,
         "terminal_status": terminal_status,
         "infra_attempts": trajectory.infra_attempts,
+        "execution_provenance": trajectory.execution_provenance,
     }
+    host = None
+    judges: Sequence[FactJudge] = ()
+    if task.suite == "docs":
+        from gym import hosts
+
+        judge_config: dict[str, Any] = {}
+        try:
+            host = host_services.current()
+            judges = host.fact_judges()
+        except (host_services.HostServiceError, hosts.RunnerResolutionError):
+            logging.getLogger(__name__).warning(
+                "Could not load fact judges for docs task %s; grading without appeals",
+                task.id,
+            )
+            judge_config["load_failed"] = True
+        if judges or judge_config:
+            judge_config["prompt_version"] = JUDGE_PROMPT_VERSION
+            judge_config["judge_ids"] = sorted(
+                judge.judge_id for judge in judges if isinstance(judge.judge_id, str)
+            )
+            base["execution_provenance"] = {
+                **(trajectory.execution_provenance or {}),
+                "fact_judges": judge_config,
+            }
 
     # 1. agent_error — the run never produced a clean terminal state AND the
     #    agent left nothing to grade.
@@ -766,7 +793,8 @@ def _grade(
         sandbox_root=trajectory.sandbox_root,
         audit_data=audit_data,
     )
-    verdict = _appeal_document(task, verdict)
+    if host is not None and judges:
+        verdict = _appeal_document(task, verdict, host, judges)
     flags = verdict.integrity_flags
     if is_fix_family(task.suite):
         from gym.integrity import scan_records
@@ -862,7 +890,6 @@ def grade(task: Task, trajectory: Trajectory, *, python_exe: str | None = None) 
             if hasattr(exc, "fix_audit"):
                 exc.fix_audit = clean(exc.fix_audit)
         raise
-    cell.execution_provenance = trajectory.execution_provenance
     cell.result_redactor = clean
     if clean:
         for name in cell.__dataclass_fields__:
