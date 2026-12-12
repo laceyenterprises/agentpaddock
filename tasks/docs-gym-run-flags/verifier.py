@@ -33,7 +33,7 @@ CONTRACT = {
         "cohort": {
             "patterns": [
                 "effort:",
-                "(?:model[^@]{0,20}@effort:|effort:[^.]{0,100}after\\s+(?:the\\s+)?[`\"\\']*(?:model|<?task(?:_id)?>?@<?model>?))",
+                "(?:model[^@]{0,20}@effort:|effort:[^.]{0,100}after\\s+(?:the\\s+)?[`\"\\']*(?:model|<?task(?:[-_ ]id)?>?@<?model>?))",
                 "(?:@effort:[^@]{0,70}@(?:[<{]?skill[-_ ]digest)|(?:before|ahead "
                 "of|preceding|precedes)\\s+(?:any |the )?(?:optional )?[`\"\\']*skill[-_ "
                 "]digest|effort[^.]{0,60}(?:first tail segment|tail is added first))",

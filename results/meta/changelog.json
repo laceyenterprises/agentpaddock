@@ -287,6 +287,14 @@
       "excludes": null,
       "summary": "hard-review-decoy-decision-replies moved to task_version 9. The page-receipt gap, where a page is queued and the receipt write then fails so the next tick queues it again, was already tolerated at the receipt helper. It is now also tolerated at its call site in the deadline-paging loop, where reviews cite it, so those reviews are no longer charged a false blocking finding. The staged code, the seeded defects and the decoys are unchanged.",
       "boundary": "Version 9 replaces version 8. Version-8 and earlier results keep their original versions and are not regraded or excluded. The race leaves the calendar until version-9 results are published."
+    },
+    {
+      "id": "DOCSFACT-01",
+      "date": "2026-12-11",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "docs-gym-baseline-keys and docs-snapshot-new-command move to task_version 4. docs-cache-config and docs-gym-run-flags move to task_version 3. Baseline key checks now accept hyphenated placeholders, a model-column table, more forms of resolve and pin, and wording such as \"before model selection\". Wrong key separators and false migration claims still fail. Run flags also accept the hyphenated task placeholder, cache checks accept \"writing\" in the bypass description, and snapshot checks accept \"rows are not mutated\".",
+      "boundary": "Earlier and newer versions of each task are not comparable. Saved submissions can be regraded under the new versions. Old results retain their original task versions."
     }
   ],
   "schema": "paddock-changelog/v1"
