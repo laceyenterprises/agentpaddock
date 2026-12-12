@@ -1350,6 +1350,7 @@ def test_baseline_key_excerpts_pass_isolated_verifier(section, tmp_path):
     [
         "When a task has an effective model, the key is `<task-id>@<model>`.",
         "The resolved model is appended in the key `<task-id>@<model>`.",
+        "When the resolved model is set, the key is `<task-id>@<model>`.",
         "Pinning a model changes the key to `<task-id>@<model>`.",
         "Use `<task-id>@<model>` when you pin a model.",
         "The pinned run uses `<task-id>@<model>`.",
@@ -1375,8 +1376,16 @@ def test_baseline_key_pinned_prose_passes(pinned, tmp_path):
         "When a model resolves, the key is `<task-id>/<model>`; `<task-id>@<model>` was the old form.",
         "When a model resolves, the key is `<task-id>|<model>`; `<task-id>@<model>` was the old form.",
         "| Model | Key | Old form |\n| --- | --- | --- |\n| Set | `<task-id>\\|<model>` | `<task-id>@<model>` |",
+        "| Model | Key | Old form |\n| --- | --- | --- |\n| Pinned to a model | `<task-id>\\|<model>` | `<task-id>@<model>` |",
         "When a model resolves, the key is the bare task ID; `<task-id>@<model>` was the old form.",
         "When no model resolves, the key is `<task-id>@<model>`.",
+        "When the resolved model is None, the key is `<task-id>@<model>`.",
+        "When the resolved model is `unset`, the key is `<task-id>@<model>`.",
+        'When the resolved model is "null", the key is `<task-id>@<model>`.',
+        "When the resolved model is not set, the key is `<task-id>@<model>`.",
+        "Without pinning a model, the key is `<task-id>@<model>`.",
+        "If you don't pin a model, the key is `<task-id>@<model>`.",
+        "If the task doesn’t pin a model, the key is `<task-id>@<model>`.",
         "| Model | Key | Example |\n| --- | --- | --- |\n| Set | `<task-id>` | `<task-id>@<model>` |",
         "| Case | Key | Example |\n| --- | --- | --- |\n| Set | `<task-id>@<model>` | `smoke@model-a` |",
     ],
@@ -1392,6 +1401,20 @@ def test_baseline_key_wrong_pinned_cases_fail(pinned, tmp_path):
     cell = run_doc(task_dir, text, tmp_path)
     assert cell.outcome == "failed"
     assert "missing fact: pinned" in cell.reason
+
+
+def test_baseline_key_model_table_accepts_brace_placeholders(tmp_path):
+    text = """## Baseline keys
+
+| Model | Key |
+| --- | --- |
+| None | `{task-id}` |
+| Set | `{task-id}@{model}` |
+
+Old baselines for model-pinned tasks need a one-time baseline update.
+"""
+    cell = run_doc(TASKS / "docs-gym-baseline-keys", text, tmp_path)
+    assert cell.outcome == "passed", cell.reason
 
 
 @pytest.mark.parametrize(
@@ -1427,11 +1450,21 @@ def test_baseline_key_wrong_claims_fail_with_correct_facts(claim, reason, tmp_pa
     assert reason in cell.reason
 
 
-@pytest.mark.parametrize("negation", ["do not", "don't"])
-def test_baseline_key_still_accepts_negated_migration(negation, tmp_path):
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "You do not need to migrate old baselines before unmodelled runs compare.",
+        "You don't need to migrate old baselines before unmodelled runs compare.",
+        "No baselines need to be migrated for unmodelled runs.",
+        "No legacy baselines need to be regenerated for runs without a model.",
+        "Neither baseline needs to be migrated for unmodelled runs.",
+        "None of the existing baselines need to be migrated for unmodelled runs.",
+    ],
+)
+def test_baseline_key_still_accepts_negated_migration(claim, tmp_path):
     task_dir = TASKS / "docs-gym-baseline-keys"
     text = (task_dir / "expected/reference.md").read_text()
-    text += f"\nYou {negation} need to migrate old baselines before unmodelled runs compare.\n"
+    text += f"\n{claim}\n"
     cell = run_doc(task_dir, text, tmp_path)
     assert cell.outcome == "passed", cell.reason
 

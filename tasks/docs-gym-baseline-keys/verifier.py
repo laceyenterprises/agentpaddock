@@ -10,8 +10,8 @@ CONTRACT = {
                 # Short values describe model resolution only in a model column.
                 r"|^(?:(?:effective|resolved) )?model \| (?:baseline )?key"
                 r"(?: \| [^|]+)* : \| `?(?:none|unset|empty)`? \|"
-                r" [`<]*task(?:[-_ ]id)?[>`]* \|",
-                r"bare|\b(?:only|just)\b|alone|\|\s*[`<]*task(?:[-_ ]id)?[>`]*\s*\|",
+                r" [`<{]*task(?:[-_ ]id)?[>}`]* \|",
+                r"bare|\b(?:only|just)\b|alone|\|\s*[`<{]*task(?:[-_ ]id)?[>}`]*\s*\|",
             ],
             "scope": "unit",
         },
@@ -24,8 +24,9 @@ CONTRACT = {
                 r"|\bmodel\s+(?:is\s+)?(?:pinned|supplied|resolved|selected|specified|provided)\b"
                 r'|\bpinned\s+to\s+[ `"\x27*]*[\w-]{1,64}\b|\bpinned\s+(?:tasks?|runs?)\b'
                 r"|\b(?:a|the) model resolves\b|\b(?:has|with) an? (?:resolved|effective) model\b"
-                r"|\bthe resolved model\b(?! (?:is )?(?:unset|empty|missing|absent|falsy)\b)"
-                r"|(?<!not )(?<!never )\bpin(?:s|ning)? (?:a|the) model\b"
+                r"""|\bthe resolved model\b(?!\s+(?:is\s+)?[`"']?"""
+                r"""(?:unset|empty|missing|absent|falsy|none|null|not\s+[`"']?set)\b)"""
+                r"|(?<!not\s)(?<!never\s)(?<!without\s)(?<!n['’]t\s)\bpin(?:s|ning)? (?:a|the) model\b"
                 r"|^(?:(?:effective|resolved) )?model \| (?:baseline )?key"
                 r"(?: \| [^|]+)* : \| (?:`?set`?|a model from [^|]+) \|"
                 r" [`<{]*task(?:[-_ ]id)?[>}]*@[<{]?model[>}`]* \|",
@@ -73,7 +74,11 @@ CONTRACT = {
             "wire-compatible with\\s*every baseline(?!\\s+(?:written|created)\\s+(?:before|prior to)\\s+models)"
         ],
         "unmodelled_migration": [
-            r"\bbaselines?\s+(?:must|needs? to)\s+be\s+(?:migrated|regenerated)\s+"
+            # Match an adjective with its noun so a negated subject cannot
+            # match again starting at "baseline".
+            r"(?<!no\s)(?<!neither\s)(?<!none\sof\sthe\s)\b"
+            r"(?:(?:old|legacy|existing)\s|(?<!old\s)(?<!legacy\s)(?<!existing\s))"
+            r"baselines?\s+(?:must|needs? to)\s+be\s+(?:migrated|regenerated)\s+"
             r"(?:before|for)\s+(?:unmodel(?:l)?ed\b|runs? without (?:a )?model\b)",
             r"(?<!not\s)(?<!never\s)(?<!n.t\s)(?<!no\s)\b(?:must|needs?\s+to)\s+"
             r"(?:migrate|regenerate)\s+(?:the\s+)?(?:old\s+|legacy\s+|existing\s+)?"
