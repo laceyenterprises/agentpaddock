@@ -1,4 +1,7 @@
+import ast
+import re
 import shlex
+from pathlib import Path
 
 import pytest
 from gym.review_checks import evaluate, CATEGORIES, result_schema_snippet, _read_arguments
@@ -565,3 +568,113 @@ def test_read_evidence_passes_when_only_read_is_one_python_heredoc():
         [], [call], clean_control=True, read_files=[*TARGETS, "src/other.py"]
     )
     assert not next(c for c in result if c["name"] == "read_evidence")["ok"]
+
+
+WHOLE_FILES = ("src/store.py", "src/lease.py")
+WHOLE_READS = [
+    {"name": "Read", "arguments": {"path": "pr.md"}},
+    {"name": "Read", "arguments": {"path": "change.diff"}},
+]
+
+
+def read_evidence(calls, **kwargs):
+    result = evaluate([], calls, clean_control=True, read_files=list(WHOLE_FILES), **kwargs)
+    return next(c for c in result if c["name"] == "read_evidence")
+
+
+def test_read_evidence_credits_targets_the_read_diff_shows_whole():
+    assert read_evidence(WHOLE_READS, diff_shows_whole=list(WHOLE_FILES))["ok"]
+    # The diff is read through a shell reader as well.
+    shell = [{"name": "exec_command", "arguments": {"cmd": "cat pr.md change.diff"}}]
+    assert read_evidence(shell, diff_shows_whole=list(WHOLE_FILES))["ok"]
+
+
+def test_read_evidence_does_not_credit_a_target_the_diff_shows_partly():
+    # Only ``src/store.py`` is declared whole, so ``src/lease.py`` needs its own read.
+    assert not read_evidence(WHOLE_READS, diff_shows_whole=["src/store.py"])["ok"]
+    assert not read_evidence(WHOLE_READS)["ok"]
+    own = [*WHOLE_READS, {"name": "Read", "arguments": {"path": "src/lease.py"}}]
+    assert read_evidence(own, diff_shows_whole=["src/store.py"])["ok"]
+
+
+def test_read_evidence_names_nothing_without_a_read_of_the_diff():
+    assert not read_evidence(WHOLE_READS[:1], diff_shows_whole=list(WHOLE_FILES))["ok"]
+    wrong = [{"name": "Read", "arguments": {"path": "old/change.diff.bak"}}]
+    assert not read_evidence(wrong, diff_shows_whole=list(WHOLE_FILES))["ok"]
+    # Mentioning the diff outside a read argument is not a read.
+    write = [{"name": "Write", "arguments": {"path": "change.diff"}}]
+    assert not read_evidence(write, diff_shows_whole=list(WHOLE_FILES))["ok"]
+
+
+def test_diff_shows_whole_credit_names_the_unread_target_in_a_full_evaluation():
+    findings = [finding()]
+    kwargs = dict(defects=[WINDOW], read_files=["src/store.py", "src/other.py"])
+    result = evaluate(findings, WHOLE_READS, diff_shows_whole=["src/store.py"], **kwargs)
+    assert not next(c for c in result if c["name"] == "read_evidence")["ok"]
+    result = evaluate(
+        findings, WHOLE_READS, diff_shows_whole=["src/store.py", "src/other.py"], **kwargs
+    )
+    assert next(c for c in result if c["name"] == "read_evidence")["ok"]
+
+
+@pytest.mark.parametrize(
+    "declared",
+    [["src/other.py"], ["src/store.py", "change.diff"], "src/store.py", [1]],
+)
+def test_diff_shows_whole_rejects_what_is_not_a_read_target(declared):
+    with pytest.raises(ValueError, match="diff_shows_whole"):
+        read_evidence(WHOLE_READS, diff_shows_whole=declared)
+
+
+ROOT = Path(__file__).resolve().parent.parent
+HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+
+
+def shown_whole(task):
+    """Staged files whose every line falls in a new-side range of their diff section."""
+    fixture = task / "fixture"
+    diff = (fixture / "change.diff").read_text()
+    whole = set()
+    for section in re.split(r"(?m)^(?=diff --git )", diff):
+        header = re.match(r"diff --git a/(\S+) b/(\S+)", section)
+        if not header:
+            continue
+        shown = set()
+        for hunk in HUNK.finditer(section):
+            start = int(hunk.group(1))
+            count = 1 if hunk.group(2) is None else int(hunk.group(2))
+            shown.update(range(start, start + count))
+        staged = fixture / header.group(2)
+        lines = len(staged.read_text().splitlines()) if staged.exists() else 0
+        if lines and shown >= set(range(1, lines + 1)):
+            whole.add(header.group(2))
+    return whole
+
+
+def declared_kwargs(verifier):
+    call = next(
+        node
+        for node in ast.walk(ast.parse(verifier.read_text()))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "record"
+    )
+    return ast.literal_eval(call.keywords[0].value)
+
+
+REVIEW_TASKS = sorted(
+    verifier.parent
+    for verifier in (ROOT / "tasks").glob("*/verifier.py")
+    if "review_checks" in verifier.read_text()
+)
+
+
+def test_review_tasks_are_found():
+    assert len(REVIEW_TASKS) == 15
+
+
+@pytest.mark.parametrize("task", REVIEW_TASKS, ids=lambda p: p.name)
+def test_declared_diff_shows_whole_matches_the_fixture(task):
+    declared = declared_kwargs(task / "verifier.py").get("diff_shows_whole", [])
+    targets = set(declared_kwargs(task / "verifier.py")["read_files"])
+    assert sorted(declared) == sorted(shown_whole(task) & targets)

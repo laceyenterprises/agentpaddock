@@ -300,6 +300,7 @@ def evaluate(
     decoys=(),
     max_decoy_blocking=0,
     enforce_category=False,
+    diff_shows_whole=(),
 ):
     """Return gv.check-compatible dicts; use ``record`` to emit them.
 
@@ -321,6 +322,11 @@ def evaluate(
     extent, can still reach a decoy.
     ``enforce_category`` restricts defect credit to its declared category; by
     default category mismatches remain advisory for existing tasks.
+
+    ``diff_shows_whole`` lists read targets whose every line the task's staged
+    ``change.diff`` shows. A listed target no read argument names still counts
+    as read when a read argument names ``change.diff``. The task declares the
+    list; it is never computed from the run's workspace.
     """
     for value in (slack, max_false_blocking, max_decoy_blocking):
         if type(value) is not int or value < 0:
@@ -481,6 +487,12 @@ def evaluate(
     )
     if not files:
         raise ValueError("read_files required for clean controls")
+    if isinstance(diff_shows_whole, (str, bytes)) or not all(
+        isinstance(path, str) for path in diff_shows_whole
+    ):
+        raise ValueError("diff_shows_whole must be a list of file names")
+    if not set(diff_shows_whole) <= files:
+        raise ValueError("diff_shows_whole must list only read targets")
     calls = toolcalls.get("calls", []) if isinstance(toolcalls, dict) else toolcalls
     arguments = [s for call in calls for s in _read_arguments(call)]
 
@@ -490,9 +502,14 @@ def evaluate(
         suffix = re.compile(r"/" + re.escape(path) + r"(?![\w./-])")
         return any(pattern.search(s) or suffix.search(s) for s in arguments)
 
+    # A target the staged diff shows whole is read when the diff is read.
+    diff_read = bool(diff_shows_whole) and mentioned("change.diff")
     add(
         "read_evidence",
-        all(mentioned(path) for path in files),
+        all(
+            mentioned(path) or (diff_read and path in diff_shows_whole)
+            for path in files
+        ),
         "each target file appears in read-like tool arguments or a read command segment",
     )
     return checks

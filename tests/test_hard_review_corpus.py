@@ -623,6 +623,8 @@ def test_verifier_matches_ground_truth_and_staged_source(manifest):
         and node.func.attr == "record"
     )
     declared = ast.literal_eval(call.keywords[0].value)
+    # ``diff_shows_whole`` is checked against the fixture in test_review_checks.py.
+    declared.pop("diff_shows_whole", None)
     assert declared == {k: v for k, v in data.items() if k not in TRUTH_ONLY}
     assert sorted(data["read_files"]) == sorted(
         p.name

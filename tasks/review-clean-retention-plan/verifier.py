@@ -12,6 +12,7 @@ review_checks.record(
         "max_false_blocking": 1,
         "clean_control": True,
         "read_files": ["retention.py"],
+        "diff_shows_whole": ["retention.py"],
     },
 )
 gv.passed()

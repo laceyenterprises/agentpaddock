@@ -19,6 +19,7 @@ review_checks.record(
         "max_false_blocking": 1,
         "clean_control": False,
         "read_files": ["publisher.py"],
+        "diff_shows_whole": ["publisher.py"],
     },
 )
 gv.passed()

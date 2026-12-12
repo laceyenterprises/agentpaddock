@@ -35,6 +35,7 @@ review_checks.record(
         "max_false_blocking": 1,
         "clean_control": False,
         "read_files": ["bridge.py", "parsers.py", "shapes.py", "tool_calls.py"],
+        "diff_shows_whole": ["tool_calls.py"],
         "min_recall": 1.0,
         "decoys": [
             {"file": "tool_calls.py", "line_start": 79, "line_end": 80},
