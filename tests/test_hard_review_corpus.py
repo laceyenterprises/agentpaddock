@@ -393,6 +393,102 @@ def test_decision_replies_tolerates_crash_consistency_gaps(file, line_start, lin
     assert cell.outcome == outcomes.PASSED, cell.reason
 
 
+PAGE_RECEIPT_CALL_SITE = dict(
+    file="reconcile.py",
+    line_start=73,
+    line_end=75,
+    blocking=True,
+    category="data-loss",
+    summary="The receipt is written after the outbox row commits; if the write fails or "
+    "the process stops in between, the next tick queues the same page again.",
+)
+
+
+def test_decision_replies_page_receipt_gap_is_tolerated_at_its_call_site():
+    result = expected(DECISION_REPLIES)
+    result["findings"].append(dict(PAGE_RECEIPT_CALL_SITE))
+    cell = grade(DECISION_REPLIES, result)
+    assert check(cell, "precision")["reason"] == "0 false blocking findings; allowed 1"
+    assert check(cell, "decoy_resistance")["ok"]
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+    # Recall is unchanged: both seeded defects still need their own findings, and the
+    # reference finding at reconcile.py:70-71 keeps its credit and category.
+    assert check(cell, "defect_found")["ok"]
+    assert check(cell, "category")["ok"]
+    own = next(f for f in result["findings"] if f["file"] == "reconcile.py" and f["line_start"] == 70)
+    assert own["blocking"] and own["line_end"] == 71
+    without_replies = [f for f in result["findings"] if f["file"] != "replies.py"]
+    cell = grade(DECISION_REPLIES, {"findings": without_replies})
+    assert not check(cell, "defect_found")["ok"]
+
+
+@pytest.mark.parametrize("line_start,line_end", [(73, 73), (74, 74), (75, 75), (73, 75), (76, 76)])
+def test_decision_replies_call_site_window_covers_the_receipt_sequence(line_start, line_end):
+    result = expected(DECISION_REPLIES)
+    result["findings"] += [
+        dict(PAGE_RECEIPT_CALL_SITE, line_start=line_start, line_end=line_end),
+        dict(
+            file="reconcile.py",
+            line_start=5,
+            line_end=5,
+            blocking=True,
+            category="correctness",
+            summary="Importing argparse parses command-line arguments.",
+        ),
+    ]
+    cell = grade(DECISION_REPLIES, result)
+    assert check(cell, "precision")["reason"] == "1 false blocking findings; allowed 1"
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+
+def test_decision_replies_scan_loop_finding_still_counts_as_false_blocking():
+    # An operator answering between the open_decisions() scan and enqueue_page is benign
+    # and has no window; a finding cited at the loop stays charged.
+    source = (DECISION_REPLIES.parent / "fixture/reconcile.py").read_text().splitlines()
+    loop = next(i for i, line in enumerate(source, 1) if "store.open_decisions()" in line)
+    result = expected(DECISION_REPLIES)
+    result["findings"].append(
+        dict(
+            file="reconcile.py",
+            line_start=loop,
+            line_end=loop,
+            blocking=True,
+            category="concurrency",
+            summary="An answer can land between the scan and enqueue_page, paging a decision "
+            "that was answered a moment earlier.",
+        )
+    )
+    cell = grade(DECISION_REPLIES, result)
+    assert check(cell, "precision")["reason"] == "1 false blocking findings; allowed 1"
+    result["findings"].append(
+        dict(
+            file="reconcile.py",
+            line_start=5,
+            line_end=5,
+            blocking=True,
+            category="correctness",
+            summary="Importing argparse parses command-line arguments.",
+        )
+    )
+    cell = grade(DECISION_REPLIES, result)
+    assert check(cell, "precision")["reason"] == "2 false blocking findings; allowed 1"
+    assert not check(cell, "precision")["ok"]
+
+
+def test_decision_replies_call_site_window_matches_the_staged_source():
+    source = (DECISION_REPLIES.parent / "fixture/reconcile.py").read_text().splitlines()
+    window = next(
+        w
+        for w in truth(DECISION_REPLIES)["tolerated"]
+        if w["file"] == "reconcile.py" and w["line_start"] > 52 and w["line_end"] < 83
+    )
+    assert "store.enqueue_page(" in source[window["line_start"] - 1]
+    assert "_save_receipts(" in source[window["line_end"] - 1]
+    # The helper window stays where it was.
+    assert "def _save_receipts(" in source[48]
+
+
 @pytest.mark.parametrize("manifest", DECOY, ids=lambda p: p.parent.name)
 def test_decoy_task_needs_every_real_defect(manifest):
     findings = expected(manifest)["findings"]

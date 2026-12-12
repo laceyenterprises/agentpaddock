@@ -45,6 +45,8 @@ DECOY_REPLIES_FIXED = frozenset({"hard-review-decoy-decision-replies"})
 DECOY_REPLIES_GAPS_TOLERATED = frozenset({"hard-review-decoy-decision-replies"})
 # Version 8 removes two real gaps that sat inside decoy windows (DECOYREPLIES-03).
 DECOY_REPLIES_GAPS_REMOVED = frozenset({"hard-review-decoy-decision-replies"})
+# Version 9 also tolerates the page-receipt gap at its call site in page_deadlines (DECOYREPLIES-05).
+DECOY_REPLIES_CALL_SITE_TOLERATED = frozenset({"hard-review-decoy-decision-replies"})
 # Version 3 makes the clean control honour its own PR description (CLEANLONG-01).
 CLEAN_LONG_HONOURS_PR = frozenset({"hard-review-clean-long"})
 # Version 3 tolerates two real gaps in the staged code (CROSSFILEV2-01).
@@ -143,6 +145,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in DIFF_SHOWN_WHOLE_CREDITED)
         + (manifest.parent.name in DECOY_REPLIES_GAPS_REMOVED)
         + (manifest.parent.name in DIFF_SHOWS_MORE_FILES)
+        + (manifest.parent.name in DECOY_REPLIES_CALL_SITE_TOLERATED)
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
