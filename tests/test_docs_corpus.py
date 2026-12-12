@@ -1547,6 +1547,163 @@ def test_docs_sibling_fact_wording(
 
 
 @pytest.mark.parametrize(
+    "task_id,fact,claim,ok",
+    [
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally on any attempt, `deliver()` returns `0`.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally, `deliver` returns `0`, regardless of the callback's return value.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- When `send()` returns without an exception, `deliver` returns `0`.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally, even when it returns `-1`, `deliver()` returns `0`.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally on attempt index `0`, `deliver()` returns `1`.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "success",
+            "- If `send()` returns normally on attempt index `0`, `deliver()` returns **-1**.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- If either of the first two attempts raises `TimeoutError`, the next attempt starts immediately. On the third timeout, `deliver` returns `4` immediately.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- On `TimeoutError`, the call is attempted again if attempts remain.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Only `TimeoutError` is caught, and any exception other than `TimeoutError` is not caught.",
+            True,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `TimeoutError` is not retried.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Delivery does not retry `TimeoutError`.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Any exception other than `TimeoutError` is attempted again.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- `ValueError` is retried, while `TimeoutError` propagates.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Delivery retries `TypeError` and `TimeoutError`.",
+            False,
+        ),
+        (
+            "docs-retry-behavior-diff",
+            "timeout",
+            "- Delivery retries exceptions other than `TimeoutError`.",
+            False,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- `2` for invalid command-line arguments.",
+            True,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- Invalid command line arguments exit with status `2`.",
+            True,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- Invalid CLI arguments exit `2`.",
+            True,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- invalid command-line arguments exit 1",
+            False,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- Invalid command-line arguments exit `1` instead of `2`.",
+            False,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- Invalid command-line arguments exit **-2** instead of `2`.",
+            False,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "- `1` for invalid command-line arguments (previously `2`).",
+            False,
+        ),
+        (
+            "docs-snapshot-new-command",
+            "invalid",
+            "| Code | Meaning |\n| --- | --- |\n| 3 | Invalid CLI arguments; 2 was the old code. |",
+            False,
+        ),
+    ],
+)
+def test_delivery_and_exit_status_fact_wording(task_id, fact, claim, ok, tmp_path):
+    original = {
+        "success": "Success returns `0`. ",
+        "timeout": " Delivery only retries TimeoutError.",
+        "invalid": ", 2 for invalid arguments",
+    }[fact]
+    text = ALTERNATE_DOCS[task_id]
+    assert original in text
+    cell = run_doc(TASKS / task_id, text.replace(original, "") + "\n" + claim, tmp_path)
+    assert cell.outcome == ("passed" if ok else "failed"), cell.reason
+    if not ok:
+        assert cell.reason == f"missing fact: {fact}"
+
+
+@pytest.mark.parametrize(
     "task,fact,text,ok",
     [
         (

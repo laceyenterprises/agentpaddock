@@ -13,9 +13,26 @@ CONTRACT = {
             "reject": ["\\b(?:4|four)\\s+(?:delivery\\s+)?attempts"],
         },
         "timeout": {
-            "patterns": ["\\bTimeoutError\\b", "retr\\w*|caught|catches"],
+            "patterns": [
+                "\\bTimeoutError\\b",
+                r"retr\w*|caught|catches|\bnext (?:delivery )?attempt (?:starts?|begins?)\b|\b(?:is|are) attempted again\b",
+            ],
             "scope": "unit",
-            "reject": ["only\\s+(?:retr\\w*\\s+)?ValueError"],
+            "reject": [
+                "only\\s+(?:retr\\w*\\s+)?ValueError",
+                r"(?<!other than )(?<![\w`*])[`*]*\bTimeoutError\b[`*]* "
+                r"(?:propagates?\b|(?:(?:is |was |will be )?(?:not|never|no longer)|isn.t) "
+                r"(?:retr\w*|caught|attempted again)\b)",
+                r"\b(?:not|never|no longer|doesn.t) (?:retry|retries|catch|catches) "
+                r"(?:an? )?[`*]*TimeoutError\b",
+                r"\b(?:other than [`*]*TimeoutError|(?:other|non[ -]timeout) exceptions?|"
+                r"(?!TimeoutError\b)[a-z]\w*(?:Error|Exception))\b[`*]* "
+                r"(?:is|are) (?:retried|caught|attempted again)\b",
+                r"(?<!not )(?<!never )(?<!no longer )(?<!n.t )\b(?:retry|retries|catches) "
+                r"(?:only )?(?:an? )?(?:exceptions? other than [`*]*TimeoutError|"
+                r"(?:other|non[ -]timeout) exceptions?|"
+                r"[`*]*(?!TimeoutError\b)[a-z]\w*(?:Error|Exception))\b",
+            ],
         },
         "other": {
             "patterns": [
@@ -42,13 +59,15 @@ CONTRACT = {
         },
         "success": {
             "patterns": [
-                "success\\w*|succeed\\w*|without raising",
+                r"success\w*|succeed\w*|without raising|\breturns? normally\b|\bwithout (?:an|any) exceptions?\b",
                 "(?<![\\w.+-])0\\b(?!\\.\\d)",
             ],
             "scope": "unit",
             "reject": [
                 "\\b(?:returns?|exits?)(?:\\s+(?:with|exit|code|status)){0,3}\\s*[ "
-                "`\"\\']*(?!0\\b)\\d+\\b"
+                "`\"\\']*(?!0\\b)\\d+\\b",
+                r"\bdeliver(?:\(\))?[`*]* (?:returns?|exits?)(?: (?:with|exit|code|status)){0,3}"
+                r""" [ `"'*]*(?!0\b(?!\.\d))[+-]?\d+\b""",
             ],
         },
     },

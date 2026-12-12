@@ -58,15 +58,15 @@ CONTRACT = {
         },
         "invalid": {
             "patterns": [
-                "invalid arguments?|argument error|arguments? (?:were|are|is) invalid",
+                "invalid(?: (?:command[ -]line|CLI))? arguments?|argument error|arguments? (?:were|are|is) invalid",
                 "(?<![\\w.+-])2\\b(?!\\.\\d)",
             ],
             "scope": "unit",
             "reject": [
-                "\\b(?:invalid arguments?|argument error|arguments? (?:were|are|is) invalid)(?:(?!\\b(?:success\\w*|succeed\\w*)\\b)[^.;]){0,120}?(?<!not )(?<!never )(?<!instead of )(?<!rather than )(?<!of )(?<!than )(?<!n.t )\\b(?:returns?|exits?)(?:\\s+(?:with|exit|code|status)){0,3}\\s*[ `\"\\']*(?!2\\b)\\d+\\b",
-                "(?<![\\w.+-])(?<!not )(?<!never )(?<!instead of )(?<!rather than )(?!2\\b)\\d+\\b[ `\"\\']*\\s+(?:for|on|with)\\s+(?:invalid arguments?|argument error|arguments? (?:were|are|is) invalid)",
-                "(?<!not )(?<!never )(?<!instead of )(?<!rather than )(?<!of )(?<!than )(?<!n.t )\\b(?:returns?|exits?)(?:\\s+(?:with|exit|code|status)){0,3}\\s*[ `\"\\']*(?!2\\b)\\d+\\b(?:(?!\\b(?:success\\w*|succeed\\w*)\\b)[^.;]){0,120}?\\b(?:invalid arguments?|argument error|arguments? (?:were|are|is) invalid)",
-                "\\|\\s*[ `\"\\']*(?!2\\b)\\d+\\b[ `\"\\']*\\s*\\|\\s*(?:the\\s+)?(?:invalid arguments?|argument error|arguments? (?:were|are|is) invalid)",
+                "\\b(?:invalid(?: (?:command[ -]line|CLI))? arguments?|argument error|arguments? (?:were|are|is) invalid)(?:(?!\\b(?:success\\w*|succeed\\w*)\\b)[^.;]){0,120}?(?<!not )(?<!never )(?<!instead of )(?<!rather than )(?<!of )(?<!than )(?<!n.t )\\b(?:returns?|exits?)(?:\\s+(?:with|exit|code|status)){0,3}\\s*[ `\"\\'*]*(?!2\\b(?!\\.\\d))[+-]?\\d+\\b",
+                "(?<![\\w.+-])(?<!not )(?<!never )(?<!instead of )(?<!rather than )(?!2\\b(?!\\.\\d))[+-]?\\d+\\b[ `\"\\'*]*\\s+(?:for|on|with)\\s+(?:invalid(?: (?:command[ -]line|CLI))? arguments?|argument error|arguments? (?:were|are|is) invalid)",
+                "(?<!not )(?<!never )(?<!instead of )(?<!rather than )(?<!of )(?<!than )(?<!n.t )\\b(?:returns?|exits?)(?:\\s+(?:with|exit|code|status)){0,3}\\s*[ `\"\\'*]*(?!2\\b(?!\\.\\d))[+-]?\\d+\\b(?:(?!\\b(?:success\\w*|succeed\\w*)\\b)[^.;]){0,120}?\\b(?:invalid(?: (?:command[ -]line|CLI))? arguments?|argument error|arguments? (?:were|are|is) invalid)",
+                "\\|\\s*[ `\"\\'*]*(?!2\\b(?!\\.\\d))[+-]?\\d+\\b[ `\"\\'*]*\\s*\\|\\s*(?:the\\s+)?(?:invalid(?: (?:command[ -]line|CLI))? arguments?|argument error|arguments? (?:were|are|is) invalid)",
             ],
         },
     },

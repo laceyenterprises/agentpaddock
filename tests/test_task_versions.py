@@ -145,6 +145,13 @@ def test_every_task_declares_task_version(manifest):
                 "docs-snapshot-new-command",
             }
         )
+        + (
+            manifest.parent.name
+            in {
+                "docs-retry-behavior-diff",
+                "docs-snapshot-new-command",
+            }
+        )
         + (manifest.parent.name in READ_EVIDENCE_REGRADED)
         + 2 * (manifest.parent.name in DECOY_REPLIES_FIXED)
         + (manifest.parent.name in DECOY_REPLIES_GAPS_TOLERATED)
