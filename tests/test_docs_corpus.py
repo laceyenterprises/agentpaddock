@@ -1354,6 +1354,7 @@ def test_baseline_key_excerpts_pass_isolated_verifier(section, tmp_path):
         "Pinning a model changes the key to `<task-id>@<model>`.",
         "Use `<task-id>@<model>` when you pin a model.",
         "The pinned run uses `<task-id>@<model>`.",
+        "When a model resolves, the key is the bare task ID followed by `@` and the model, as in `<task-id>@<model>`.",
     ],
 )
 def test_baseline_key_pinned_prose_passes(pinned, tmp_path):
@@ -1362,7 +1363,7 @@ def test_baseline_key_pinned_prose_passes(pinned, tmp_path):
         "## Baseline keys\n\n"
         "Unmodelled runs use the bare task ID.\n"
         f"{pinned}\n"
-        "For unmodelled runs, old baselines still match, while for model-pinned "
+        "Old baselines continue to match for unmodelled runs, while for model-pinned "
         "runs the baselines must be regenerated with model-qualified keys.\n"
     )
     cell = run_doc(task_dir, text, tmp_path)
@@ -1383,6 +1384,12 @@ def test_baseline_key_pinned_prose_passes(pinned, tmp_path):
         "When the resolved model is `unset`, the key is `<task-id>@<model>`.",
         'When the resolved model is "null", the key is `<task-id>@<model>`.',
         "When the resolved model is not set, the key is `<task-id>@<model>`.",
+        "When the resolved model isn't set, the key is `<task-id>@<model>`.",
+        "When the resolved model is blank, the key is `<task-id>@<model>`.",
+        "When the resolved model is an empty string, the key is `<task-id>@<model>`.",
+        "If no task pins a model, the key is `<task-id>@<model>`.",
+        "Unless you pin a model, the key is `<task-id>@<model>`.",
+        "When no model is selected, the key is `<task-id>@<model>`.",
         "Without pinning a model, the key is `<task-id>@<model>`.",
         "If you don't pin a model, the key is `<task-id>@<model>`.",
         "If the task doesn’t pin a model, the key is `<task-id>@<model>`.",
@@ -1459,6 +1466,11 @@ def test_baseline_key_wrong_claims_fail_with_correct_facts(claim, reason, tmp_pa
         "No legacy baselines need to be regenerated for runs without a model.",
         "Neither baseline needs to be migrated for unmodelled runs.",
         "None of the existing baselines need to be migrated for unmodelled runs.",
+        "You do **not** need to migrate old baselines for unmodelled runs.",
+        "You don't actually need to migrate old baselines for unmodelled runs.",
+        "**No** baselines need to be migrated for unmodelled runs.",
+        "None of these baselines need to be migrated for unmodelled runs.",
+        "You don't actually\nneed to migrate old baselines for unmodelled runs.",
     ],
 )
 def test_baseline_key_still_accepts_negated_migration(claim, tmp_path):
@@ -1469,14 +1481,27 @@ def test_baseline_key_still_accepts_negated_migration(claim, tmp_path):
     assert cell.outcome == "passed", cell.reason
 
 
-def test_baseline_key_legacy_behavior_must_be_documented(tmp_path):
-    text = """## Baseline keys
+@pytest.mark.parametrize(
+    "migration,correct_guidance",
+    [
+        ("Legacy baselines were recorded before model selection.", False),
+        ("Old baselines continue to match model-pinned tasks.", False),
+        ("Old baselines continue to match model-pinned tasks.", True),
+        ("Old baselines match unchanged for <task-id>@<model> keys.", True),
+        ("Legacy baselines continue to compare for `<task-id>@<model>` keys without any update.", True),
+        ("Baselines written before model selection continue to read unchanged.", False),
+    ],
+)
+def test_baseline_key_legacy_behavior_must_be_documented(migration, correct_guidance, tmp_path):
+    text = f"""## Baseline keys
 
 Tasks without a model use the bare task ID.
 Model-pinned tasks use `<task_id>@<model>`.
 
-Legacy baselines were recorded before model selection.
+{migration}
 """
+    if correct_guidance:
+        text += "Old baselines for model-pinned tasks need a one-time baseline update.\n"
     cell = run_doc(TASKS / "docs-gym-baseline-keys", text, tmp_path)
     assert cell.outcome == "failed"
     assert "missing fact: migration" in cell.reason

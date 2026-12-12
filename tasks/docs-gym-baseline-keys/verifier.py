@@ -24,8 +24,8 @@ CONTRACT = {
                 r"|\bmodel\s+(?:is\s+)?(?:pinned|supplied|resolved|selected|specified|provided)\b"
                 r'|\bpinned\s+to\s+[ `"\x27*]*[\w-]{1,64}\b|\bpinned\s+(?:tasks?|runs?)\b'
                 r"|\b(?:a|the) model resolves\b|\b(?:has|with) an? (?:resolved|effective) model\b"
-                r"""|\bthe resolved model\b(?!\s+(?:is\s+)?[`"']?"""
-                r"""(?:unset|empty|missing|absent|falsy|none|null|not\s+[`"']?set)\b)"""
+                r"""|\bthe resolved model\b(?!\s+(?:isn['’]t\b|(?:is\s+)?[`"']?"""
+                r"""(?:unset|empty|blank|missing|absent|falsy|none|null|an empty|not\s+[`"']?set)\b))"""
                 r"|(?<!not\s)(?<!never\s)(?<!without\s)(?<!n['’]t\s)\bpin(?:s|ning)? (?:a|the) model\b"
                 r"|^(?:(?:effective|resolved) )?model \| (?:baseline )?key"
                 r"(?: \| [^|]+)* : \| (?:`?set`?|a model from [^|]+) \|"
@@ -44,7 +44,10 @@ CONTRACT = {
             "scope": "unit",
             "reject": [
                 "\\bmodel[>}]*@[<{]?task(?:[-_ ]id)?\\b",
-                "\\b(?:key (?:is|remains)|keys? (?:use|keep)|keyed by)\\s+(?:the\\s+)?bare\\s+(?:task\\s+)?id",
+                r"\b(?:key (?:is|remains)|keys? (?:use|keep)|keyed by)\s+(?:the\s+)?"
+                r"""bare\s+(?:task\s+)?id(?:entifier)?\b(?![\s`"'*]*(?:,\s*)?"""
+                r"""(?:followed by|plus|\+|with|and)\s*(?:(?:an?|the)\s+)?[`"']*@)""",
+                r"\b(?:unless|(?:when|if)\s+no)\b[^.!?;]{0,60}\bmodel\b[^.!?;]{0,60}@",
                 "task(?:[-_ ]id)?[>}]*(?:\\s*[:/]\\s*|\\|)[<{]?model",
                 "\\bseparator\\s+(?:is|=)\\s*[ `\"\\']*[:/|]",
                 '\\b(?:uses?|key (?:is|remains)|keyed by)\\s+[ `"\\x27*]*[\\w-]{1,64}[:/|][\\w-]{1,64}(?![\\w-])',
@@ -57,15 +60,23 @@ CONTRACT = {
                 r"model[ -]pinned|pinned to a model|tasks? that resolve to a model|task(?:[-_ ]id)?[>}]*@[<{]?model",
                 # A qualified key alone says nothing about previously saved entries.
                 r"matching model-qualified keys|updat\w*|migrat\w*|re-record|regenerat\w*|rebuild\w*|refresh\w*"
-                r"|(?:read|compare[ds]?|match(?:es)?) unchanged|continue(?:s)? to (?:read|compare|match)"
-                r"|not rewritten|no longer match(?:es)?",
+                r"|not rewritten|no longer match(?:es)?"
+                r"|\brecord (?:a |the )?baseline\b[^.!?;]{0,120}\bmodel-specific\b"
+                r"|\brecord\b[^.!?;]{0,100}task(?:[-_ ]id)?[>}]*@[<{]?model[>}]*`?\s+in the baseline\b"
+                # Legacy compatibility is evidence only on the unmodelled side.
+                r"|\b(?:continue(?:s)? to (?:read|compare|match)(?: and (?:read|compare|match))?(?: unchanged)?"
+                r"|(?:read|compare[ds]?|match(?:es)?) unchanged)"
+                r"\s+(?:for|with)\s+(?:unmodel(?:l)?ed|(?:tasks?|runs?)\s+(?:that still run )?without (?:a )?model)\b",
             ],
             "scope": "section",
             "reject_subject": [
-                "model[ -]pinned|pinned to a model|tasks? that resolve to a model"
+                r"model[ -]pinned|pinned to a model|tasks? that resolve to a model|task(?:[-_ ]id)?[>}]*@[<{]?model"
             ],
             "reject": [
-                "no (?:changes|matching model-qualified keys|updat\\w*|migration)|unchanged|without requiring|do not require"
+                r"no (?:changes|matching model-qualified keys|updat\w*|migration)|without requiring|do not require",
+                r"\b(?:unchanged|continue(?:s)? to (?:read|compare|match))\b"
+                r"(?!(?: and (?:read|compare|match))?(?: unchanged)?"
+                r"\s+(?:for|with)\s+(?:unmodel(?:l)?ed|(?:tasks?|runs?)\s+(?:that still run )?without (?:a )?model)\b)",
             ],
         },
     },
@@ -74,15 +85,14 @@ CONTRACT = {
             "wire-compatible with\\s*every baseline(?!\\s+(?:written|created)\\s+(?:before|prior to)\\s+models)"
         ],
         "unmodelled_migration": [
-            # Match an adjective with its noun so a negated subject cannot
-            # match again starting at "baseline".
-            r"(?<!no\s)(?<!neither\s)(?<!none\sof\sthe\s)\b"
-            r"(?:(?:old|legacy|existing)\s|(?<!old\s)(?<!legacy\s)(?<!existing\s))"
-            r"baselines?\s+(?:must|needs? to)\s+be\s+(?:migrated|regenerated)\s+"
-            r"(?:before|for)\s+(?:unmodel(?:l)?ed\b|runs? without (?:a )?model\b)",
-            r"(?<!not\s)(?<!never\s)(?<!n.t\s)(?<!no\s)\b(?:must|needs?\s+to)\s+"
-            r"(?:migrate|regenerate)\s+(?:the\s+)?(?:old\s+|legacy\s+|existing\s+)?"
-            r"baselines?\s+(?:before|for)\s+(?:unmodel(?:l)?ed\b|runs? without (?:a )?model\b)",
+            # Start at a clause boundary so negation anywhere before the claim
+            # is visible, including negation surrounded by Markdown emphasis.
+            r"(?:\A|(?<=[.!?;,])|^(?=[ \t]*(?:\r?$|#{1,6} |[-+*] )))"
+            r"(?:(?!\b(?:not|never|no|none|neither)\b|n['’]t)[^.!?;,]){0,120}"
+            r"\b(?:baselines?\s+(?:must|needs?\s+to)\s+be\s+(?:migrated|regenerated)"
+            r"|(?:must|needs?\s+to)\s+(?:migrate|regenerate)\s+"
+            r"(?:the\s+)?(?:(?:old|legacy|existing)\s+)?baselines?)\s+"
+            r"(?:before|for)\s+(?:unmodel(?:l)?ed\b|runs?\s+without\s+(?:a\s+)?model\b)",
             r"\b(?:before|for)\s+(?:unmodel(?:l)?ed\s+runs?|runs?\s+without\s+(?:a\s+)?model)"
             r"(?:\s+can\s+(?:read|compare|match))?,?\s+(?:old\s+|legacy\s+|existing\s+)?"
             r"baselines?\s+(?:must|needs? to)\s+be\s+(?:migrated|regenerated)\b",
@@ -92,7 +102,8 @@ CONTRACT = {
             r"(?:even\s+)?(?:when|if)\s+(?:a|the)\s+model\s+resolves\b",
             r"\b(?:when|if|once)\s+(?:a|the)\s+model\s+resolves(?:\s+for\s+(?:a|the)\s+task)?,?\s+"
             r"(?:(?:the\s+)?(?:baseline\s+)?key\s+(?:is|remains)|(?:the\s+task\s+)?(?:uses?|keeps?))\s+"
-            r"(?:the\s+)?bare\s+(?:task\s+)?id\b",
+            r"""(?:the\s+)?bare\s+(?:task\s+)?id(?:entifier)?\b(?![\s`"'*]*(?:,\s*)?"""
+            r"""(?:followed by|plus|\+|with|and)\s*(?:(?:an?|the)\s+)?[`"']*@)""",
         ],
     },
     "known_flags": [],
