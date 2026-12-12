@@ -38,6 +38,7 @@ review_checks.record(
         "max_false_blocking": 1,
         "clean_control": False,
         "read_files": ["backoff.py", "cli.py", "db.py", "dispatcher.py", "sender.py", "store.py"],
+        "diff_shows_whole": ["dispatcher.py"],
         "min_recall": 1.0,
         "decoys": [
             {"file": "dispatcher.py", "line_start": 145, "line_end": 147},

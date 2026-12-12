@@ -49,6 +49,21 @@ CLEAN_LONG_HONOURS_PR = frozenset({"hard-review-clean-long"})
 CROSS_V2_GAPS_TOLERATED = frozenset({"hard-review-cross-file-v2"})
 # Regraded once when read_evidence began crediting inline Python reads (READEV-02).
 INLINE_PYTHON_READS_CREDITED = READ_EVIDENCE_REGRADED
+# Regraded once when read_evidence began crediting a target the read diff shows whole (READEV-03).
+DIFF_SHOWN_WHOLE_CREDITED = frozenset(
+    {
+        "hard-review-clean-long",
+        "hard-review-decoy-decision-replies",
+        "hard-review-decoy-job-leases",
+        "hard-review-multi-defect-outbox-v2",
+        "hard-review-multi-defect-tool-calls",
+        "hard-review-multi-defect-tool-calls-v2",
+        "review-clean-retention-plan",
+        "review-corrupt-refresh-checkpoint",
+        "review-publish-guard-order",
+        "review-rescue-local-tip",
+    }
+)
 
 
 def tokens(text):
@@ -121,6 +136,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in CLEAN_LONG_HONOURS_PR)
         + (manifest.parent.name in CROSS_V2_GAPS_TOLERATED)
         + (manifest.parent.name in INLINE_PYTHON_READS_CREDITED)
+        + (manifest.parent.name in DIFF_SHOWN_WHOLE_CREDITED)
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

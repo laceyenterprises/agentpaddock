@@ -36,6 +36,7 @@ review_checks.record(
         "max_false_blocking": 1,
         "clean_control": False,
         "read_files": ["server_supervisor.py", "tool_calls.py"],
+        "diff_shows_whole": ["tool_calls.py"],
         "min_recall": 0.66,
     },
 )

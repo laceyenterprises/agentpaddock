@@ -29,6 +29,7 @@ review_checks.record(
         "max_false_blocking": 1,
         "clean_control": False,
         "read_files": ["decisions.py", "reconcile.py", "replies.py"],
+        "diff_shows_whole": ["decisions.py", "reconcile.py", "replies.py"],
         "decoys": [
             {"file": "reconcile.py", "line_start": 28, "line_end": 30},
             {"file": "replies.py", "line_start": 100, "line_end": 106},
