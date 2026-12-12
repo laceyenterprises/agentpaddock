@@ -31,6 +31,32 @@ def test_extract_orders_by_ordinal_with_args():
     assert calls[0]["call_id"] == "c1"
 
 
+@pytest.mark.parametrize(
+    "name,mode", [("Grep", "content"), ("Grep", "count"), ("grep", "content")]
+)
+def test_ledger_search_read_credit_matches_stream_json(name, mode):
+    from gym.review_checks import evaluate
+
+    arguments = {"path": "src/a.py", "pattern": "src/b.py", "output_mode": mode}
+    rows = [_tool_row(1, name, arguments)]
+    snapshot = build_snapshot(rows)
+    [call] = snapshot["calls"]
+    assert call["arguments"] == arguments
+    credits_read = name == "Grep" and mode == "content"
+    if credits_read:
+        assert call["original_name"] == name
+        assert call["original_arguments"] == arguments
+    else:
+        assert snapshot["calls"] == extract_tool_calls(rows)
+    assert (
+        evaluate([], snapshot, clean_control=True, read_files=["src/a.py"])[-1]["ok"]
+        == credits_read
+    )
+    assert not evaluate([], snapshot, clean_control=True, read_files=["src/b.py"])[-1][
+        "ok"
+    ]
+
+
 def test_named_tool_present_and_absent():
     rows = [_tool_row(1, "read", {"path": "x"}), _tool_row(2, "write", {"path": "y"})]
     tc = ToolCalls(build_snapshot(rows))

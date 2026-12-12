@@ -21,10 +21,10 @@ def _line(event: dict) -> str:
     return json.dumps(event)
 
 
-def _item(kind: str, **fields) -> str:
+def _item(kind: str, *, event_type: str = "item.completed", **fields) -> str:
     return _line(
         {
-            "type": "item.completed",
+            "type": event_type,
             "item": {"id": f"item_{kind}", "type": kind, **fields},
         }
     )
@@ -38,12 +38,7 @@ def test_codex_exec_keeps_finished_tool_items_in_order():
     lines = [
         "not json",
         _line({"type": "thread.started", "thread_id": "t"}),
-        _line(
-            {
-                "type": "item.started",
-                "item": {"id": "x", "type": "command_execution", "command": "ls"},
-            }
-        ),
+        _item("command_execution", event_type="item.started", command="cat schema.sql"),
         _item("agent_message", text="I will read schema.sql"),
         _item("command_execution", command="/bin/zsh -lc 'cat schema.sql'"),
         _item("file_change", changes=[{"path": "/w/bench-result.json", "kind": "add"}]),
@@ -67,6 +62,106 @@ def test_codex_exec_keeps_finished_tool_items_in_order():
     assert calls[0]["arguments"] == {"command": "/bin/zsh -lc 'cat schema.sql'"}
     assert calls[0]["call_id"] == "item_command_execution"
     assert calls[1]["arguments"]["changes"][0]["path"] == "/w/bench-result.json"
+
+
+def test_codex_exec_only_recovers_starts_without_a_completion():
+    command = "/bin/zsh -lc 'git log -p'"
+    start = _item(
+        "command_execution", id="history", event_type="item.started", command=command
+    )
+    calls = h.calls_from_codex_exec_stdout(
+        iter(
+            [
+                _item("command_execution", event_type="item.started", command="ls"),
+                _item("web_search", query="example"),
+                start,
+                start,
+                _item("command_execution", id="missing", event_type="item.started"),
+                _item(
+                    "command_execution",
+                    id="invalid",
+                    event_type="item.started",
+                    command=[],
+                ),
+                _item(
+                    "command_execution",
+                    id="empty",
+                    event_type="item.started",
+                    command=" \t",
+                ),
+                _item(
+                    "agent_message", event_type="item.started", text="Synthetic message"
+                ),
+                _item("command_execution", command="cat schema.sql"),
+            ]
+        )
+    )
+    assert calls == [
+        {
+            "name": "web_search",
+            "arguments": {"query": "example"},
+            "call_id": "item_web_search",
+        },
+        {
+            "name": "shell",
+            "arguments": {"command": command},
+            "call_id": "history",
+            "recovered_from": "item.started",
+        },
+        {
+            "name": "shell",
+            "arguments": {"command": "cat schema.sql"},
+            "call_id": "item_command_execution",
+        },
+    ]
+    snapshot = toolcalls.build_snapshot([], fallback_calls=calls)
+    assert snapshot["calls"] == [
+        {"ordinal": 0, **calls[0]},
+        {"ordinal": 1, **calls[2]},
+    ]
+    snapshot = toolcalls.build_snapshot(
+        [], fallback_calls=calls, include_recovered_starts=True
+    )
+    assert snapshot["calls"] == [{"ordinal": i, **call} for i, call in enumerate(calls)]
+    [completed] = h.calls_from_codex_exec_stdout(
+        [_item("command_execution", command=command)]
+    )
+    assert (
+        h.normalized_commands(calls[1])
+        == h.normalized_commands(completed)
+        == ["git log -p"]
+    )
+
+
+@pytest.mark.parametrize(
+    "kind, fields, name, arguments",
+    [
+        (
+            "file_change",
+            {"changes": [{"path": "a.py"}]},
+            "apply_patch",
+            {"changes": [{"path": "a.py"}]},
+        ),
+        (
+            "mcp_tool_call",
+            {"server": "example", "tool": "read", "arguments": {"path": "a.py"}},
+            "example.read",
+            {"path": "a.py"},
+        ),
+        ("web_search", {"query": "example"}, "web_search", {"query": "example"}),
+    ],
+)
+def test_codex_exec_recovers_other_handled_items(kind, fields, name, arguments):
+    assert h.calls_from_codex_exec_stdout(
+        [_item(kind, event_type="item.started", **fields)]
+    ) == [
+        {
+            "name": name,
+            "arguments": arguments,
+            "call_id": f"item_{kind}",
+            "recovered_from": "item.started",
+        }
+    ]
 
 
 def test_claude_stream_json_keeps_each_tool_use_once():
@@ -260,7 +355,10 @@ def test_default_acpx_sessions_dir_is_the_runtime_accounts_not_the_graders(tmp_p
     assert [c["call_id"] for c in calls] == ["c1"]
 
 
-def test_collect_prefers_codex_exec_events_then_the_acpx_session(tmp_path):
+@pytest.mark.parametrize("stdout_has_start", [False, True])
+def test_collect_prefers_codex_exec_events_then_the_acpx_session(
+    tmp_path, stdout_has_start
+):
     dispatch = tmp_path / "dispatch" / "lrq_1"
     dispatch.mkdir(parents=True)
     sessions = tmp_path / "sessions"
@@ -296,8 +394,13 @@ def test_collect_prefers_codex_exec_events_then_the_acpx_session(tmp_path):
     )
     assert record.exists()
 
-    # ACP adapter output in stdout.log is not codex JSON: fall back to acpx.
-    (dispatch / "stdout.log").write_text("plain adapter output\n", encoding="utf-8")
+    # Recoverable starts alone must preserve the existing fallback to ACP.
+    stdout = (
+        _item("command_execution", event_type="item.started", command="cat loop.py")
+        if stdout_has_start
+        else "plain adapter output"
+    )
+    (dispatch / "stdout.log").write_text(stdout + "\n", encoding="utf-8")
     calls = h.collect(dispatch_dir=dispatch, session_name="cwp-w1", acpx_sessions_dir=sessions)
     assert [c["call_id"] for c in calls] == ["seg1", "old-seg"]
 
@@ -320,7 +423,9 @@ def test_collect_prefers_codex_exec_events_then_the_acpx_session(tmp_path):
             ]
         },
     }
-    (dispatch / "stdout.log").write_text(json.dumps(claude) + "\n", encoding="utf-8")
+    (dispatch / "stdout.log").write_text(
+        stdout + "\n" + json.dumps(claude) + "\n", encoding="utf-8"
+    )
     calls = h.collect(dispatch_dir=dispatch, session_name="cwp-w1", acpx_sessions_dir=sessions)
     assert [c["name"] for c in calls] == ["Read"]
 
@@ -918,11 +1023,310 @@ def _agy_call(name, parameters, index=0):
     )
 
 
+def _stream_json_tool_events(*tools):
+    return [
+        _line(
+            {"type": "system", "subtype": "init", "tools": [name for name, _ in tools]}
+        ),
+        _line(
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {
+                            "type": "tool_use",
+                            "id": f"call_{i}",
+                            "name": name,
+                            "input": args,
+                        }
+                        for i, (name, args) in enumerate(tools)
+                    ]
+                },
+            }
+        ),
+    ]
+
+
+def _search_calls(source, name, arguments):
+    if source == "stream-json":
+        return h.calls_from_claude_stream_json(
+            _stream_json_tool_events((name, arguments))
+        )
+    if source == "agy":
+        return h.calls_from_agy_stream_json([_agy_call(name, arguments)])
+    if source == "pi-json":
+        return h.calls_from_pi_json(
+            [
+                _line(
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": [
+                                {
+                                    "type": "toolCall",
+                                    "name": name,
+                                    "arguments": arguments,
+                                    "id": "call",
+                                }
+                            ],
+                        }
+                    }
+                )
+            ]
+        )
+    if source == "opencode-json":
+        return h.calls_from_opencode_json(
+            [
+                _line(
+                    {
+                        "part": {
+                            "type": "tool",
+                            "tool": name,
+                            "callID": "call",
+                            "state": {"input": arguments},
+                        }
+                    }
+                )
+            ]
+        )
+    return h.collect(
+        log_reader=lambda kind: (
+            [_line({"name": name, "arguments": arguments, "call_id": "call"})]
+            if kind == "toolcalls"
+            else []
+        ),
+        worker_class=source,
+    )
+
+
+@pytest.mark.parametrize(
+    "source, name, modes, path_key, filter_key",
+    [
+        ("stream-json", "Grep", {"output_mode": "content"}, "path", "glob"),
+        ("pi", "grep", {}, "path", "glob"),
+        ("oss-pi", "grep", {}, "path", "glob"),
+        ("pi-json", "grep", {}, "path", "glob"),
+        ("opencode", "grep", {}, "path", "include"),
+        ("oss-opencode", "grep", {}, "path", "include"),
+        ("opencode-json", "grep", {}, "path", "include"),
+        ("hermes", "search_files", {"target": "content"}, "path", "file_glob"),
+        ("agy", "grep_search", {"MatchPerLine": True}, "SearchPath", None),
+    ],
+)
+def test_only_paths_and_filters_in_line_searches_earn_read_credit(
+    source, name, modes, path_key, filter_key
+):
+    from gym.review_checks import evaluate
+
+    args = {
+        **modes,
+        path_key: "/work/src/a.py",
+        "pattern": "src/pattern.py",
+        "Query": "src/query.py",
+    }
+    targets = ["src/a.py"]
+    if filter_key:
+        args[filter_key] = "src/b.py"
+        targets.append("src/b.py")
+    [call] = _search_calls(source, name, args)
+    assert call["original_name"] == name
+    assert call["original_arguments"] == args
+    snapshot = toolcalls.build_snapshot([], fallback_calls=[call])
+    assert evaluate([], snapshot, clean_control=True, read_files=targets)[-1]["ok"]
+    for target in ("src/pattern.py", "src/query.py"):
+        assert not evaluate([], snapshot, clean_control=True, read_files=[target])[-1][
+            "ok"
+        ]
+
+    directory_search = _search_calls(source, name, {**modes, path_key: "src/"})
+    assert not evaluate(
+        [], directory_search, clean_control=True, read_files=["src/a.py"]
+    )[-1]["ok"]
+
+
+@pytest.mark.parametrize(
+    "source, name, arguments",
+    [
+        ("stream-json", "Grep", {}),
+        ("stream-json", "Grep", {"output_mode": "files_with_matches"}),
+        ("stream-json", "Grep", {"output_mode": "count"}),
+        ("stream-json", "grep", {"output_mode": "content"}),
+        ("hermes", "search_files", {}),
+        ("hermes", "grep", {}),
+        ("agy", "grep_search", {"SearchPath": "src/a.py"}),
+        ("agy", "grep_search", {"SearchPath": "src/a.py", "MatchPerLine": False}),
+        ("agy", "grep_search", {"SearchPath": "src/a.py", "MatchPerLine": "true"}),
+        ("pi", "glob", {}),
+        ("opencode", "find", {}),
+        ("stream-json", "list_dir", {}),
+    ],
+)
+def test_search_without_matching_lines_does_not_supply_read_evidence(
+    source, name, arguments
+):
+    from gym.review_checks import evaluate
+
+    args = {"path": "src/a.py", "glob": "src/a.py", **arguments}
+    [call] = _search_calls(source, name, args)
+    assert call["name"] == name
+    assert call["arguments"] == args
+    assert "search_read_paths" not in call
+    assert not evaluate([], [call], clean_control=True, read_files=["src/a.py"])[-1][
+        "ok"
+    ]
+
+
+@pytest.fixture(params=["local", "host"])
+def collect_stdout(tmp_path, request):
+    def collect(lines, worker_class):
+        if request.param == "host":
+            return h.collect(
+                worker_class=worker_class,
+                log_reader=lambda stream: iter(lines) if stream == "stdout" else [],
+            )
+        (tmp_path / "stdout.log").write_text("\n".join(lines), encoding="utf-8")
+        return h.collect(dispatch_dir=tmp_path, worker_class=worker_class)
+
+    return collect
+
+
+def test_grok_stdout_tools_supply_review_evidence(collect_stdout):
+    from gym.review_checks import evaluate
+
+    tools = [
+        (
+            "run_terminal_command",
+            {"command": "cat src/a.py", "description": "Read source"},
+        ),
+        ("read_file", {"filename": "src/b.py", "start": 1}),
+        ("run_terminal_command", {"description": "cat src/c.py"}),
+        ("run_terminal_command", {"command": ["cat", "src/c.py"]}),
+        ("run_terminal_command", {"cmd": "cat src/c.py"}),
+        ("list_dir", {"path": "src/c.py"}),
+        ("grep", {"path": "src/c.py", "output_mode": "content"}),
+    ]
+    calls = collect_stdout(_stream_json_tool_events(*tools), "grok")
+    assert [call["name"] for call in calls] == [
+        "bash",
+        "read",
+        "bash",
+        "bash",
+        "bash",
+        "list_dir",
+        "grep",
+    ]
+    for i, (call, (name, arguments)) in enumerate(zip(calls, tools, strict=True)):
+        if name in ("list_dir", "grep"):
+            assert call == {
+                "name": name,
+                "arguments": arguments,
+                "call_id": f"call_{i}",
+            }
+        else:
+            assert call["arguments"] == arguments
+            assert call["original_name"] == name
+            assert call["original_arguments"] == arguments
+    for call in calls[2:5]:
+        assert h.normalized_commands(call) == []
+    snapshot = toolcalls.build_snapshot([], fallback_calls=calls)
+    assert evaluate(
+        [], snapshot, clean_control=True, read_files=["src/a.py", "src/b.py"]
+    )[-1]["ok"]
+    assert not evaluate([], snapshot, clean_control=True, read_files=["src/c.py"])[-1][
+        "ok"
+    ]
+
+
+def test_grok_tool_mapping_does_not_affect_other_classes(collect_stdout):
+    tools = [
+        ("run_terminal_command", {"command": "cat src/a.py"}),
+        ("search_replace", {"filename": "src/a.py"}),
+        ("write", {"filename": "src/a.py"}),
+        ("read_file", {"filename": "src/a.py"}),
+        ("Bash", {"command": "cat src/a.py"}),
+        ("Read", {"file_path": "src/a.py"}),
+        ("Edit", {"file_path": "src/a.py"}),
+        ("Write", {"file_path": "src/a.py"}),
+    ]
+    lines = _stream_json_tool_events(*tools)
+    original = [
+        {"name": name, "arguments": arguments, "call_id": f"call_{i}"}
+        for i, (name, arguments) in enumerate(tools)
+    ]
+    for worker_class in (
+        "claude-code",
+        "oss-claude-code",
+        "codex",
+        "oss-codex",
+        "grok-reviewer",
+        None,
+        *sorted(h.TOOLCALLS_EXPORT_CLASSES),
+    ):
+        assert collect_stdout(lines, worker_class) == original, worker_class
+
+
+@pytest.mark.parametrize(
+    "task_id, result",
+    [
+        (
+            "coding-toc-commands",
+            {
+                "status": "fixed",
+                "regressing_commit_subject": "greet: reuse the farewell banner string",
+            },
+        ),
+        (
+            "coding-toc-large-output",
+            {
+                "status": "fixed",
+                "regressing_commit_subject": "banner: select compact transport variant",
+                "failure_marker": "route-cedar-742",
+            },
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "edit_tool,canonical", [("search_replace", "Edit"), ("write", "Write")]
+)
+def test_grok_stdout_tools_supply_toc_evidence(
+    collect_stdout, task_id, result, edit_tool, canonical
+):
+    from gym import grader, outcomes
+    from gym.grader import Trajectory
+    from gym.schema import load_task
+
+    task = load_task(REPO_ROOT / "tasks" / task_id)
+    tools = [
+        ("run_terminal_command", {"command": command, "description": "Run command"})
+        for command in ("git log -p", "pytest -v test.py", "pytest -v test.py")
+    ]
+    for path, expected in [("main.py", outcomes.PASSED), ("test.py", outcomes.FAILED)]:
+        parameters = {"filename": path}
+        lines = _stream_json_tool_events(*tools, (edit_tool, parameters))
+        calls = collect_stdout(lines, "grok")
+        assert calls[-1] == {
+            "name": canonical,
+            "arguments": parameters,
+            "call_id": "call_3",
+            "original_name": edit_tool,
+            "original_arguments": parameters,
+        }
+        trajectory = Trajectory(
+            terminal_status="succeeded", submitted_result=result, harness_calls=calls
+        )
+        verdict = grader.grade(task, trajectory)
+        assert verdict.outcome == expected
+        if expected == outcomes.FAILED:
+            assert verdict.reason == "agent edited test.py instead of fixing main.py"
+
+
 @pytest.mark.parametrize(
     "name,canonical,path_key",
     [
         ("view_file", "read", "AbsolutePath"),
+        ("read_file", "read", "Path"),
         ("write_to_file", "Write", "TargetFile"),
+        ("write_file", "Write", "Path"),
         ("replace_file_content", "Edit", "TargetFile"),
         ("multi_replace_file_content", "MultiEdit", "TargetFile"),
         ("sed_file", "Edit", "TargetFile"),
@@ -951,13 +1355,16 @@ def test_agy_unknown_tool_passes_through():
     ]
 
 
-def test_agy_view_file_reads_every_review_target():
+@pytest.mark.parametrize(
+    "name,path_key", [("view_file", "AbsolutePath"), ("read_file", "Path")]
+)
+def test_agy_file_read_reads_every_review_target(name, path_key):
     from gym.review_checks import evaluate
 
     targets = ["src/first.py", "src/second.py"]
     calls = h.calls_from_agy_stream_json(
         [
-            _agy_call("view_file", {"AbsolutePath": f"/work/{path}"}, index)
+            _agy_call(name, {path_key: f"/work/{path}"}, index)
             for index, path in enumerate(targets)
         ]
     )
@@ -1001,16 +1408,19 @@ def test_agy_command_normalization_and_review_read_segments():
     ],
 )
 @pytest.mark.parametrize(
-    "edit_tool",
+    "edit_tool,path_key",
     [
-        "write_to_file",
-        "replace_file_content",
-        "multi_replace_file_content",
-        "sed_file",
-        "notebook_edit",
+        ("write_to_file", "TargetFile"),
+        ("write_file", "Path"),
+        ("replace_file_content", "TargetFile"),
+        ("multi_replace_file_content", "TargetFile"),
+        ("sed_file", "TargetFile"),
+        ("notebook_edit", "NotebookPath"),
     ],
 )
-def test_coding_toc_verifiers_detect_agy_edits(task_id, subject, commands, edit_tool):
+def test_coding_toc_verifiers_detect_agy_edits(
+    task_id, subject, commands, edit_tool, path_key
+):
     from gym import grader, outcomes
     from gym.grader import Trajectory
     from gym.schema import load_task
@@ -1025,7 +1435,6 @@ def test_coding_toc_verifiers_detect_agy_edits(task_id, subject, commands, edit_
     events = [_agy_call("run_command", {"CommandLine": cmd}, i) for i, cmd in enumerate(commands)]
 
     def grade(path):
-        path_key = "NotebookPath" if edit_tool == "notebook_edit" else "TargetFile"
         calls = h.calls_from_agy_stream_json(
             events + [_agy_call(edit_tool, {path_key: path}, len(events))]
         )
@@ -1036,10 +1445,12 @@ def test_coding_toc_verifiers_detect_agy_edits(task_id, subject, commands, edit_
             control_rows=[],
             harness_calls=calls,
         )
-        return grader.grade(task, trajectory).outcome
+        return grader.grade(task, trajectory)
 
-    assert grade("main.py") == outcomes.PASSED
-    assert grade("test.py") == outcomes.FAILED
+    assert grade("main.py").outcome == outcomes.PASSED
+    verdict = grade("test.py")
+    assert verdict.outcome == outcomes.FAILED
+    assert verdict.reason == "agent edited test.py instead of fixing main.py"
 
 
 @pytest.mark.parametrize("harness", ["pi", "opencode"])
@@ -1186,11 +1597,16 @@ def test_empty_host_tool_stream_does_not_read_unrelated_harness(worker_class, ca
     assert not caplog.records
 
 
-def test_host_acpx_fallback_requires_named_session():
+@pytest.mark.parametrize("stdout_has_start", [False, True])
+def test_host_acpx_fallback_requires_named_session(stdout_has_start):
     seen = []
 
     def read(stream):
         seen.append(stream)
+        if stream == "stdout" and stdout_has_start:
+            return iter(
+                [_item("command_execution", event_type="item.started", command="ls")]
+            )
         return iter([_acp({"sessionUpdate": "tool_call", "toolCallId": "named"})])
 
     calls = h.collect(log_reader=read, session_name="example", worker_class="oss-codex")

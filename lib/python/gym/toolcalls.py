@@ -26,6 +26,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from gym.harness_toolcalls import mark_stream_json_search_read
+
 
 def _row_get(row: Any, key: str) -> Any:
     """Read a column from a sqlite3.Row or a plain dict, defaulting to None."""
@@ -163,6 +165,8 @@ def build_snapshot(
     transcript_rows: list[Any],
     control_rows: list[Any] | None = None,
     fallback_calls: list[dict[str, Any]] | None = None,
+    *,
+    include_recovered_starts: bool = False,
 ) -> dict[str, Any]:
     """Assemble the BENCH_TOOLCALLS snapshot handed to the out-of-band verifier.
 
@@ -174,27 +178,46 @@ def build_snapshot(
 
     ``fallback_calls`` (``{"name", "arguments", "call_id"}`` in source order,
     from :mod:`gym.harness_toolcalls`) stand in only when the transcript rows
-    yield no call, so a run the ledger does see is graded exactly as before.
+    yield no call. Fallback calls recovered from a start event are included only
+    for graders that opt in. Ledger ``Grep`` calls use the same output mode as
+    stream-json.
     Calls may also carry optional ``original_name`` and ``original_arguments``
-    audit fields, retained in the snapshot. For agy, ``name`` can be a mapped
-    compatibility name (read/bash or Claude-cased edits); ``arguments`` retains
-    source keys and adds file_path/command aliases. The audit fields preserve
-    the unmodified harness name and arguments; unknown tools pass through.
+    audit fields, retained in the snapshot along with ``recovered_from`` and
+    ``search_read_paths``. A parser can map names to the shared file or shell
+    tools and add argument aliases. The audit fields preserve the unmodified
+    harness name and arguments.
     """
     calls = extract_tool_calls(transcript_rows)
+    for call in calls:
+        mark_stream_json_search_read(call)
     if not calls and fallback_calls:
+        eligible_calls = (
+            call
+            for call in fallback_calls
+            if isinstance(call, dict)
+            and call.get("name")
+            and (include_recovered_starts or call.get("recovered_from") != "item.started")
+        )
         calls = [
             {
                 **{
-                    key: call[key] for key in ("original_name", "original_arguments") if key in call
+                    key: call[key]
+                    for key in (
+                        "original_name",
+                        "original_arguments",
+                        "recovered_from",
+                        "search_read_paths",
+                    )
+                    if key in call
                 },
                 "ordinal": index,
                 "name": call.get("name"),
-                "arguments": call.get("arguments") if call.get("arguments") is not None else {},
+                "arguments": call.get("arguments")
+                if call.get("arguments") is not None
+                else {},
                 "call_id": call.get("call_id"),
             }
-            for index, call in enumerate(fallback_calls)
-            if isinstance(call, dict) and call.get("name")
+            for index, call in enumerate(eligible_calls)
         ]
     return {
         "calls": calls,

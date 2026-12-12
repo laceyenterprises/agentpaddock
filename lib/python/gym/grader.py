@@ -695,6 +695,7 @@ def _grade(
         trajectory.transcript_rows,
         trajectory.control_rows,
         fallback_calls=trajectory.harness_calls,
+        include_recovered_starts=task.id == "coding-toc-large-output" and task.task_version >= 3,
     )
     terminal_status = getattr(trajectory, "terminal_status", None)
     base = {

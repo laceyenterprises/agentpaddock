@@ -225,6 +225,7 @@ def _python_read_text(script):
 
 
 def _read_arguments(call):
+    yield from _strings(call.get("search_read_paths"))
     name = str(call.get("name", "")).lower().rsplit(".", 1)[-1]
     if name in ("read", "read_file", "readfile", "open_file", "get_file"):
         yield from _strings(call.get("arguments"))
@@ -304,7 +305,8 @@ def evaluate(
 ):
     """Return gv.check-compatible dicts; use ``record`` to emit them.
 
-    Only read-like tools and read command segments count as read evidence.
+    Read tools, read command segments and paths from line-returning searches
+    count as read evidence.
     Slack widens defect and tolerated windows, and decoy windows for findings
     without defect credit.
     Invalid author windows raise; malformed submissions fail a required check.

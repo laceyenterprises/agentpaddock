@@ -325,7 +325,15 @@
       "date": "2026-12-12",
       "kind": "grading",
       "excludes": null,
-      "summary": "docs-config-loader-keys moves to task_version 3, docs-cache-config and docs-gym-run-flags move to version 4, and docs-gym-baseline-keys, docs-retry-behavior-diff and docs-snapshot-new-command move to version 6. After the pattern checks, a missed required fact can be accepted only when judges from at least two different vendors all agree and each quotes the document verbatim. Every other check stays deterministic. Results record which facts the judges accepted. Grading is unchanged on a host with no judges configured. In the earlier version 5, docs-gym-baseline-keys accepted more ways to contrast the two key forms, describe the model suffix and negate migration, while requiring migration guidance for pinned models and rejecting claims that pinned keys stay bare or that unmodelled runs require migration. The version 5 retry task accepted more explanations of retry exhaustion and rejected claims that another attempt begins without a timeout.",
+      "summary": "docs-gym-baseline-keys and docs-retry-behavior-diff move to task_version 5. Baseline-key checks accept prose that contrasts the two key forms, describes the model suffix or negates migration with an interjection. They require pinned-side migration guidance and reject claims that pinned keys stay bare or that unmodelled comparisons require a migration. Retry checks accept exhausted-attempt explanations phrased with when, after or if and reject claims that another attempt starts unless a timeout occurs.",
+      "boundary": "Version-5 results form separate boards. Earlier results retain their original task versions and grades."
+    },
+    {
+      "id": "DOCSFACT-04",
+      "date": "2026-12-12",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "docs-config-loader-keys moves to task_version 3, docs-cache-config and docs-gym-run-flags move to version 4, and docs-gym-baseline-keys, docs-retry-behavior-diff and docs-snapshot-new-command move to version 6. After the pattern checks, a missed required fact can be accepted only when judges from at least two different vendors all agree and each quotes the document verbatim. Every other check stays deterministic. Results record which facts the judges accepted. Grading is unchanged on a host with no judges configured. In the earlier version 5, docs-gym-baseline-keys accepted more ways to contrast the two key forms, describe the model suffix and negate migration, while requiring migration guidance for pinned models and rejecting claims that pinned keys stay bare or that unmodelled runs require migration. The version 5 retry task accepted more explanations of retry exhaustion and rejected claims that another attempt begins without a timeout. Implemented under ticket DOCSFACT-03 (PR 113); the earlier entry of that id describes the version-5 change.",
       "boundary": "Earlier and newer versions of each task are not comparable. Saved submissions can be regraded under the new versions. Old results retain their original task versions and grades."
     },
     {
@@ -351,6 +359,38 @@
       "excludes": null,
       "summary": "The 2026-12-12 price table adds published short-context rates for GPT-6.2 Sol and GPT-6.2 Astra.",
       "boundary": "New eval-bench exports use the new table by default. Earlier exports keep their dated tables, and all shared rates are unchanged."
+    },
+    {
+      "id": "STARTEDCALL-01",
+      "date": "2026-12-12",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "coding-toc-large-output moves to task_version 3. For this task starting at version 3, a Codex stdout command whose start event was captured now counts even when its completion event, which also holds the command's full output, was too long to deliver.",
+      "boundary": "Earlier and newer versions of this task form separate boards. Other tasks still require completed events for Codex stdout evidence. Saved submissions can be regraded under the new version. Old results retain their original task versions and grades."
+    },
+    {
+      "id": "SEARCHREAD-01",
+      "date": "2026-12-12",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "A built-in search that returns matching lines now credits a target file named in its path or filter, like a shell grep. Searches returning only file names or counts and patterns that merely mention a file still earn nothing. A whole-file write through the newly mapped tool now counts as an edit in the coding-toc checks. coding-toc-commands moves to task_version 2 and coding-toc-large-output moves to version 3. hard-review-decoy-decision-replies moves to version 10 and hard-review-clean-long moves to version 7. hard-review-decoy-job-leases, hard-review-multi-defect-tool-calls, review-corrupt-refresh-checkpoint and review-rescue-local-tip move to version 6. hard-review-cross-file-v2, hard-review-multi-defect-outbox-v2, hard-review-multi-defect-tool-calls-v2, review-clean-retention-plan, review-publish-guard-order and review-stale-lock-recovery move to version 5. hard-review-cross-file, hard-review-multi-defect-outbox and review-retry-empty-page move to version 4.",
+      "boundary": "Earlier and newer versions of each task form separate boards. Saved submissions can be regraded under the new versions. Old results retain their original task versions and grades."
+    },
+    {
+      "id": "BEHINDWORD-01",
+      "date": "2026-12-12",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "coding-schema-behind-wording moves to task_version 2. The missing wording is now accepted when it names the differing word \"behind\", with or without the rest of the phrase. The handled wording, answers without that word and direct negations of \"behind\" fail.",
+      "boundary": "Earlier and newer versions of this task form separate boards. Saved submissions can be regraded under the new version. Old results retain their original task versions and grades."
+    },
+    {
+      "id": "STREAMTOOLMAP-01",
+      "date": "2026-12-12",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "The builder harness listed as unavailable in the standalone runner now uses the shared shell, read, edit and write tool names. A terminal call's string command can earn credit. The coding-toc test.py write checks also inspect cmd and argv lists.",
+      "boundary": "No task moves version. No results of this harness exist; other harnesses are unchanged."
     }
   ],
   "schema": "paddock-changelog/v1"

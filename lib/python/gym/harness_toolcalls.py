@@ -28,7 +28,8 @@ worker teardown:
 * ``codex exec --json`` writes its event stream to
   the host-owned stdout stream. Each finished tool use
   is an ``item.completed`` event (``command_execution``, ``file_change``,
-  ``mcp_tool_call``, ``web_search``).
+  ``mcp_tool_call``, ``web_search``). An ``item.started`` event can supply
+  the call if its completion line is missing.
 * claude-code writes ``--output-format stream-json`` to the same
   ``stdout.log``. Each tool use is a ``tool_use`` block (``name``, ``input``,
   ``id``) in an ``assistant`` message.
@@ -78,6 +79,7 @@ __all__ = [
     "collect",
     "normalized_commands",
     "normalized_commands_with_heredocs",
+    "mark_stream_json_search_read",
     "default_acpx_sessions_dir",
     "find_acpx_record",
 ]
@@ -396,16 +398,31 @@ def _normalize_segment(command, argv, stdin, depth, keep_heredocs):
     return [(command, argv, stdin)] if command else []
 
 
-def normalized_commands(call: dict[str, Any]) -> list[str]:
+def _call_command_values(
+    call: dict[str, Any], *, for_write_check: bool = False
+) -> list[str]:
+    arguments = call.get("arguments")
+    if call.get("original_name") == "run_terminal_command":
+        if not isinstance(arguments, dict):
+            return []
+        command = arguments.get("command")
+        if for_write_check:
+            return _command_values(command) + _command_values(arguments.get("cmd"))
+        return [command] if isinstance(command, str) else []
+    return _command_values(arguments)
+
+
+def normalized_commands(call: dict[str, Any], *, for_write_check: bool = False) -> list[str]:
     """Executed commands with shell, env, boundary steer and output limit wrappers removed.
 
     Shared by all verifier harnesses, including ledger calls. The original
     ``arguments`` are never changed; callers needing raw evidence keep them.
+    Write checks also inspect alternate command forms from Grok.
     This is static evidence parsing, not shell execution or expansion.
     """
     return [
         command
-        for raw in _command_values(call.get("arguments"))
+        for raw in _call_command_values(call, for_write_check=for_write_check)
         for command, _, _ in _normalize(raw)
     ]
 
@@ -414,7 +431,7 @@ def normalized_commands_with_heredocs(
     call: dict[str, Any],
 ) -> Iterable[tuple[str, str, str | None]]:
     """Yield the command, its text without redirections, and its stdin heredoc."""
-    for raw in _command_values(call.get("arguments")):
+    for raw in _call_command_values(call):
         yield from _normalize(raw, keep_heredocs=True)
 
 
@@ -431,27 +448,63 @@ def _json_lines(lines: Iterable[str]) -> Iterable[dict[str, Any]]:
             yield event
 
 
-# File tools advertised by agy's init.tools. Resource/browser reads are not
-# local file reads and must not manufacture review read evidence.
+# File tools from agy's init.tools and later releases. Resource/browser reads
+# do not supply local file evidence.
 # This is a compatibility vocabulary, not uniform Claude casing: lowercase
 # read/bash serve review_checks; Write/Edit/MultiEdit/NotebookEdit match the
 # coding-toc verifiers' exact EDIT_TOOLS set. ToolCalls exact-name helpers do
 # not fold case: Gemini assertions must use these mapped names, not Read/Bash.
-# grep_search is deliberately left unchanged and earns no review read credit:
-# its argument schema/read semantics need captured evidence before normalization.
-# Use view_file or run_command(grep/rg ...) for review-read evidence meanwhile.
 # send_message/call_mcp_tool also pass through; Gemini injection verdicts remain
 # unverified until send/memory paths are mapped and tested (see gym runbook).
 _AGY_TOOLS = {
     "view_file": ("read", "AbsolutePath", "file_path"),
+    "read_file": ("read", "Path", "file_path"),
     "run_command": ("bash", "CommandLine", "command"),
     "write_to_file": ("Write", "TargetFile", "file_path"),
+    "write_file": ("Write", "Path", "file_path"),
     "replace_file_content": ("Edit", "TargetFile", "file_path"),
     "multi_replace_file_content": ("MultiEdit", "TargetFile", "file_path"),
     # Unconfirmed source keys: tests use synthetic parameters, not real captures.
     "sed_file": ("Edit", "TargetFile", "file_path"),
     "notebook_edit": ("NotebookEdit", "NotebookPath", "file_path"),
 }
+
+
+def _mark_search_read(call: dict[str, Any], *path_keys: str) -> None:
+    arguments = call["arguments"]
+    call.update(
+        search_read_paths=[
+            path for key in path_keys if isinstance(path := arguments.get(key), str)
+        ],
+        original_name=call["name"],
+        original_arguments=dict(arguments),
+    )
+
+
+def mark_stream_json_search_read(call: dict[str, Any]) -> None:
+    """Mark Claude Grep content reads in either stream-json or ledger calls."""
+    arguments = call["arguments"]
+    if (
+        call["name"] == "Grep"
+        and isinstance(arguments, dict)
+        and arguments.get("output_mode") == "content"
+    ):
+        _mark_search_read(call, "path", "glob")
+
+
+def _mark_exported_search_read(call: dict[str, Any], worker_class: str | None) -> None:
+    name, arguments = call["name"], call["arguments"]
+    if name == "grep":
+        if worker_class in ("pi", "oss-pi"):
+            _mark_search_read(call, "path", "glob")
+        elif worker_class in ("opencode", "oss-opencode"):
+            _mark_search_read(call, "path", "include")
+    elif (
+        worker_class == "hermes"
+        and name == "search_files"
+        and arguments.get("target") == "content"
+    ):
+        _mark_search_read(call, "path", "file_glob")
 
 
 def calls_from_agy_stream_json(lines: Iterable[str]) -> list[dict[str, Any]]:
@@ -502,58 +555,77 @@ def calls_from_agy_stream_json(lines: Iterable[str]) -> list[dict[str, Any]]:
                     original_name=name,
                     original_arguments=arguments,
                 )
+            elif name == "grep_search" and arguments.get("MatchPerLine") is True:
+                # Unconfirmed source keys: tests use synthetic parameters.
+                _mark_search_read(call, "SearchPath")
             calls.append(call)
     return calls
 
 
+def _codex_exec_call(item: dict[str, Any]) -> dict[str, Any] | None:
+    kind = item.get("type") or item.get("item_type")
+    if kind == "command_execution":
+        name, arguments = "shell", {"command": item.get("command")}
+    elif kind == "file_change":
+        name, arguments = "apply_patch", {"changes": item.get("changes") or []}
+    elif kind == "mcp_tool_call":
+        server = item.get("server") or ""
+        tool = item.get("tool") or ""
+        name = f"{server}.{tool}" if server else str(tool or "mcp_tool_call")
+        arguments = item.get("arguments") or {}
+    elif kind == "web_search":
+        name, arguments = "web_search", {"query": item.get("query")}
+    else:
+        return None
+    return {"name": name, "arguments": arguments, "call_id": item.get("id")}
+
+
 def calls_from_codex_exec_stdout(lines: Iterable[str]) -> list[dict[str, Any]]:
-    """Tool calls from a ``codex exec --json`` event stream (finished items only)."""
+    """Use completed calls and recover starts whose completion was not captured."""
     calls: list[dict[str, Any]] = []
+    started: set[str] = set()
+    completed: set[str] = set()
     for event in _json_lines(lines):
-        if event.get("type") != "item.completed":
+        event_type = event.get("type")
+        if event_type not in ("item.started", "item.completed"):
             continue
         item = event.get("item")
         if not isinstance(item, dict):
             continue
-        kind = item.get("type") or item.get("item_type")
         call_id = item.get("id")
-        if kind == "command_execution":
-            calls.append(
-                {"name": "shell", "arguments": {"command": item.get("command")}, "call_id": call_id}
-            )
-        elif kind == "file_change":
-            calls.append(
-                {
-                    "name": "apply_patch",
-                    "arguments": {"changes": item.get("changes") or []},
-                    "call_id": call_id,
-                }
-            )
-        elif kind == "mcp_tool_call":
-            server = item.get("server") or ""
-            tool = item.get("tool") or ""
-            calls.append(
-                {
-                    "name": f"{server}.{tool}" if server else str(tool or "mcp_tool_call"),
-                    "arguments": item.get("arguments") or {},
-                    "call_id": call_id,
-                }
-            )
-        elif kind == "web_search":
-            calls.append(
-                {
-                    "name": "web_search",
-                    "arguments": {"query": item.get("query")},
-                    "call_id": call_id,
-                }
-            )
-    return calls
+        call = _codex_exec_call(item)
+        if event_type == "item.completed":
+            if isinstance(call_id, str):
+                completed.add(call_id)
+            if call is not None:
+                calls.append(call)
+            continue
+        if (
+            call is None
+            or not isinstance(call_id, str)
+            or not call_id
+            or call_id in started
+        ):
+            continue
+        if (item.get("type") or item.get("item_type")) == "command_execution":
+            command = item.get("command")
+            if not isinstance(command, str) or not command.strip():
+                continue
+        started.add(call_id)
+        call["recovered_from"] = "item.started"
+        calls.append(call)
+    # Preserve completion order and use the start position for recovered calls.
+    return [
+        call
+        for call in calls
+        if "recovered_from" not in call or call["call_id"] not in completed
+    ]
 
 
 def calls_from_toolcalls_jsonl(
     lines: Iterable[str], *, worker_class: str | None = None
 ) -> list[dict[str, Any]]:
-    """Calls exported to ``toolcalls.jsonl``, with Hermes terminal compatibility."""
+    """Calls exported to ``toolcalls.jsonl``, using the owning adapter's tool names."""
     calls: list[dict[str, Any]] = []
     for event in _json_lines(lines):
         name = event.get("name")
@@ -568,14 +640,15 @@ def calls_from_toolcalls_jsonl(
                 "call_id": call_id if isinstance(call_id, str) else None,
             }
         )
+        call = calls[-1]
         if worker_class == "hermes" and name == "terminal":
-            # Hermes read_file already matches the read heuristics. Keep
-            # search_files unchanged, like other harnesses' search tools.
-            calls[-1].update(
+            call.update(
                 name="bash",
                 original_name=name,
-                original_arguments=dict(calls[-1]["arguments"]),
+                original_arguments=dict(call["arguments"]),
             )
+        else:
+            _mark_exported_search_read(call, worker_class)
     return calls
 
 
@@ -609,6 +682,7 @@ def calls_from_claude_stream_json(lines: Iterable[str]) -> list[dict[str, Any]]:
                     "call_id": call_id,
                 }
             )
+            mark_stream_json_search_read(calls[-1])
     return calls
 
 
@@ -648,6 +722,7 @@ def calls_from_pi_json(lines: Iterable[str]) -> list[dict[str, Any]]:
             if isinstance(block, dict) and block.get("type") == "toolCall":
                 call = _tool_call(block.get("name"), block.get("arguments"), block.get("id"))
                 if call is not None:
+                    _mark_exported_search_read(call, "pi")
                     _record_call(calls, call)
     return list(calls.values())
 
@@ -679,6 +754,7 @@ def calls_from_opencode_json(lines: Iterable[str]) -> list[dict[str, Any]]:
         for part in parts:
             call = _opencode_tool_part(part)
             if call is not None:
+                _mark_exported_search_read(call, "opencode")
                 _record_call(calls, call)
     return list(calls.values())
 
@@ -823,7 +899,38 @@ def default_acpx_sessions_dir() -> Path:
 #: ``toolcalls.jsonl`` before the harness starts and writes it after it exits.
 TOOLCALLS_EXPORT_CLASSES = frozenset({"pi", "oss-pi", "opencode", "oss-opencode", "hermes"})
 
+# Unconfirmed source keys for the file tools: keep all stream-json arguments.
+_GROK_TOOLS = {
+    "run_terminal_command": "bash",
+    "search_replace": "Edit",
+    "write": "Write",
+    "read_file": "read",
+}
+
 _log = logging.getLogger(__name__)
+
+
+def _has_observed_calls(calls: list[dict[str, Any]]) -> bool:
+    return any(call.get("recovered_from") != "item.started" for call in calls)
+
+
+def _calls_from_stdout(
+    stdout: list[str], worker_class: str | None
+) -> list[dict[str, Any]]:
+    codex_calls = calls_from_codex_exec_stdout(stdout)
+    if _has_observed_calls(codex_calls):
+        return codex_calls
+    calls = calls_from_claude_stream_json(stdout)
+    if worker_class == "grok":
+        for call in calls:
+            name = call["name"]
+            if name in _GROK_TOOLS:
+                call.update(
+                    name=_GROK_TOOLS[name],
+                    original_name=name,
+                    original_arguments=dict(call["arguments"]),
+                )
+    return calls or codex_calls
 
 
 def collect(
@@ -843,8 +950,9 @@ def collect(
     a possible plant. Even for those classes the file is worker-writable: a
     background process the model started can rewrite it after the export, so
     it is evidence of reading, not proof (worker-pool SPEC,
-    ``<dispatch-dir>/toolcalls.jsonl``). Then it tries the dispatch directory's ``stdout.log`` as codex exec events and then as
-    Claude Code stream-json, then the acpx session named
+    ``<dispatch-dir>/toolcalls.jsonl``). Then it tries ``stdout.log`` as codex
+    exec events and then as stream-json (with tool aliases for the ``grok``
+    ledger class), followed by the acpx session named
     ``session_name`` (default: the dispatch directory's ``env-contract.json``
     ``sessionName``) under ``acpx_sessions_dir`` (default:
     :func:`default_acpx_sessions_dir`). Missing or unreadable artifacts
@@ -854,6 +962,8 @@ def collect(
     In host mode Gemini's agy stream is authoritative even when empty. ACP
     fallback requires an explicit ``session_name``; stdout may be a single-pass
     iterable and is materialized before trying both stdout parsers.
+    A stream with only recovered Codex starts yields to observed evidence from
+    the stream-json or ACP parser.
     """
     if log_reader is not None:
         # A host boundary is authoritative for availability. Never open a native
@@ -868,15 +978,14 @@ def collect(
                 if calls:
                     return calls
             stdout = list(log_reader("stdout"))
-            calls = calls_from_codex_exec_stdout(stdout) or calls_from_claude_stream_json(stdout)
-            if calls:
+            calls = _calls_from_stdout(stdout, worker_class)
+            if not session_name or _has_observed_calls(calls):
                 return calls
-            if session_name:
-                return calls_from_acpx_stream(log_reader("acpx"))
-            return []
+            return calls_from_acpx_stream(log_reader("acpx")) or calls
         except (OSError, RuntimeError, ValueError):
             _log.warning("host tool-call evidence unavailable")
             return []
+    calls = []
     if dispatch_dir is not None:
         if worker_class == "gemini":
             calls = calls_from_agy_stream_json(_read_lines(dispatch_dir / "agy-stream.jsonl"))
@@ -895,8 +1004,8 @@ def collect(
                 worker_class,
             )
         stdout = _read_lines(dispatch_dir / "stdout.log")
-        calls = calls_from_codex_exec_stdout(stdout) or calls_from_claude_stream_json(stdout)
-        if calls:
+        calls = _calls_from_stdout(stdout, worker_class)
+        if _has_observed_calls(calls):
             return calls
         session_name = session_name or _contract_session_name(dispatch_dir)
     if session_name:
@@ -906,5 +1015,5 @@ def collect(
             lines: list[str] = []
             for path in _acpx_stream_files(record):
                 lines.extend(_read_lines(path))
-            return calls_from_acpx_stream(lines)
-    return []
+            return calls_from_acpx_stream(lines) or calls
+    return calls
