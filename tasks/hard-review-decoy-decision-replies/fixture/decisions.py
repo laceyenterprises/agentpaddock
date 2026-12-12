@@ -162,22 +162,28 @@ class DecisionStore:
         return [row["threshold_minutes"] for row in rows]
 
     def prune_terminal(self, *, older_than: float) -> int:
-        """Delete terminal decisions (and their dispatch rows) answered before ``older_than``."""
+        """Delete terminal decisions, with their dispatch and page rows, older than the cutoff.
+
+        An answered decision whose answer was never dispatched is kept however
+        old it is: the replay path still has to deliver that answer.
+        """
         statuses = sorted(TERMINAL_STATUSES)
         marks = ", ".join("?" for _ in statuses)
         with self._conn:
-            self._conn.execute(
-                f"DELETE FROM dispatches WHERE decision_id IN"
-                f" (SELECT id FROM decisions WHERE status IN ({marks}) AND answered_at < ?)",
-                (*statuses, older_than),
-            )
-            self._conn.execute(
-                f"DELETE FROM page_outbox WHERE decision_id IN"
-                f" (SELECT id FROM decisions WHERE status IN ({marks}) AND answered_at < ?)",
-                (*statuses, older_than),
-            )
-            cursor = self._conn.execute(
-                f"DELETE FROM decisions WHERE status IN ({marks}) AND answered_at < ?",
-                (*statuses, older_than),
-            )
-        return cursor.rowcount
+            doomed = [
+                row["id"]
+                for row in self._conn.execute(
+                    f"SELECT id FROM decisions WHERE status IN ({marks}) AND answered_at < ?"
+                    f" AND (status != ? OR id IN (SELECT decision_id FROM dispatches))",
+                    (*statuses, older_than, ANSWERED_STATUS),
+                ).fetchall()
+            ]
+            deleted = 0
+            for start in range(0, len(doomed), 500):
+                batch = doomed[start : start + 500]
+                ids = ", ".join("?" for _ in batch)
+                self._conn.execute(f"DELETE FROM page_outbox WHERE decision_id IN ({ids})", batch)
+                self._conn.execute(f"DELETE FROM dispatches WHERE decision_id IN ({ids})", batch)
+                cursor = self._conn.execute(f"DELETE FROM decisions WHERE id IN ({ids})", batch)
+                deleted += cursor.rowcount
+        return deleted

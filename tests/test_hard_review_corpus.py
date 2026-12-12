@@ -332,7 +332,7 @@ def test_one_flagged_decoy_fails(manifest):
         assert grade(manifest, result).outcome == outcomes.PASSED
 
 
-@pytest.mark.parametrize("line_start,line_end", [(75, 75), (79, 79), (83, 86), (102, 102)])
+@pytest.mark.parametrize("line_start,line_end", [(83, 83), (87, 87), (91, 94), (110, 110)])
 def test_decision_replies_tolerates_dry_run_persistence(line_start, line_end):
     result = expected(DECISION_REPLIES)
     result["findings"] += [
@@ -361,8 +361,8 @@ def test_decision_replies_tolerates_dry_run_persistence(line_start, line_end):
 @pytest.mark.parametrize(
     "file,line_start,line_end",
     [
-        ("reconcile.py", 41, 44),
-        ("reconcile.py", 38, 38),
+        ("reconcile.py", 49, 52),
+        ("reconcile.py", 46, 46),
         ("replies.py", 85, 88),
         ("replies.py", 86, 88),
         ("replies.py", 92, 92),
@@ -600,7 +600,7 @@ NEEDLES = {
     },
     "hard-review-decoy-decision-replies": {
         ("replies.py", 71): "decision = store.get(decision_id)",
-        ("reconcile.py", 62): "if decision.id in receipts:",
+        ("reconcile.py", 70): "if decision.id in receipts:",
     },
     "hard-review-decoy-job-leases": {
         ("jobs.py", 111): "cursor = self.db.execute(",
@@ -1195,6 +1195,76 @@ def test_decision_replies_decoys_are_correct(fixture_module, tmp_path):
     store.raise_decision("open", "w", "q", now=0)
     assert store.prune_terminal(older_than=100) == 3
     assert [d.id for d in store.open_decisions()] == ["open"]
+
+
+def test_decision_replies_prune_keeps_undelivered_answers(fixture_module, tmp_path):
+    """pr.md replay contract: a pruned store never loses an answer the worker has not got."""
+    fixture_module("hard-review-decoy-decision-replies", "replies")
+    decisions = sys.modules["decisions"]
+    store = decisions.DecisionStore(str(tmp_path / "decisions.db"))
+    for name in ("undelivered", "delivered", "canceled", "fresh"):
+        store.raise_decision(name, "w", "q", now=0)
+        store.enqueue_page(name, 15, "overdue", now=1)
+    store.record_answer("undelivered", "yes", now=1)
+    store.record_answer("delivered", "yes", now=1)
+    store.record_dispatch("delivered", "r1", now=2)
+    store.cancel("canceled", now=1)
+    store.record_answer("fresh", "yes", now=500)
+
+    assert store.prune_terminal(older_than=100) == 2
+    assert store.get("undelivered").status == "answered"
+    assert [d.id for d in store.answered_undispatched()] == ["undelivered", "fresh"]
+    assert store.pages("undelivered") == [15]
+    assert store.get("delivered") is None
+    assert store.get("canceled") is None
+    assert store.dispatched("delivered") is None
+    assert store.pages("delivered") == store.pages("canceled") == []
+    assert store.get("fresh") is not None
+    # Once the answer is dispatched, the next prune removes it.
+    store.record_dispatch("undelivered", "r2", now=3)
+    assert store.prune_terminal(older_than=100) == 1
+    assert store.get("undelivered") is None
+    assert store.pages("undelivered") == []
+
+
+def test_decision_replies_prune_handles_many_rows(fixture_module, tmp_path):
+    fixture_module("hard-review-decoy-decision-replies", "replies")
+    decisions = sys.modules["decisions"]
+    store = decisions.DecisionStore(str(tmp_path / "decisions.db"))
+    for index in range(1200):
+        store.raise_decision(f"d{index}", "w", "q", now=0)
+        store.cancel(f"d{index}", now=1)
+    assert store.prune_terminal(older_than=100) == 1200
+    assert store.prune_terminal(older_than=100) == 0
+
+
+def test_decision_replies_failing_replay_does_not_block_the_rest(
+    fixture_module, tmp_path, caplog
+):
+    fixture_module("hard-review-decoy-decision-replies", "replies")
+    decisions = sys.modules["decisions"]
+    reconcile = importlib.import_module("reconcile")
+    store = decisions.DecisionStore(str(tmp_path / "decisions.db"))
+    for index, name in enumerate(("old", "mid", "new")):
+        store.raise_decision(name, f"worker-{name}", "q", now=0)
+        store.record_answer(name, f"answer-{name}", now=index + 1)
+    sent = []
+
+    def dispatch(worker, answer):
+        if worker == "worker-old":
+            raise ConnectionError("worker unreachable")
+        sent.append((worker, answer))
+        return f"r{len(sent)}"
+
+    with caplog.at_level("ERROR", logger=reconcile.LOGGER.name):
+        replayed = reconcile.reconcile_answered(store, tmp_path, dispatch, now=10)
+    assert replayed == ["mid", "new"]
+    assert sent == [("worker-mid", "answer-mid"), ("worker-new", "answer-new")]
+    assert any("old" in record.getMessage() for record in caplog.records)
+    # The failed decision stays undispatched, so the next tick retries it.
+    assert [d.id for d in store.answered_undispatched()] == ["old"]
+    assert reconcile.tick(store, tmp_path, dispatch, now=11)["replayed"] == 0
+    assert store.dispatched("old") is None
 
 
 def test_decision_replies_tolerated_gaps_are_real(fixture_module, tmp_path):
