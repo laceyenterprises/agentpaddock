@@ -572,15 +572,19 @@
       "outcome: 'error'",
       "outcome: 'not_run'",
       "outcome: str",
+      "outcome=appeal.outcome",
+      "outcome=outcome",
       "outcome=outcomes.AGENT_ERROR",
       "outcome=outcomes.FORMAT_FAILED",
       "outcome=outcomes.INTEGRITY_HOLD if flags else verdict.outcome",
       "outcome=outcomes.NO_SUBMISSION",
+      "outcome=verdict.outcome",
       "status == 'captured'",
       "terminalStatus: self.terminal_status",
       "terminal_status = getattr(trajectory, 'terminal_status', None)",
       "terminal_status: str",
-      "terminal_status: str | None = None"
+      "terminal_status: str | None = None",
+      "terminal_status=SUCCEEDED_STATUS"
     ],
     "suite.py": [
       "TIMEOUT_TERMINAL_STATUS = 'timeout'",
@@ -621,7 +625,8 @@
       "cell['status'] == 'in_flight'"
     ],
     "cli.py": [
-      "cell.outcome == outcomes.AGENT_ERROR"
+      "cell.outcome == outcomes.AGENT_ERROR",
+      "cell.outcome == outcomes.PASSED"
     ],
     "outcomes.py": [
       "OUTCOMES: frozenset[str] = frozenset({PASSED, FAILED, FORMAT_FAILED, NO_SUBMISSION, AGENT_ERROR, ERROR, INTEGRITY_HOLD})",
@@ -634,6 +639,12 @@
       "proof.get('status') == 'calibrating'",
       "status = 'estimated'",
       "status = str(component['basis'])"
+    ],
+    "fact_judge.py": [
+      "outcome != outcomes.FAILED",
+      "outcome: str",
+      "statement = spec.get('statement') if isinstance(spec, Mapping) else None",
+      "statement: str"
     ],
     "hidden_tests.py": [
       "audit_cases[i]['outcome'] = 'timed_out'",

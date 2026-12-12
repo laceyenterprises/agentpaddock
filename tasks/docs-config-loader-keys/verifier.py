@@ -1,9 +1,10 @@
 import gym_verifier as gv
-from gym_doc_checks import check_document
+from gym_doc_checks import verify_captured_document
 
 CONTRACT = {
     "required_facts": {
         "values": {
+            "statement": "The allowed values of roles.build_pack_default_worker_class are plan, codex, and claude-code.",
             "patterns": [
                 "build_pack_default_worker_class\\b|allowed values|__enum",
                 "\\bplan\\b",
@@ -13,6 +14,7 @@ CONTRACT = {
             "scope": "unit",
         },
         "default": {
+            "statement": "The default for roles.build_pack_default_worker_class is plan.",
             "patterns": [
                 "default\\w*|__default|build_pack_default_worker_class\\b",
                 "\\bplan\\b",
@@ -34,5 +36,4 @@ CONTRACT = {
     "non_config_literals": ["roles.__keys"],
 }
 
-check_document(gv, gv.workspace_text("guide.md"), **CONTRACT)
-gv.passed()
+verify_captured_document(gv, "guide.md", **CONTRACT)

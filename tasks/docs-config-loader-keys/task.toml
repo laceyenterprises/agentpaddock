@@ -1,5 +1,5 @@
 id = "docs-config-loader-keys"
-task_version = 2
+task_version = 3
 title = "Document config-loader-keys"
 suite = "docs"
 persona = "codex"

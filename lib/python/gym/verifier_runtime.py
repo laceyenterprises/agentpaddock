@@ -264,7 +264,12 @@ def check(name: str, ok: bool, reason: str | None = None, required: bool = True)
     _subchecks.append({"name": name, "ok": ok, "reason": reason, "required": required})
 
 
-def _emit(verdict: str, reason: str | None = None) -> None:
+def _emit(
+    verdict: str,
+    reason: str | None = None,
+    *,
+    fact_appeal: dict[str, Any] | None = None,
+) -> None:
     failed_required = [c for c in _subchecks if c["required"] and not c["ok"]]
     if verdict == "passed" and failed_required:
         verdict = "failed"
@@ -274,14 +279,16 @@ def _emit(verdict: str, reason: str | None = None) -> None:
         payload["reason"] = reason
     if _subchecks:
         payload["subchecks"] = _subchecks
+    if fact_appeal is not None:
+        payload["fact_appeal"] = fact_appeal
     sys.stdout.write(json.dumps(payload) + "\n")
     sys.stdout.flush()
     raise SystemExit(0)
 
 
-def passed() -> None:
+def passed(*, fact_appeal: dict[str, Any] | None = None) -> None:
     """Emit a passing verdict and exit."""
-    _emit("passed")
+    _emit("passed", fact_appeal=fact_appeal)
 
 
 def fail(reason: str) -> None:

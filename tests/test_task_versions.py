@@ -71,6 +71,17 @@ DIFF_SHOWN_WHOLE_CREDITED = frozenset(
 )
 # Advanced task_version when two staged diffs began showing notify.py and jobs.py whole (READEV-05).
 DIFF_SHOWS_MORE_FILES = frozenset({"hard-review-clean-long", "hard-review-decoy-job-leases"})
+# Every docs verifier now supports an appeal for missed required facts.
+DOCS_FACT_APPEALS = frozenset(
+    {
+        "docs-cache-config",
+        "docs-config-loader-keys",
+        "docs-gym-baseline-keys",
+        "docs-gym-run-flags",
+        "docs-retry-behavior-diff",
+        "docs-snapshot-new-command",
+    }
+)
 
 
 def tokens(text):
@@ -164,6 +175,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in DIFF_SHOWS_MORE_FILES)
         + (manifest.parent.name in DECOY_REPLIES_CALL_SITE_TOLERATED)
         + (manifest.parent.name in {"docs-gym-baseline-keys", "docs-retry-behavior-diff"})  # DOCSFACT-03
+        + (manifest.parent.name in DOCS_FACT_APPEALS)
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

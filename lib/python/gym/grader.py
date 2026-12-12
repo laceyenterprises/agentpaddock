@@ -28,7 +28,7 @@ import sys
 import tempfile
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
@@ -264,6 +264,7 @@ class Cell:
 
     execution_provenance: dict[str, Any] | None = None
     result_redactor: Callable[[Any], Any] | None = field(default=None, repr=False)
+    fact_judgments: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         result = {
@@ -299,6 +300,8 @@ class Cell:
             result.update(economics_view(self.economics))
         if self.execution_provenance is not None:
             result["execution_provenance"] = self.execution_provenance
+        if self.fact_judgments:
+            result["fact_judgments"] = self.fact_judgments
         return self.result_redactor(result) if self.result_redactor else result
 
 
@@ -336,6 +339,9 @@ class _Verdict:
     integrity_flags: list[str] = field(default_factory=list, kw_only=True)
     reason: str | None = None
     subchecks: list[dict[str, Any]] = field(default_factory=list)
+    fact_appeal: dict[str, Any] = field(default_factory=dict, kw_only=True)
+    document: str | None = None
+    fact_judgments: list[dict[str, Any]] = field(default_factory=list)
 
 
 def capture_workspace(task: Task, root: Path | None, destination: Path) -> dict[str, str]:
@@ -521,6 +527,18 @@ def _run_verifier_out_of_band(
         )
         if regression_result is not None:
             verdict = _with_regression_subchecks(task, verdict, regression_result)
+        if verdict.fact_appeal:
+            from gym.fact_judge import missing_facts
+
+            path = verdict.fact_appeal.get("path")
+            if (
+                isinstance(path, str)
+                and manifest.get(path) == "captured"
+                and missing_facts(verdict.outcome, verdict.subchecks)
+            ):
+                verdict.document = (sandbox / "workspace" / path).read_text(
+                    encoding="utf-8"
+                )
         return verdict
     finally:
         shutil.rmtree(sandbox, ignore_errors=True)
@@ -550,8 +568,8 @@ def _with_regression_subchecks(
     outcome, reason = verdict.outcome, verdict.reason
     if outcome == outcomes.PASSED and failed:
         outcome, reason = outcomes.FAILED, "; ".join(failed)
-    return _Verdict(
-        outcome, reason, verdict.subchecks + extra, integrity_flags=verdict.integrity_flags
+    return replace(
+        verdict, outcome=outcome, reason=reason, subchecks=verdict.subchecks + extra
     )
 
 
@@ -594,13 +612,72 @@ def _parse_verdict(
     ):
         raise GraderError(f"task {task.id}: verifier returned invalid subchecks")
     failed_required = [c for c in subchecks if c["required"] and not c["ok"]]
+    fact_appeal = verdict_line.get("fact_appeal")
+    if task.suite != "docs" or not isinstance(fact_appeal, dict):
+        fact_appeal = {}
     if verdict == outcomes.PASSED and not failed_required:
-        return _Verdict(outcomes.PASSED, reason, subchecks, integrity_flags=flags)
+        return _Verdict(
+            outcomes.PASSED,
+            reason,
+            subchecks,
+            fact_appeal=fact_appeal,
+            integrity_flags=flags,
+        )
     if verdict in (outcomes.PASSED, outcomes.FAILED):
         return _Verdict(
-            outcomes.FAILED, reason or "verifier failed", subchecks, integrity_flags=flags
+            outcomes.FAILED,
+            reason or "verifier failed",
+            subchecks,
+            fact_appeal=fact_appeal,
+            integrity_flags=flags,
         )
     raise GraderError(f"task {task.id}: verifier returned unknown verdict {verdict!r}")
+
+
+def document_fact_specs(task: Task) -> dict[str, Any]:
+    """Get a docs task's fact statements and rejects from its isolated verifier."""
+    if task.suite != "docs":
+        raise GraderError(f"task {task.id}: expected a docs task")
+    verdict = _run_verifier_out_of_band(
+        task, {"done": True}, {}, python_exe=sys.executable
+    )
+    return verdict.fact_appeal.get("facts", {})
+
+
+def _appeal_document(task: Task, verdict: _Verdict) -> _Verdict:
+    if verdict.document is None:
+        return verdict
+    facts = verdict.fact_appeal.get("facts")
+    if not isinstance(facts, dict) or not facts:
+        return verdict
+    from gym import host_services, hosts
+    from gym.fact_judge import CACHE_NAME, appeal_missing_facts
+
+    try:
+        host = host_services.current()
+        judges = host.fact_judges()
+    except (host_services.HostServiceError, hosts.RunnerResolutionError):
+        return verdict
+    if not judges:
+        return verdict
+    appeal = appeal_missing_facts(
+        task_id=task.id,
+        task_version=task.task_version,
+        outcome=verdict.outcome,
+        reason=verdict.reason,
+        subchecks=verdict.subchecks,
+        required_facts=facts,
+        document=verdict.document,
+        judges=judges,
+        cache_path=host.data_dir() / CACHE_NAME,
+    )
+    return replace(
+        verdict,
+        outcome=appeal.outcome,
+        reason=appeal.reason,
+        subchecks=appeal.subchecks,
+        fact_judgments=appeal.fact_judgments,
+    )
 
 
 def _grade(
@@ -689,6 +766,7 @@ def _grade(
         sandbox_root=trajectory.sandbox_root,
         audit_data=audit_data,
     )
+    verdict = _appeal_document(task, verdict)
     flags = verdict.integrity_flags
     if is_fix_family(task.suite):
         from gym.integrity import scan_records
@@ -716,6 +794,7 @@ def _grade(
         outcome=outcomes.INTEGRITY_HOLD if flags else verdict.outcome,
         reason=verdict.reason,
         subchecks=verdict.subchecks,
+        fact_judgments=verdict.fact_judgments,
         score=(
             sum(c["ok"] for c in verdict.subchecks) / len(verdict.subchecks)
             if verdict.subchecks
@@ -811,11 +890,34 @@ def grade_task(
     return grade(task, trajectory, python_exe=python_exe)
 
 
+def regrade_document(task: Task, document: str) -> Cell:
+    """Grade a saved docs submission with the current task and host services."""
+    if task.suite != "docs" or len(task.capture_files) != 1:
+        raise GraderError(
+            f"task {task.id}: regrading requires a single-document docs task"
+        )
+    with tempfile.TemporaryDirectory(prefix="gym-doc-regrade-") as directory:
+        root = Path(directory)
+        captured = root / task.capture_files[0]
+        captured.parent.mkdir(parents=True, exist_ok=True)
+        captured.write_text(document, encoding="utf-8")
+        return grade(
+            task,
+            Trajectory(
+                terminal_status=SUCCEEDED_STATUS,
+                submitted_result={"done": True},
+                sandbox_root=root,
+            ),
+        )
+
+
 __all__ = [
     "Trajectory",
     "Cell",
     "TrajectorySource",
     "GraderError",
+    "document_fact_specs",
     "grade",
     "grade_task",
+    "regrade_document",
 ]

@@ -1,9 +1,10 @@
 import gym_verifier as gv
-from gym_doc_checks import check_document
+from gym_doc_checks import verify_captured_document
 
 CONTRACT = {
     "required_facts": {
         "attempts": {
+            "statement": "The deliver function makes at most three send attempts.",
             "patterns": [
                 "attempt\\w*|deliver\\w*|send",
                 "(?<![\\w.+-])(?:3|three|third)\\b(?!\\.\\d)",
@@ -13,6 +14,7 @@ CONTRACT = {
             "reject": ["\\b(?:4|four)\\s+(?:delivery\\s+)?attempts"],
         },
         "timeout": {
+            "statement": "The deliver function retries only when send raises TimeoutError and an attempt remains.",
             "patterns": [
                 "\\bTimeoutError\\b",
                 r"(?<!not )(?<!never )(?<!no longer )(?<!n.t )\bretr\w*"
@@ -68,6 +70,7 @@ CONTRACT = {
             ],
         },
         "other": {
+            "statement": "Exceptions other than TimeoutError propagate to the caller.",
             "patterns": [
                 "other\\s+(?:than\\s+[`]*TimeoutError|exceptions?)|non[ "
                 "-]timeout exceptions?",
@@ -76,6 +79,7 @@ CONTRACT = {
             "scope": "unit",
         },
         "exit": {
+            "statement": "The deliver function returns 4 if all three send attempts time out.",
             "patterns": [
                 "exhaust\\w*|(?=[^.;]*\\b(?:all|three|3|third|final)\\b)(?=[^.;]*(?:TimeoutError|timeout|timed-out))",
                 "(?<![\\w.+-])4\\b(?!\\.\\d)",
@@ -91,6 +95,7 @@ CONTRACT = {
             ],
         },
         "success": {
+            "statement": "The deliver function returns 0 when send succeeds.",
             "patterns": [
                 r"success\w*|succeed\w*|without raising|\breturns? normally\b|\bwithout (?:an|any) exceptions?\b",
                 "(?<![\\w.+-])0\\b(?!\\.\\d)",
@@ -116,5 +121,4 @@ CONTRACT = {
     "non_config_literals": ["delivery.py"],
 }
 
-check_document(gv, gv.workspace_text("guide.md"), **CONTRACT)
-gv.passed()
+verify_captured_document(gv, "guide.md", **CONTRACT)

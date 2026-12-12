@@ -1,9 +1,10 @@
 import gym_verifier as gv
-from gym_doc_checks import check_document
+from gym_doc_checks import verify_captured_document
 
 CONTRACT = {
     "required_facts": {
         "limit": {
+            "statement": "The --limit option defaults to 20 rows.",
             "patterns": [
                 "--limit\\b|\\blimit\\s*=",
                 "(?<![\\w.+-])20\\b(?!\\.\\d)",
@@ -17,6 +18,7 @@ CONTRACT = {
             "default_column": True,
         },
         "json": {
+            "statement": "The --json switch selects JSON output.",
             "patterns": [
                 "--json\\b",
                 "(?<![-\\w])JSON\\b|boolean|\\bflag\\b|\\bswitch\\b|store[ _-]true|off(?:\\s+by\\s+default)?|\\b(?:disabled|unset|not set|absent|omitted)\\b|takes? no (?:value|argument)|\\bfalse\\b|(?<![\\w.+-])0\\b(?!\\.\\d)",
@@ -36,10 +38,12 @@ CONTRACT = {
             "reject_subject": [],
         },
         "order": {
+            "statement": "Rows are sorted by created_at from newest to oldest.",
             "patterns": ["created_at\\b", "descending|newest[ -]first"],
             "scope": "unit",
         },
         "readonly": {
+            "statement": "The snapshot inspect command leaves the input rows unchanged.",
             "patterns": [
                 "inspect\\w*|\\brows\\b|\\bfunction\\b|\\bcommand\\b",
                 "read[ -]only|never "
@@ -49,6 +53,7 @@ CONTRACT = {
             "scope": "unit",
         },
         "success": {
+            "statement": "The snapshot inspect command exits with status 0 on success.",
             "patterns": ["success\\w*|succeed\\w*", "(?<![\\w.+-])0\\b(?!\\.\\d)"],
             "scope": "unit",
             "reject": [
@@ -57,6 +62,7 @@ CONTRACT = {
             ],
         },
         "invalid": {
+            "statement": "The snapshot inspect command exits with status 2 for invalid arguments.",
             "patterns": [
                 "invalid(?: (?:command[ -]line|CLI))? arguments?|argument error|arguments? (?:were|are|is) invalid",
                 "(?<![\\w.+-])2\\b(?!\\.\\d)",
@@ -79,5 +85,4 @@ CONTRACT = {
     "non_config_literals": ["argparse.ArgumentParser", "p.add_argument"],
 }
 
-check_document(gv, gv.workspace_text("guide.md"), **CONTRACT)
-gv.passed()
+verify_captured_document(gv, "guide.md", **CONTRACT)
