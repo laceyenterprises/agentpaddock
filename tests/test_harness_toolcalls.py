@@ -1322,3 +1322,69 @@ def test_provider_line_limit_discards_whole_record_and_recovers(tmp_path, monkey
         assert list(health._lines()) == expected
     assert health.pending == b""
     assert not health.discarding
+
+
+_HOST_PATH = h.HOST_PATH_PLACEHOLDER
+_WRAPPED = (
+    f"{_HOST_PATH}/zsh -lc '{_HOST_PATH}/python3.14 {_HOST_PATH}/boundary_steer.py "
+    f"--policy {_HOST_PATH}/policy.json --shell \"$0\" --command '\"'cat pr.md; cat change.diff'\""
+)
+
+
+def _heredoc_commands(command):
+    call = {"name": "bash", "arguments": {"command": command}}
+    return list(h.normalized_commands_with_heredocs(call))
+
+
+def test_redacted_path_placeholder_is_part_of_its_word():
+    assert [c for c, _, _ in _heredoc_commands(_WRAPPED)] == ["cat pr.md", "cat change.diff"]
+    assert [c for c, _, _ in _heredoc_commands(f"cat {_HOST_PATH}/alerts.py")] == [
+        f"cat {_HOST_PATH}/alerts.py"
+    ]
+    # The plain path never stripped redirections and agrees.
+    call = {"name": "bash", "arguments": {"command": _WRAPPED}}
+    assert list(h.normalized_commands(call)) == ["cat pr.md", "cat change.diff"]
+
+
+def test_hash_after_redacted_path_placeholder_is_part_of_its_word():
+    command = f"echo {_HOST_PATH}#tag; cat a.py"
+    call = {"name": "bash", "arguments": {"command": command}}
+    expected = [f"echo {_HOST_PATH}#tag", "cat a.py"]
+    assert list(h.normalized_commands(call)) == expected
+    assert _heredoc_commands(command) == [(part, part, None) for part in expected]
+
+
+@pytest.mark.parametrize("redirect", ["<", "0<"])
+def test_unspaced_redacted_input_redirect_keeps_following_lines(redirect):
+    header = f"cat {redirect}{_HOST_PATH}/a.py"
+    assert _heredoc_commands(f"{header}\ncat b.py") == [
+        (header, "cat", None),
+        ("cat b.py", "cat b.py", None),
+    ]
+
+
+def test_bare_redacted_input_redirect_keeps_pipeline():
+    header = f"cat <{_HOST_PATH}"
+    assert _heredoc_commands(f"{header} | head") == [
+        (header, "cat", None),
+        ("head", "head", None),
+    ]
+
+
+def test_redactions_beside_real_redirections_are_still_stripped():
+    assert _heredoc_commands(f"cat a.py > {_HOST_PATH}/out.txt") == [
+        (f"cat a.py > {_HOST_PATH}/out.txt", "cat a.py", None)
+    ]
+    assert _heredoc_commands(f"cat < {_HOST_PATH}/a.py")[0][1] == "cat"
+    assert _heredoc_commands("cat < a.py")[0][1] == "cat"
+    assert _heredoc_commands(f"cat {_HOST_PATH}/a.py > out.txt")[0][1] == f"cat {_HOST_PATH}/a.py"
+    command = f"cat {_HOST_PATH}/a.py <<'EOF'\nbody\nEOF"
+    assert _heredoc_commands(command) == [(command.split("\n")[0], f"cat {_HOST_PATH}/a.py", "body")]
+    assert _heredoc_commands("cat <<host-path\nbody\nhost-path") == [
+        ("cat <<host-path", "cat", "body")
+    ]
+    header = f"cat <<<{_HOST_PATH}"
+    assert _heredoc_commands(f"{header}\ncat b.py") == [
+        (header, "cat", None),
+        ("cat b.py", "cat b.py", None),
+    ]

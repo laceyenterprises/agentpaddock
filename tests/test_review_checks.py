@@ -1,9 +1,11 @@
 import ast
+import json
 import re
 import shlex
 from pathlib import Path
 
 import pytest
+from gym.toolcalls import build_snapshot
 from gym.review_checks import evaluate, CATEGORIES, result_schema_snippet, _read_arguments
 
 WINDOW = dict(file="src/store.py", line_start=10, line_end=12)
@@ -678,3 +680,104 @@ def test_declared_diff_shows_whole_matches_the_fixture(task):
     declared = declared_kwargs(task / "verifier.py").get("diff_shows_whole", [])
     targets = set(declared_kwargs(task / "verifier.py")["read_files"])
     assert sorted(declared) == sorted(shown_whole(task) & targets)
+
+
+# A host may redact absolute paths in tool-call evidence to ``<host-path>``.
+HP = "<host-path>"
+FIVE = ("alerts.py", "digest.py", "notify.py", "notifyctl.py", "quiet_hours.py")
+
+
+def wrapped(body):
+    """A shell call wrapped with absolute interpreter paths, as a redacting host sends it."""
+    return (
+        f"{HP}/zsh -lc '{HP}/python3.14 {HP}/boundary_steer.py "
+        f"--policy {HP}/policy.json --shell \"$0\" --command '\"'{body}'\""
+    )
+
+
+def read_credit(command, files):
+    call = {"name": "bash", "arguments": {"command": command}}
+    return {
+        path
+        for path in files
+        if evaluate([], [call], clean_control=True, read_files=[path])[-1]["ok"]
+    }
+
+
+def test_redacted_wrapper_credits_the_files_it_reads():
+    command = wrapped("cat pr.md; cat change.diff")
+    assert read_credit(command, ["pr.md", "change.diff", "src/store.py"]) == {
+        "pr.md",
+        "change.diff",
+    }
+
+
+def test_redacted_wrapper_credits_every_file_of_a_for_loop():
+    body = "for f in " + " ".join(FIVE) + '; do nl -ba "$f"; done'
+    assert read_credit(wrapped(body), list(FIVE) + ["other.py"]) == set(FIVE)
+
+
+@pytest.mark.parametrize(
+    "command", [f"cat {HP}/alerts.py", f"sed -n 1,80p {HP}/alerts.py", f"cat {HP}/alerts.py | head"]
+)
+def test_redacted_path_operand_credits_the_file(command):
+    assert read_credit(command, ["alerts.py", "digest.py"]) == {"alerts.py"}
+
+
+@pytest.mark.parametrize(
+    "command, expected",
+    [
+        ("cat a.py > out.txt", {"a.py"}),
+        (f"cat a.py > {HP}/out.txt", {"a.py"}),
+        (f"cat a.py 2>{HP}/err.txt", {"a.py"}),
+        # The raw command text is credited as before, redirection target included.
+        ("cat a.py > b.py", {"a.py", "b.py"}),
+        (f"cat a.py >> {HP}/b.py", {"a.py", "b.py"}),
+        (f"echo hi > {HP}/b.py", set()),
+        (f"cat < {HP}/a.py", {"a.py"}),
+        (f"cat <{HP}/a.py\ncat b.py", {"a.py", "b.py"}),
+        (f"cat 0<{HP}/a.py\ncat b.py", {"a.py", "b.py"}),
+        (f"cat <{HP} | head\ncat b.py", {"b.py"}),
+        ("cat < a.py", {"a.py"}),
+    ],
+)
+def test_real_redirections_keep_their_treatment_beside_a_placeholder(command, expected):
+    assert read_credit(command, ["a.py", "b.py"]) == expected
+
+
+def test_redacted_heredoc_body_keeps_its_treatment():
+    command = f"{HP}/python3.14 - <<'PY'\nprint(open('alerts.py').read())\nPY"
+    assert read_credit(command, ["alerts.py", "digest.py"]) == {"alerts.py"}
+    command = f"cat > {HP}/note.md <<'EOF'\nalerts.py\nEOF"
+    assert read_credit(command, ["alerts.py"]) == set()
+
+
+def test_live_snapshot_with_redacted_paths_earns_read_credit():
+    """Replay of transcript rows through build_snapshot, the verifier's real input."""
+    commands = [
+        wrapped("cat pr.md; cat change.diff"),
+        wrapped("for f in " + " ".join(FIVE) + '; do nl -ba "$f"; done'),
+    ]
+    rows = [
+        {
+            "ordinal": ordinal,
+            "event_type": "tool_call",
+            "tool_metadata_json": json.dumps(
+                {"tool_calls": [{"id": f"c{ordinal}", "name": "bash", "arguments": {"command": c}}]}
+            ),
+        }
+        for ordinal, c in enumerate(commands, start=1)
+    ]
+    snapshot = build_snapshot(rows)
+    assert [c["arguments"]["command"] for c in snapshot["calls"]] == commands
+    result = evaluate(
+        [],
+        snapshot,
+        clean_control=True,
+        read_files=["pr.md", "change.diff", *FIVE],
+    )
+    assert next(c for c in result if c["name"] == "read_evidence")["ok"]
+    # Dropping the loop call leaves the five targets unread.
+    partial = build_snapshot(rows[:1])
+    result = evaluate([], partial, clean_control=True, read_files=["pr.md", *FIVE])
+    assert not next(c for c in result if c["name"] == "read_evidence")["ok"]

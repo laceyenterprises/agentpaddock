@@ -263,6 +263,14 @@
       "excludes": null,
       "summary": "hard-review-decoy-decision-replies moved to task_version 8. Pruning no longer drops answered decisions whose answer was never dispatched, and one failing replay no longer blocks the replays behind it. Reviews that reported those two gaps inside decoy windows are no longer charged decoy hits, because the staged code is now correct there and the decoys are pure again.",
       "boundary": "Version 8 replaces version 7. Version-7 and earlier results keep their original versions and are not regraded or excluded. The race stays off the calendar until version-8 results are published."
+    },
+    {
+      "id": "READEV-04",
+      "date": "2026-12-11",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "No task_version changes. Read evidence again credits shell calls containing redacted path placeholders. A host may replace an absolute path in tool-call evidence with <host-path>; since READEV-02 the command parser read that placeholder as a pair of redirections, so a wrapped shell call (an absolute interpreter path around the command) was never unwrapped and earned no read credit. The placeholder now stays part of the word it is in; real redirections and heredocs are treated as before. Credit is only added: no earlier passing read is lost.",
+      "boundary": "No task moves version; READEV-04 restores the credit the READEV-02 and READEV-03 versions were meant to give. Runs graded while the regression was live are regraded from saved evidence."
     }
   ],
   "schema": "paddock-changelog/v1"
