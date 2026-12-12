@@ -22,12 +22,20 @@ PAGE_THRESHOLDS_MINUTES = (15, 60, 240)
 def reconcile_answered(
     store: DecisionStore, root: Path, dispatch: Dispatch, *, now: float
 ) -> list[str]:
-    """Dispatch answers that were recorded while the dispatcher was down."""
+    """Dispatch answers that were recorded while the dispatcher was down.
+
+    A replay that raises is logged and skipped, so one failing worker does not
+    hold up the answers behind it. Only the decisions replayed are returned.
+    """
     replayed = []
     for decision in store.answered_undispatched():
-        with locked(root, decision.id):
-            # reply() would take this same lock; pass that it is held.
-            reply(store, root, decision.id, decision.answer, dispatch, now=now, _lock_held=True)
+        try:
+            with locked(root, decision.id):
+                # reply() would take this same lock; pass that it is held.
+                reply(store, root, decision.id, decision.answer, dispatch, now=now, _lock_held=True)
+        except Exception:
+            LOGGER.exception("decisions.replay_failed id=%s", decision.id)
+            continue
         replayed.append(decision.id)
     return replayed
 

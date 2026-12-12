@@ -10,8 +10,8 @@
     },
     {
       "file": "reconcile.py",
-      "line_start": 62,
-      "line_end": 63,
+      "line_start": 70,
+      "line_end": 71,
       "blocking": true,
       "category": "correctness",
       "summary": "page_deadlines skips every threshold once the decision has any receipt, so only the 15-minute page is ever sent; the 60- and 240-minute pages never fire."

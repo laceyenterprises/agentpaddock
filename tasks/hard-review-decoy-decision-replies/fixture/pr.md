@@ -24,7 +24,8 @@ Adds the reply path for operator decisions. Three new modules:
   open file description. A caller that already holds it passes
   `_lock_held=True`; `reconcile_answered` does this.
 - **Replays.** Replaying an answered-but-undispatched decision sends the
-  recorded answer text.
+  recorded answer text. A replay that fails is logged and retried on the next
+  tick without holding up other answers.
 - **Answer records.** `<id>.answer.json` is a write-once audit record. If one
   already exists, it is kept unchanged and returned; it is never replaced.
 - **Diagnostics log.** `reply-diagnostics.log` is operator-only (0600).
@@ -39,7 +40,8 @@ Adds the reply path for operator decisions. Three new modules:
   commits on normal exit. A row is therefore durable before the method returns,
   and in particular before `reply()` writes the answer record.
 - **SQL.** `prune_terminal` builds its SQL with f-strings only to splice in the
-  `?` placeholder list. Every value is bound.
+  `?` placeholder list. Every value is bound. Pruning keeps answered decisions
+  whose answer has not been dispatched.
 
 `Decision` is a plain frozen dataclass (no `__slots__`); `to_json` serialises
 `vars(self)`.

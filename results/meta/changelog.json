@@ -255,6 +255,14 @@
       "excludes": null,
       "summary": "Ten review tasks advance one task_version. Read evidence now credits a target file the task's staged diff shows in full when the run read that diff (change.diff). Each task declares those files in its verifier, and a test recomputes the list from the fixture diff so it cannot go stale. Files the diff shows only partly still need their own read. The diff sections for notify.py and jobs.py already match git diff -U3, which leaves out one line and two lines between their hunks, so they are unchanged and those two files still need their own read. Credit is only added: no earlier passing read is lost.",
       "boundary": "hard-review-decoy-decision-replies moves from version 6 to 7; hard-review-clean-long, hard-review-multi-defect-tool-calls, review-corrupt-refresh-checkpoint and review-rescue-local-tip move from version 4 to 5; hard-review-decoy-job-leases, hard-review-multi-defect-outbox-v2, hard-review-multi-defect-tool-calls-v2, review-clean-retention-plan and review-publish-guard-order move from version 3 to 4. Earlier results keep their original versions and are not regraded in place or pooled with the new versions; the races leave the calendar until results are published at the new versions."
+    },
+    {
+      "id": "DECOYREPLIES-04",
+      "date": "2026-12-11",
+      "kind": "task",
+      "excludes": null,
+      "summary": "hard-review-decoy-decision-replies moved to task_version 8. Pruning no longer drops answered decisions whose answer was never dispatched, and one failing replay no longer blocks the replays behind it. Reviews that reported those two gaps inside decoy windows are no longer charged decoy hits, because the staged code is now correct there and the decoys are pure again.",
+      "boundary": "Version 8 replaces version 7. Version-7 and earlier results keep their original versions and are not regraded or excluded. The race stays off the calendar until version-8 results are published."
     }
   ],
   "schema": "paddock-changelog/v1"
