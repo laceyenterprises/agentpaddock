@@ -98,9 +98,14 @@ _ENV = re.compile(
     r"^(?:(?:\S*/)?env\s+|[A-Za-z_][A-Za-z0-9_]*="
     r"""(?:[^\s'"\\]|\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*")*\s+)"""
 )
+# A host may redact an absolute path in tool-call evidence to this placeholder
+# before grading. It stands in for a path prefix, so it is part of the word it
+# sits in; its angle brackets are not a redirection.
+HOST_PATH_PLACEHOLDER = "<host-path>"
 _REDIRECTION = re.compile(
     r"(?P<fd>[0-9]*)(?P<operator><<<|<<-|<<|<&|<>|<|&>>?|>>|>&|>\|?)[ \t]*(?!#)"
-    r"""(?P<target>(?:[^\s;|&<>()'"\\]|\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*")+)"""
+    r"(?P<target>(?:" + re.escape(HOST_PATH_PLACEHOLDER) + r"|"
+    r"""[^\s;|&<>()'"\\]|\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*")+)"""
 )
 _SHELL_PARENS = re.compile(r"""\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|[()]""")
 _STDIN_SHELL_LONG_OPTIONS = {"--login", "--noprofile", "--norc", "--posix"}
@@ -232,6 +237,9 @@ def _shell_segments(command: str, keep_heredocs: bool) -> list[tuple[str, str, s
         elif char == "#" and word_start:
             finish(i)
             comment = True
+        elif keep_heredocs and command.startswith(HOST_PATH_PLACEHOLDER, i):
+            skip_until = i + len(HOST_PATH_PLACEHOLDER)
+            word_start = False
         elif (
             keep_heredocs
             and (char in "<>&" or word_start and char in "0123456789")
