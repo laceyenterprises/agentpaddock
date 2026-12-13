@@ -558,9 +558,9 @@ def grading_mismatches(
 ) -> list[str]:
     """Compare published eval-bench verdicts and grading flags with the export."""
     exports = (
-        [_eval_bench_export(reports)]
-        if reports.is_file()
-        else [raw for _, raw in _registered_exports(reports)]
+        [raw for _, raw in _registered_exports(reports)]
+        if reports.is_dir()
+        else [_eval_bench_export(reports)]
     )
     latest = _latest_gradings(exports)
     mismatches = []
@@ -663,7 +663,10 @@ def _refresh_gradings(
         current["excludedBecause"] = excluded_because(
             current["verdict"], incoming["excludedBecause"]
         )
-        if grading.window_limited is not None:
+        if (
+            grading.window_limited is not None
+            and grading.window_limited != current.get("windowLimited", False)
+        ):
             current["windowLimited"] = grading.window_limited
         records[run_id] = current
     configs.update(builder.configs)

@@ -407,6 +407,14 @@
       "excludes": null,
       "summary": "hard-review-multi-defect-tool-calls-v2 moves to task_version 7. The change description promises to decode assistant tool-call history, but non-tool and streaming requests skip that step. The tool schema check also lets null properties through. Reports of either gap are optional and no longer count as false blocking findings. The required defects, decoys and budgets stay the same. The only possible change to a required check's pass or fail status is a failed precision check becoming a pass.",
       "boundary": "Earlier and newer versions of this task are not comparable. Saved submissions can be regraded under the new version. Old results retain their original task versions."
+    },
+    {
+      "id": "GRADING-FINDINGS-01",
+      "date": "2026-12-13",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "docs-gym-baseline-keys and docs-retry-behavior-diff move to task_version 7. The checks accept accurate migration contrasts and conditional retry limits, and reject contradictory baseline-key and retry guidance. Review grading prefers eligible findings outside tolerated windows when matching equally decoy-prone findings. hard-review-cross-file-v2 and review-stale-lock-recovery move to version 7, hard-review-multi-defect-tool-calls and hard-review-multi-defect-tool-calls-v2 move to version 8, and hard-review-decoy-decision-replies moves to version 12. The second tool-calls task also accepts reports of the null-properties gap at the staged XML parser. The streaming tolerance also covers wrong-category findings near the required streaming defect. Those findings carry no precision penalty and earn no recall credit.",
+      "boundary": "Scores compare only within the same task version. Saved submissions can be regraded using the new versions. Published results retain their recorded versions."
     }
   ],
   "schema": "paddock-changelog/v1"

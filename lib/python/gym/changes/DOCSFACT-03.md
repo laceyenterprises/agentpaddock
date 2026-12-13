@@ -4,6 +4,8 @@ unanimous agreement from judges representing at least two vendors. Each judge
 must quote the document verbatim after whitespace normalization, and the quote
 must satisfy the length limit and avoid the fact's reject patterns. The grader
 records the judgments and marks accepted checks with `accepted by fact judges`.
+Vendor identity comes from the adapters' declarations. Operators must
+configure judges that actually use independent vendors.
 
 Hosts provide judges through `HostServices.fact_judges()`. Standalone hosts
 can set `fact_judges = ["judge-one", "judge-two"]` in their Paddock TOML config.
@@ -21,11 +23,15 @@ The host data directory contains `fact-judgments.jsonl`, an append-only cache of
 judge responses keyed by the task, fact, statement, document, prompt version
 and judge IDs. Responses may include excerpts from submitted documents. The
 grader caches only complete judge responses and rechecks quotes on cache hits.
-Failed calls and invalid responses appear in the current grade's evidence and
-can be retried on the next grade or regrade. Legacy cache entries containing
-synthesized failures are skipped. Lookups scan the file. To rotate it, stop
-grading and calibration processes and move the cache out of the host data
-directory. The next appeal with complete responses creates a new cache.
+Failed calls, calls exceeding the 30-second deadline, and invalid responses
+appear in the current grade's evidence and can be retried on the next grade
+or regrade. While a timed-out call is still running, the process skips new
+requests with the same judge ID and vendor, including through a freshly loaded
+adapter. Evidence records those skips separately from timeouts. Legacy cache
+entries containing synthesized failures are skipped. Lookups scan the file.
+To rotate it, stop grading and calibration processes and move the cache out of
+the host data directory. The next appeal with complete responses creates a new
+cache.
 
 `paddock regrade TASK DOCUMENT` applies the current docs grader to a saved
 submission and prints its JSON result. Status 0 means the submission passed.

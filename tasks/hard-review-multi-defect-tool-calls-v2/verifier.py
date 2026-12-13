@@ -34,6 +34,7 @@ review_checks.record(
             {"file": "bridge.py", "line_start": 150, "line_end": 150},
             {"file": "bridge.py", "line_start": 158, "line_end": 166},
             {"file": "tool_calls.py", "line_start": 52, "line_end": 53},
+            {"file": "parsers.py", "line_start": 49, "line_end": 49},
         ],
         "slack": 3,
         "max_false_blocking": 1,

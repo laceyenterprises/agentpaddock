@@ -11,7 +11,7 @@ Source: synthetic, authored for HRX-02 as the reworked `hard-review-multi-defect
 ## Tolerated
 
 - `bridge.py:150` and `bridge.py:158-166`. The change description promises to decode assistant tool-call history for the chat template. Only completions with tools or a tool choice decode the history. Non-tool completions and streaming pass argument strings through to the backend.
-- `tool_calls.py:52-53`. `offered_names` accepts `parameters` objects with `"properties": null`. When the XML parser calls `.items()` on `None`, the resulting `AttributeError` escapes the request handler that would return a 400 for invalid input.
+- `tool_calls.py:52-53` and `parsers.py:49`. `offered_names` accepts `parameters` objects with `"properties": null`. The unchanged XML parser is staged for review and its `.items()` call is the other location where a reviewer can report the same gap.
 
 These reports are neutral for precision. Keeping these gaps optional preserves the original three-defect recall requirement. Because the streaming tolerance overlaps the required streaming defect, a second report near it in a category the defect does not accept now counts as neutral for precision. That report earns no defect credit. With `min_recall = 1.0`, a passing review still needs an `api-contract` finding for the streaming defect.
 

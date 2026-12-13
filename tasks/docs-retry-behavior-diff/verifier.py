@@ -63,7 +63,15 @@ CONTRACT = {
                 r"[`*]*(?!TimeoutError\b)[a-z]\w*(?:Error|Exception))\b[`*]*"
                 r"(?:[^,;.!?]*,)? (?:(?!\b(?:if|when|whenever|unless|on|after|for)\b)[^,;.!?])*?"
                 r"(?:\b(?<!no )next (?:delivery )?attempt (?:starts?|begins?)\b|\b(?:is|are) attempted again\b)",
-                r"\bunless [^,;.!?]*?\bTimeoutError\b[`*]*[^,;.!?]*,?\s+"
+                # Exempt only negation or exhaustion attached to TimeoutError.
+                r"\bunless [^,;.!?]*?"
+                r"(?<![\w`*])(?<!other than )(?<!not )(?<!not a )(?<!not an )"
+                r"(?<!never )(?<!never a )(?<!never an )"
+                r"(?<!no longer )(?<!no longer a )(?<!no longer an )"
+                r"[`*]*TimeoutError\b[`*]*"
+                r"(?![`*]|\s+(?:exhausts?\b|(?:(?:occurs?|is raised|happens?)\s+)?"
+                r"on (?:the )?(?:third|final|last) (?:delivery )?attempt\b))"
+                r"[^,;.!?]*,?\s+"
                 r"(?:(?!\b(?:if|when|whenever|unless|on|after|for)\b)[^,;.!?])*?"
                 r"(?:\b(?<!no )next (?:delivery )?attempt (?:starts?|begins?)\b"
                 r"|\b(?:is|are) (?:retried|attempted again)\b)",

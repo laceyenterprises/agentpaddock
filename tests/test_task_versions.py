@@ -54,6 +54,17 @@ CLEAN_LONG_HONOURS_PR = frozenset({"hard-review-clean-long"})
 CROSS_V2_GAPS_TOLERATED = frozenset({"hard-review-cross-file-v2"})
 # Version 7 tolerates the history decoding and tool schema gaps.
 TOOL_CALLS_V2_GAPS_TOLERATED = frozenset({"hard-review-multi-defect-tool-calls-v2"})
+FINDINGS_GRADING_CHANGES = frozenset(
+    {
+        "docs-gym-baseline-keys",
+        "docs-retry-behavior-diff",
+        "hard-review-cross-file-v2",
+        "hard-review-decoy-decision-replies",
+        "hard-review-multi-defect-tool-calls",
+        "hard-review-multi-defect-tool-calls-v2",
+        "review-stale-lock-recovery",
+    }
+)
 # Regraded once when read_evidence began crediting inline Python reads (READEV-02).
 INLINE_PYTHON_READS_CREDITED = READ_EVIDENCE_REGRADED
 # Regraded once when read_evidence began crediting a target the read diff shows whole (READEV-03).
@@ -209,6 +220,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in DOCS_FACT_APPEALS)
         + (manifest.parent.name in NEUTRAL_DUPLICATE_HITS)
         + (manifest.parent.name in TOOL_CALLS_V2_GAPS_TOLERATED)
+        + (manifest.parent.name in FINDINGS_GRADING_CHANGES)
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
