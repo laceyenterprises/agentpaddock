@@ -2182,6 +2182,8 @@ def test_baseline_key_still_accepts_negated_migration(claim, tmp_path):
         ("Old baselines continue to match for unmodelled runs, and pinned runs work the same.", False),
         ("Old baselines continue to match for unmodelled runs.", False),
         ("Old baselines for model-pinned tasks never need updating.", True),
+        ("Model-pinned tasks need no migration.", True),
+        ("Model-pinned tasks need no migrations.", True),
         ("Old baselines for model-pinned tasks don't need an update.", True),
         ("Old baselines for model-pinned tasks do not need to be regenerated.", True),
         ("Old baselines keep working for model-pinned tasks without any update.", True),

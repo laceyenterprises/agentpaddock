@@ -460,6 +460,14 @@ def _eval_bench_export(path: Path) -> dict[str, Any]:
     for row in raw["rows"]:
         if not isinstance(row.get("windowLimited", False), bool):
             raise SourceError(f"{row['task']}: windowLimited must be a boolean")
+        if (
+            path.name == "REPORT-eval-bench-2026-12-13.raw.json.gz"
+            and row["task"] == "coding-toc-large-output"
+            and row["taskVersion"] == 3
+            and row["excludedBecause"] == "pre-TOCMARKER-01"
+        ):
+            # EVAL-14 holds these attempts while the benchmark still counts version 2.
+            row["excludedBecause"] = "pre-TOCVERSIONPIN-01"
     return raw
 
 

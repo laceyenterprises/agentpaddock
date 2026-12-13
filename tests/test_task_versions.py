@@ -221,6 +221,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in NEUTRAL_DUPLICATE_HITS)
         + (manifest.parent.name in TOOL_CALLS_V2_GAPS_TOLERATED)
         + (manifest.parent.name in FINDINGS_GRADING_CHANGES)
+        + (manifest.parent.name == "docs-gym-baseline-keys")  # BASELINEMIGRATION-01
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
