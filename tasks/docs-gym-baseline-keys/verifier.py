@@ -2,7 +2,8 @@ import gym_verifier as gv
 from gym_doc_checks import verify_captured_document
 
 # Keep the condition and key in the same branch of a contrastive sentence.
-BRANCH_TEXT = r"(?:(?!\b(?:but|while|whereas|otherwise)\b)[^.!?;])"
+CONTRAST = r"\b(?:but|while|whereas|otherwise)\b"
+BRANCH_TEXT = rf"(?:(?!{CONTRAST})[^.!?;])"
 NO_MODEL = r"\b(?:unless|(?:when|if)\s+no)\b" + BRANCH_TEXT + r"{0,60}\bmodel\b"
 BARE_KEY_ONLY = (
     r"bare\s+(?:task\s+)?id(?:entifier)?\b"
@@ -16,9 +17,15 @@ MIGRATION_SUBJECT = (
     r"model[ -]pinned|pinned (?:tasks?|runs?|to a model)|tasks? that resolve to a model"
     r"|task(?:[-_ ]id)?[>}]*@[<{]?model"
 )
+UNMODELLED_SUBJECT = (
+    r"\bunmodel(?:l)?ed\b|\bwithout (?:a )?model\b|\b(?:with|when|if) no model\b"
+)
+# A denial can inherit the preceding branch's subject unless it explicitly
+# switches to baselines without a model. "Otherwise" already switches cases.
 MIGRATION_REJECT_PREFIX = (
-    r"(?:^|[.!?;]|\b(?:but|while|whereas|otherwise)\b)"
-    + rf"(?={BRANCH_TEXT}*(?:{MIGRATION_SUBJECT})){BRANCH_TEXT}*?"
+    rf"(?:^|[.!?;]|{CONTRAST})(?={BRANCH_TEXT}*(?:{MIGRATION_SUBJECT}))"
+    rf"(?:{BRANCH_TEXT}*\b(?:but|while|whereas)\b"
+    rf"(?!{BRANCH_TEXT}*(?:{UNMODELLED_SUBJECT})))?{BRANCH_TEXT}*?"
 )
 
 CONTRACT = {

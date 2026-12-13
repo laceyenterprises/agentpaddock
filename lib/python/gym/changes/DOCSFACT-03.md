@@ -25,11 +25,13 @@ and judge IDs. Responses may include excerpts from submitted documents. The
 grader caches only complete judge responses and rechecks quotes on cache hits.
 Failed calls, calls exceeding the 30-second deadline, and invalid responses
 appear in the current grade's evidence and can be retried on the next grade
-or regrade. An adapter that times out must finish its outstanding call before
-the grader will send it another request. Legacy cache entries containing
-synthesized failures are skipped. Lookups scan the file. To rotate it, stop
-grading and calibration processes and move the cache out of the host data
-directory. The next appeal with complete responses creates a new cache.
+or regrade. While a timed-out call is still running, the process skips new
+requests with the same judge ID and vendor, including through a freshly loaded
+adapter. Evidence records those skips separately from timeouts. Legacy cache
+entries containing synthesized failures are skipped. Lookups scan the file.
+To rotate it, stop grading and calibration processes and move the cache out of
+the host data directory. The next appeal with complete responses creates a new
+cache.
 
 `paddock regrade TASK DOCUMENT` applies the current docs grader to a saved
 submission and prints its JSON result. Status 0 means the submission passed.

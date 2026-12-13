@@ -24,8 +24,9 @@ _CACHE_RECORD_VERSION = 2
 _JUDGE_ERROR = "judge raised an error"
 _INVALID_VERDICT = "judge returned an invalid verdict"
 _JUDGE_TIMEOUT = "judge call timed out"
+_JUDGE_BUSY = "judge skipped: previous call still running"
 _JUDGE_TIMEOUT_SECONDS = 30
-_TIMED_OUT_CALLS: dict[int, set[Future[tuple[FactJudgeVerdict, bool]]]] = {}
+_TIMED_OUT_CALLS: dict[tuple[str, str], set[Future[tuple[FactJudgeVerdict, bool]]]] = {}
 _TIMED_OUT_LOCK = Lock()
 
 
@@ -124,8 +125,8 @@ def _call(judge: FactJudge, request: FactJudgeRequest) -> tuple[FactJudgeVerdict
 
 def _ask(judge: FactJudge, request: FactJudgeRequest) -> tuple[FactJudgeVerdict, bool]:
     # An adapter blocked in I/O must not keep grading or process exit waiting.
-    # Skip new requests to the same adapter while a timed-out call is still active.
-    key = id(judge)
+    # Fresh adapter instances for this judge must respect an outstanding timeout.
+    key = (judge.judge_id, judge.vendor)
     result: Future[tuple[FactJudgeVerdict, bool]] = Future()
 
     def run():
@@ -142,16 +143,17 @@ def _ask(judge: FactJudge, request: FactJudgeRequest) -> tuple[FactJudgeVerdict,
                         del _TIMED_OUT_CALLS[key]
 
     with _TIMED_OUT_LOCK:
-        busy = key in _TIMED_OUT_CALLS
-    if not busy:
-        Thread(target=copy_context().run, args=(run,), daemon=True).start()
-        done, _ = wait((result,), timeout=_JUDGE_TIMEOUT_SECONDS)
-        if done:
+        if key in _TIMED_OUT_CALLS:
+            return FactJudgeVerdict(*key, False, "", _JUDGE_BUSY), False
+    Thread(target=copy_context().run, args=(run,), daemon=True).start()
+    done, _ = wait((result,), timeout=_JUDGE_TIMEOUT_SECONDS)
+    if done:
+        return result.result()
+    with _TIMED_OUT_LOCK:
+        if result.done():
             return result.result()
-        with _TIMED_OUT_LOCK:
-            if not result.done():
-                _TIMED_OUT_CALLS.setdefault(key, set()).add(result)
-    return FactJudgeVerdict(judge.judge_id, judge.vendor, False, "", _JUDGE_TIMEOUT), False
+        _TIMED_OUT_CALLS.setdefault(key, set()).add(result)
+    return FactJudgeVerdict(*key, False, "", _JUDGE_TIMEOUT), False
 
 
 def _cache_key(request: FactJudgeRequest, judges: Sequence[FactJudge]) -> str:

@@ -634,6 +634,7 @@ def test_fact_judge_timeout_is_evidence_and_is_not_cached(
     task, _, text, quote = _appeal_case(_APPEAL_CASES[0])
     first = FakeFactJudge("a", quote)
     slow = FakeFactJudge("b", quote)
+    replacement = FakeFactJudge("b", quote)
     finish = Event()
     workers = []
     judge = slow.judge
@@ -651,7 +652,14 @@ def test_fact_judge_timeout_is_evidence_and_is_not_cached(
         assert cell.outcome == outcomes.FAILED
         assert cell.fact_judgments[0]["judges"][1]["rationale"] == "judge call timed out"
         assert not (tmp_path / "judge-data" / CACHE_NAME).exists()
-        assert _grade_doc(task, text, tmp_path).outcome == outcomes.FAILED
+        configure_fact_judges([first, replacement])
+        cell = _grade_doc(task, text, tmp_path)
+        assert cell.outcome == outcomes.FAILED
+        assert cell.fact_judgments[0]["judges"][1]["rationale"] == (
+            "judge skipped: previous call still running"
+        )
+        assert not replacement.requests
+        assert not (tmp_path / "judge-data" / CACHE_NAME).exists()
         assert len(workers) == 1
     finally:
         finish.set()
@@ -659,6 +667,25 @@ def test_fact_judge_timeout_is_evidence_and_is_not_cached(
             worker.join(timeout=1)
     assert _grade_doc(task, text, tmp_path).outcome == outcomes.PASSED
     assert (tmp_path / "judge-data" / CACHE_NAME).is_file()
+
+
+def test_fact_judge_keeps_result_completed_after_wait(monkeypatch):
+    from gym import fact_judge
+
+    judge = FakeFactJudge("a", "A valid quote.")
+    request = FactJudgeRequest("docs-example", 1, "fact", "A fact.", "A valid quote.")
+
+    def wait_with_late_result(futures, timeout):
+        # Deliver the result before _ask checks for late completion under its lock.
+        (future,) = futures
+        future.result(timeout=1)
+        return set(), {future}
+
+    monkeypatch.setattr(fact_judge, "wait", wait_with_late_result)
+    verdict, received = fact_judge._ask(judge, request)
+    assert received
+    assert verdict.holds
+    assert verdict.quote == "A valid quote."
 
 
 def test_fact_judge_calibration_reports_disagreements(
@@ -2160,6 +2187,8 @@ def test_baseline_key_still_accepts_negated_migration(claim, tmp_path):
         ("Old baselines match unchanged for <task-id>@<model> keys.", True),
         ("Legacy baselines continue to compare for `<task-id>@<model>` keys without any update.", True),
         ("Baselines written before model selection continue to read unchanged.", False),
+        ("Model-pinned tasks now use `<task-id>@<model>` keys, but existing baselines need no migration.", False),
+        ("Existing baselines for model-pinned tasks get new keys, but they do not need to be migrated.", False),
     ],
 )
 def test_baseline_key_legacy_behavior_must_be_documented(migration, correct_guidance, tmp_path):
@@ -2182,6 +2211,7 @@ Model-pinned tasks use `<task_id>@<model>`.
     [
         "Old baselines for unmodelled runs do not need to be migrated, while model-pinned tasks must record `<task-id>@<model>` in the baseline.",
         "Legacy baselines keep working without any migration for unmodelled runs, whereas pinned tasks must record a model-specific baseline.",
+        "Old baselines for model-pinned tasks need a one-time update, while existing baselines for unmodelled runs need no migration.",
     ],
 )
 def test_baseline_key_allows_migration_contrast_in_one_sentence(migration, tmp_path):
@@ -2196,19 +2226,25 @@ Model-pinned tasks use `<task-id>@<model>`.
 
 
 @pytest.mark.parametrize(
-    "retry",
+    "retry,expected",
     [
-        "On a timeout, unless `TimeoutError` exhausts all attempts, the next attempt starts.",
-        "Unless `TimeoutError` occurs on the final attempt, the call is retried.",
-        "Unless the exception is other than `TimeoutError`, the call is retried.",
+        ("On a timeout, unless `TimeoutError` exhausts all attempts, the next attempt starts.", outcomes.PASSED),
+        ("Unless `TimeoutError` occurs on the final attempt, the call is retried.", outcomes.PASSED),
+        ("Unless the exception is other than `TimeoutError`, the call is retried.", outcomes.PASSED),
+        ("Unless the exception is not a `TimeoutError`, the call is retried.", outcomes.PASSED),
+        ("Unless the exception is `TimeoutError` or attempts are exhausted, the call is retried.", outcomes.FAILED),
+        ("Unless `TimeoutError` is raised or the final attempt fails, the call is retried.", outcomes.FAILED),
+        ("Unless the error is a `TimeoutError` and not a `ValueError`, the call is retried.", outcomes.FAILED),
     ],
 )
-def test_retry_allows_unless_timeout_qualifiers(retry, tmp_path):
+def test_retry_unless_timeout_qualifiers(retry, expected, tmp_path):
     text = ALTERNATE_DOCS["docs-retry-behavior-diff"].replace(
         "Delivery only retries TimeoutError.", retry
     )
     cell = run_doc(TASKS / "docs-retry-behavior-diff", text, tmp_path)
-    assert cell.outcome == outcomes.PASSED, cell.reason
+    assert cell.outcome == expected, cell.reason
+    if expected == outcomes.FAILED:
+        assert "missing fact: timeout" in cell.reason
 
 
 @pytest.mark.parametrize(
