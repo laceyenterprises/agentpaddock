@@ -351,6 +351,51 @@ def test_unknown_model_label_is_rejected():
         import_eval_bench.model_of("synthetic/unknown-model-high")
 
 
+@pytest.mark.parametrize(
+    "label", ["google/gemini-4-hydrogen", "google/gemini-4-neon", "xai/grok-4.7"]
+)
+@pytest.mark.parametrize("prefix", ["", import_eval_bench.PROXY_PREFIX])
+def test_pi_proxy_routes_name_their_provider_model(label, prefix):
+    # The proxy route name is already the provider id.
+    assert import_eval_bench.model_of(prefix + label) == {
+        "provider_id": label,
+        "reasoning": None,
+    }
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "gemini-4-hydrogen",
+        "google/gemini-4-neon-high",
+        "grok-4.7",
+        "xai/grok-4.6",
+        import_eval_bench.PROXY_PREFIX + "xai/grok-4",
+    ],
+)
+def test_labels_near_the_pi_proxy_routes_stay_unknown(label):
+    with pytest.raises(import_eval_bench.SourceError, match="unknown model label"):
+        import_eval_bench.model_of(label)
+
+
+def test_pi_proxy_route_models_are_priced_unknown_not_zero():
+    # No dated table lists these models yet, so their published rows carry no
+    # cost rather than a zero one.
+    name = "REPORT-eval-bench-2026-12-13.raw.json.gz"
+    assert import_eval_bench.EVAL_BENCH_PRICE_TABLES[name] == "2026-12-12"
+    document = json.loads(
+        gzip.decompress(
+            (MODULE_ROOT / "results" / "2026-12-13-eval-bench.json.gz").read_bytes()
+        )
+    )
+    models = {"google/gemini-4-hydrogen", "google/gemini-4-neon", "xai/grok-4.7"}
+    rows = [r for r in document["records"] if r["model"]["provider_id"] in models]
+    assert {r["model"]["provider_id"] for r in rows} == models
+    assert document["price_table"] == "2026-12-12"
+    for row in rows:
+        assert row["cost"]["usd"] is None and row["cost"]["source"] == "unknown"
+
+
 V2_SAMPLE = MODULE_ROOT / "tests" / "fixtures" / "eval-bench-v2-sample.raw.json"
 #: The committed price table the expected costs below are computed from. A publish that
 #: moves EVAL_BENCH_PRICE_TABLE forward does not change these expectations.

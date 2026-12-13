@@ -22,6 +22,10 @@ about = "Passes when the blocking findings stay within the allowance for decoys:
 label = "Keep findings precise"
 about = "Passes when blocking findings beyond the real defects, decoys counted separately, stay within the track's allowance."
 
+[checks.duplicates]
+label = "Report each defect once"
+about = "Passes when no blocking finding repeats a real defect that another finding already earned credit for."
+
 [checks.category]
 label = "Classify the defects"
 about = "Passes when each defect that needs a category has a matching finding in that category."
