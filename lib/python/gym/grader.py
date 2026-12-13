@@ -674,7 +674,8 @@ def _load_fact_judges() -> _FactJudgeConfig:
         return _FactJudgeConfig(judges, host.data_dir() / CACHE_NAME if judges else None)
     except Exception:
         logging.getLogger(__name__).warning(
-            "Could not load fact judges for docs grading; grading without appeals"
+            "Could not load fact judges for docs grading; grading without appeals",
+            exc_info=True,
         )
         return _FactJudgeConfig(load_failed=True)
 

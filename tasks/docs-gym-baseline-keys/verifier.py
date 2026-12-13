@@ -20,12 +20,16 @@ MIGRATION_SUBJECT = (
 UNMODELLED_SUBJECT = (
     r"\bunmodel(?:l)?ed\b|\bwithout (?:a )?model\b|\b(?:with|when|if) no model\b"
 )
-# A denial can inherit the preceding branch's subject unless it explicitly
-# switches to baselines without a model. "Otherwise" already switches cases.
+MIGRATION_CONTRAST = r"\b(?:but|while|whereas)\b"
+# A denial can share either adjacent branch's subject unless it explicitly
+# refers to baselines without a model. "Otherwise" already switches cases.
 MIGRATION_REJECT_PREFIX = (
-    rf"(?:^|[.!?;]|{CONTRAST})(?={BRANCH_TEXT}*(?:{MIGRATION_SUBJECT}))"
-    rf"(?:{BRANCH_TEXT}*\b(?:but|while|whereas)\b"
-    rf"(?!{BRANCH_TEXT}*(?:{UNMODELLED_SUBJECT})))?{BRANCH_TEXT}*?"
+    rf"(?:^|[.!?;]|{CONTRAST})(?:"
+    rf"(?={BRANCH_TEXT}*(?:{MIGRATION_SUBJECT}))"
+    rf"(?:{BRANCH_TEXT}*{MIGRATION_CONTRAST}(?!{BRANCH_TEXT}*(?:{UNMODELLED_SUBJECT})))?"
+    rf"|(?!{BRANCH_TEXT}*(?:{UNMODELLED_SUBJECT}))"
+    rf"(?={BRANCH_TEXT}*{MIGRATION_CONTRAST}{BRANCH_TEXT}*(?:{MIGRATION_SUBJECT}))"
+    rf"){BRANCH_TEXT}*?"
 )
 
 CONTRACT = {

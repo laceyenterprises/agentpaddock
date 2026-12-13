@@ -290,6 +290,7 @@ def test_docs_judge_load_failure_is_reported(tmp_path, monkeypatch, caplog):
 
     assert cell.outcome == outcomes.FAILED
     assert "Could not load fact judges" in caplog.text
+    assert "fact_judges in the paddock config must be a list of names" in caplog.text
     assert cell.to_dict()["execution_provenance"]["fact_judges"] == {
         "judge_ids": [],
         "prompt_version": JUDGE_PROMPT_VERSION,
@@ -2189,6 +2190,9 @@ def test_baseline_key_still_accepts_negated_migration(claim, tmp_path):
         ("Baselines written before model selection continue to read unchanged.", False),
         ("Model-pinned tasks now use `<task-id>@<model>` keys, but existing baselines need no migration.", False),
         ("Existing baselines for model-pinned tasks get new keys, but they do not need to be migrated.", False),
+        ("Existing baselines need no migration, but model-pinned tasks now use `<task-id>@<model>` keys.", False),
+        ("Existing baselines do not need to be migrated, while model-pinned tasks now use `<task-id>@<model>` keys.", False),
+        ("Existing baselines need no migration, whereas pinned tasks now use `<task-id>@<model>` keys.", False),
     ],
 )
 def test_baseline_key_legacy_behavior_must_be_documented(migration, correct_guidance, tmp_path):
