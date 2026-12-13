@@ -391,6 +391,14 @@
       "excludes": null,
       "summary": "The builder harness listed as unavailable in the standalone runner now uses the shared shell, read, edit and write tool names. A terminal call's string command can earn credit. The coding-toc test.py write checks also inspect cmd and argv lists.",
       "boundary": "No task moves version. No results of this harness exist; other harnesses are unchanged."
+    },
+    {
+      "id": "DUPHIT-01",
+      "date": "2026-12-12",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "hard-review-decoy-decision-replies moves to task_version 11. hard-review-decoy-job-leases, hard-review-multi-defect-tool-calls, review-corrupt-refresh-checkpoint and review-rescue-local-tip move to version 7. hard-review-cross-file-v2, hard-review-multi-defect-outbox-v2, hard-review-multi-defect-tool-calls-v2, review-publish-guard-order and review-stale-lock-recovery move to version 6. hard-review-cross-file, hard-review-multi-defect-outbox and review-retry-empty-page move to version 5. A blocking finding that repeats a defect another finding already earned credit for, including at another acceptable location of the same defect, no longer counts as a false blocking finding. It earns no credit and is shown in a separate, non-required count. Findings on correct code, on decoys or in a category the defect does not accept count as before. The only possible change to a required check's pass or fail status is a failed precision check becoming a pass.",
+      "boundary": "Earlier and newer versions of each task are not comparable. Saved submissions can be regraded under the new versions. Old results retain their original task versions."
     }
   ],
   "schema": "paddock-changelog/v1"

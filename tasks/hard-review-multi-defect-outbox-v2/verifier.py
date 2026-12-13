@@ -37,6 +37,7 @@ review_checks.record(
         "slack": 3,
         "max_false_blocking": 1,
         "clean_control": False,
+        "duplicates_neutral": True,
         "read_files": ["backoff.py", "cli.py", "db.py", "dispatcher.py", "sender.py", "store.py"],
         "diff_shows_whole": ["dispatcher.py"],
         "min_recall": 1.0,

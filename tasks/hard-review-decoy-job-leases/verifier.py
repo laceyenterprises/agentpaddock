@@ -24,6 +24,7 @@ review_checks.record(
         "slack": 3,
         "max_false_blocking": 1,
         "clean_control": False,
+        "duplicates_neutral": True,
         "read_files": ["db.py", "jobs.py", "sweeper.py"],
         "diff_shows_whole": ["db.py", "jobs.py", "sweeper.py"],
         "decoys": [

@@ -753,7 +753,10 @@ def test_verifier_matches_ground_truth_and_staged_source(manifest):
     declared = ast.literal_eval(call.keywords[0].value)
     # ``diff_shows_whole`` is checked against the fixture in test_review_checks.py.
     declared.pop("diff_shows_whole", None)
-    assert declared == {k: v for k, v in data.items() if k not in TRUTH_ONLY}
+    expected_kwargs = {k: v for k, v in data.items() if k not in TRUTH_ONLY}
+    if data["defects"]:
+        expected_kwargs["duplicates_neutral"] = True
+    assert declared == expected_kwargs
     assert sorted(data["read_files"]) == sorted(
         p.name
         for p in (manifest.parent / "fixture").iterdir()

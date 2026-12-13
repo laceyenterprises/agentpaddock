@@ -82,8 +82,12 @@ inverted ranges, empty files, and invalid blocking/category values as a graded
 failure. Invalid submissions cannot earn defect credit; malformed blocking
 findings also count against precision and clean controls. Invalid task-author
 windows and parameters still raise a verifier error. A defect window awards credit
-to at most one blocking finding; excess hits count against precision. Each window
-needs a distinct finding. Read evidence requires a read-like tool or a normalized
+to at most one blocking finding, and each defect needs a distinct finding.
+Excess hits count against precision by default. With `duplicates_neutral=True`,
+an otherwise eligible repeat on a credited defect, including at another
+`any_of` location, earns no credit and carries no precision penalty. The
+non-required `duplicates` check counts these repeats after decoy and tolerated
+windows are accounted for. Read evidence requires a read-like tool or a normalized
 read command segment; echoing a path or writing it earns no read credit.
 Within one shell call, `for f in path ...` binds literal paths for read commands
 using `$f` or `${f}` (including behind `command`, `do`, `then`, or `else`).
@@ -387,8 +391,10 @@ The `hard-review` suite contains nine tasks under `tasks/hard-review-*/`:
 two multi-defect reviews (tool calls and outbox), two reviews with deliberate
 decoys (decision replies and job leases), a cross-file contract change, and a
 long clean control. Recall thresholds require reviewers to find multiple real
-defects; the decoy tasks allow no false blocking claims, and the clean control
-fails on any blocking claim.
+defects. The decoy tasks budget false blocking findings and decoy hits
+independently, and the clean control fails on any blocking claim. The
+defect-bearing tasks opt in to `duplicates_neutral`, so reporting a found
+defect again carries no precision penalty.
 
 HRX-02 added three `-v2` reworks of the saturated originals, which stay
 unchanged. The two multi-defect v2 tasks hide every defect in a diff of 400+

@@ -71,6 +71,24 @@ DIFF_SHOWN_WHOLE_CREDITED = frozenset(
 )
 # Advanced task_version when two staged diffs began showing notify.py and jobs.py whole (READEV-05).
 DIFF_SHOWS_MORE_FILES = frozenset({"hard-review-clean-long", "hard-review-decoy-job-leases"})
+# Advanced once when repeat hits on a found defect stopped counting against precision.
+NEUTRAL_DUPLICATE_HITS = frozenset(
+    {
+        "hard-review-cross-file",
+        "hard-review-cross-file-v2",
+        "hard-review-decoy-decision-replies",
+        "hard-review-decoy-job-leases",
+        "hard-review-multi-defect-outbox",
+        "hard-review-multi-defect-outbox-v2",
+        "hard-review-multi-defect-tool-calls",
+        "hard-review-multi-defect-tool-calls-v2",
+        "review-corrupt-refresh-checkpoint",
+        "review-publish-guard-order",
+        "review-rescue-local-tip",
+        "review-retry-empty-page",
+        "review-stale-lock-recovery",
+    }
+)
 # Advance once when a missing completion can be recovered from a tool start.
 STARTED_CALLS_RECOVERED = frozenset({"coding-toc-large-output"})
 # Advance the review tasks for line searches and both command tasks for whole-file writes.
@@ -187,6 +205,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in DECOY_REPLIES_CALL_SITE_TOLERATED)
         + (manifest.parent.name in {"docs-gym-baseline-keys", "docs-retry-behavior-diff"})  # DOCSFACT-03
         + (manifest.parent.name in DOCS_FACT_APPEALS)
+        + (manifest.parent.name in NEUTRAL_DUPLICATE_HITS)
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

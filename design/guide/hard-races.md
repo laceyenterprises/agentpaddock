@@ -217,8 +217,8 @@ wrong-variant rejection is authoring evidence, not measured model discrimination
 ### Review grading: recall, decoys and any-of windows
 
 A hard-review verifier calls `review_checks.record(gv, ...)` with the optional
-parameters below. RFD verifiers pass none of them and grade byte-identically
-(`tests/test_review_checks_rfd_parity.py`).
+parameters below. Calls that omit these parameters retain the original RFD
+grading (`tests/test_review_checks_rfd_parity.py`).
 
 - **Recall.** `min_recall` (a number in (0, 1]) replaces the all-or-nothing
   `defect_found` with a required `recall` check. Each defect still needs its
@@ -243,10 +243,15 @@ parameters below. RFD verifiers pass none of them and grade byte-identically
   decoys.
 - **Any-of windows.** A defect may be `{"any_of": [window, ...],
   "expected_category": ...}`, for a defect visible at a contract change and at
-  an unchanged caller. A blocking finding on any alternative credits the defect
-  once; a second finding on another alternative is an excess blocking finding.
+  an unchanged caller. A blocking finding on any alternative can credit the
+  defect once.
   Tolerated windows cannot use `any_of`. Finding-to-defect assignment uses
   augmenting paths, so input order never decides credit.
+- **Repeat hits.** By default, excess hits on a found defect count against
+  `precision`. With `duplicates_neutral=True`, eligible repeat findings on a
+  credited defect, including at another `any_of` location, earn no credit and
+  carry no precision penalty. The non-required `duplicates` check counts them
+  after decoy and tolerated windows are accounted for.
 - **Category enforcement.** `enforce_category = true` restricts defect credit
   to findings with the defect's `expected_category` (or the task default).
   Unspecified categories remain unconstrained. The tool-calls v2 task uses this
