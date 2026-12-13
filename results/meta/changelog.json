@@ -431,6 +431,22 @@
       "excludes": null,
       "summary": "DUPHIT-01 moved 13 review tasks to new versions and earlier submissions were regraded into them. 19 runs on 16 harness and model pairings had no saved submission to regrade, so they will run again at the new versions. Those reruns are waiting for a provider or harness sign-in to become available.",
       "boundary": "Until the reruns land, those pairings' results at the new task versions do not include these 19 runs. Their earlier gradings keep their recorded versions."
+    },
+    {
+      "id": "BASELINEMIGRATION-01",
+      "date": "2026-12-13",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "docs-gym-baseline-keys moves to task_version 8. The verifier rejects claims that model-pinned tasks need no migrations, including when the document also gives correct migration guidance.",
+      "boundary": "Published scores retain their recorded task versions. Saved submissions can be regraded at version 8."
+    },
+    {
+      "id": "TOCVERSIONPIN-01",
+      "date": "2026-12-13",
+      "kind": "grading",
+      "excludes": "pre-TOCVERSIONPIN-01",
+      "summary": "The 2026-12-13 eval bench holds five coding-toc-large-output attempts graded at version 3 while the benchmark still counts version 2 for that task.",
+      "boundary": "The five version 3 attempts remain unscored pending the benchmark's version pin change. The pre-TOCMARKER-01 tag still identifies version 1 attempts excluded for the diagnostic marker check."
     }
   ],
   "schema": "paddock-changelog/v1"

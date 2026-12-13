@@ -105,7 +105,7 @@ CONTRACT = {
             "reject": [
                 MIGRATION_REJECT_PREFIX + "(?:" + pattern + ")"
                 for pattern in (
-                    r"\b(?:no (?:changes|matching model-qualified keys|updat\w*|migration)"
+                    r"\b(?:no (?:changes|matching model-qualified keys|updat\w*|migrations?)"
                     r"|without requiring|do not require)\b",
                     r"\b(?:never|don['’]t|do not)\s+need\b"
                     + BRANCH_TEXT + r"{0,35}\b(?:updat|migrat|regenerat)\w*",

@@ -714,7 +714,7 @@ def current_boards(
 
 
 def tokens_chart(results: lb.Results) -> str:
-    """Tokens per pass for each suite's current board, one bar per fully measured row.
+    """Tokens per pass for rows with complete measurements and at least one pass.
 
     Every task version is a board of its own, so charting them all would grow the
     matrix page with each regrade. Other boards are linked instead: their pages show
@@ -726,7 +726,7 @@ def tokens_chart(results: lb.Results) -> str:
     for board in charted:
         for row in board["rows"]:
             if row["tokens_per_pass"] is None:
-                unmeasured += row["n"] > 0
+                unmeasured += row["tokens_measured"] < row["n"]
                 continue
             label = f"{board_title(board)} · {harness_label(row['key'])} · {model_label(row['key'])}"
             bars.append((label, row["tokens_per_pass"], row["passed"], row["n"]))
@@ -737,9 +737,10 @@ def tokens_chart(results: lb.Results) -> str:
     intro = (
         "<h2>Tokens per pass</h2>"
         '<p class="note">All tokens of every scored attempt, failed attempts included, '
-        "divided by passes, for each suite's current board. A row appears only when every "
-        f"one of its attempts has measured tokens; {unmeasured} board rows do not and are "
-        "left out rather than estimated.</p>"
+        "divided by passes, for each suite's current board. At least one pass and complete "
+        "token measurements are required. "
+        f"{plural(unmeasured, 'board row')} {'has' if unmeasured == 1 else 'have'} "
+        "incomplete token measurements.</p>"
         + (
             f'<p class="note">Other task versions list tokens per pass on their own boards: '
             f"{links}.</p>"
@@ -748,9 +749,7 @@ def tokens_chart(results: lb.Results) -> str:
         )
     )
     if not bars:
-        return (
-            intro + "<p>No current board row has complete token measurements yet.</p>"
-        )
+        return intro + "<p>No current board row meets both conditions.</p>"
     label_w, bar_w, row_h = 420, 360, 26
     top = max(value for _, value, _, _ in bars)
     height = row_h * len(bars) + 8
@@ -783,7 +782,7 @@ EARLIER_TASKS = "tasks-earlier.html"
 def task_versions(
     results: lb.Results,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Per-task discrimination rows: each task's newest version, then the rest."""
+    """Per-task discrimination rows: newest version with scores, then earlier scores."""
     rows = lb.discrimination(results.records)
     newest: dict[tuple[str, str], int] = {}
     for row in rows:
@@ -836,16 +835,17 @@ DISCRIMINATES = (
 def tasks_page(results: lb.Results) -> str:
     current, earlier = task_versions(results)
     older = (
-        '<p class="note">Each task is shown at its newest task version. Older versions '
-        f'are on a page of their own: <a href="{EARLIER_TASKS}">'
-        f"{plural(len(earlier), 'earlier task version')}</a>.</p>"
+        f' Browse <a href="{EARLIER_TASKS}">'
+        f"{plural(len(earlier), 'earlier task version')}</a>."
         if earlier
         else ""
     )
     body = (
         "<h2>Per-task discrimination</h2>"
         + DISCRIMINATES
+        + '<p class="note">Each task is shown at its newest version with scored attempts.'
         + older
+        + "</p>"
         + task_tables(current)
     )
     return document("Tasks", "tasks.html", body)
@@ -855,9 +855,9 @@ def earlier_tasks_page(results: lb.Results) -> str:
     _, earlier = task_versions(results)
     body = (
         "<h2>Earlier task versions</h2>"
-        '<p class="note">Per-task discrimination at task versions that a newer version of the '
-        'same task has replaced. <a href="tasks.html">Tasks</a> shows each task at its newest '
-        "version; results compare only within one task version.</p>"
+        '<p class="note">Earlier versions with scored attempts. '
+        '<a href="tasks.html">Tasks</a> shows each task at its newest version with scored attempts. '
+        "Results compare only within one task version.</p>"
         + DISCRIMINATES
         + task_tables(earlier)
     )
@@ -1340,6 +1340,7 @@ def main(argv: list[str] | None = None) -> int:
         print(exc, file=sys.stderr)
         return 1
     card = card_problem(files[CARD_NAME])
+    archive = args.out / EARLIER_TASKS
     if args.check:
         stale = [
             name
@@ -1347,6 +1348,8 @@ def main(argv: list[str] | None = None) -> int:
             if not (args.out / name).is_file()
             or read(args.out / name, content) != content
         ]
+        if EARLIER_TASKS not in files and (archive.exists() or archive.is_symlink()):
+            stale.append(EARLIER_TASKS)
         if card:
             stale.append(card)
         if stale:
@@ -1361,6 +1364,8 @@ def main(argv: list[str] | None = None) -> int:
             (args.out / name).write_bytes(content)
         else:
             (args.out / name).write_text(content, encoding="utf-8")
+    if EARLIER_TASKS not in files:
+        archive.unlink(missing_ok=True)
     print(f"Site written to {args.out}: " + ", ".join(files))
     if card:
         print(f"warning: {card}", file=sys.stderr)

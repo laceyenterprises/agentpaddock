@@ -286,9 +286,30 @@ def test_pages_show_boards_matrix_tasks_changelog_and_methodology():
 
 def test_committed_results_chart_shows_measured_tokens():
     matrix = build_site.build(lb.DEFAULT_RESULTS)["matrix.html"]
-    assert "No board row in results/ has complete token measurements yet." not in matrix
     assert 'aria-label="Tokens per pass by board row"' in matrix
     assert '<path class="bar"' in matrix
+
+
+def test_tokens_chart_counts_only_incomplete_measurements():
+    results = lb.load_results(FIXTURE)
+    record = results.records[0]
+    measured = dict(
+        record,
+        verdict="failed",
+        excludedBecause=None,
+        model=dict(record["model"], reasoning=None),
+        tokens={"input": 5, "cache": 0, "output": 5},
+    )
+    missing = dict(
+        measured,
+        model=dict(measured["model"], reasoning="high"),
+        tokens={"input": None, "cache": None, "output": None},
+    )
+    results.records[:] = [measured, missing]
+    chart = build_site.tokens_chart(results)
+    assert "1 board row has incomplete token measurements." in chart
+    assert "At least one pass" in chart
+    assert "No current board row meets both conditions." in chart
 
 
 def test_matrix_charts_current_boards_and_links_every_other_board():
@@ -326,19 +347,37 @@ def test_committed_matrix_reaches_every_board_and_task_version():
         assert (row in tasks) != (row in earlier), task["task"]
 
 
-def test_tasks_page_keeps_each_task_at_its_newest_version():
-    files = build_site.build(FIXTURE)
-    tasks, earlier = files["tasks.html"], files[build_site.EARLIER_TASKS]
+def test_tasks_page_keeps_each_task_at_its_newest_scored_version():
+    results = lb.load_results(FIXTURE)
+    excluded = dict(
+        next(row for row in results.records if row["task"] == "review-delta"),
+        task_version=3,
+        excludedBecause="infra:agent_error",
+    )
+    results.records.append(excluded)
+    tasks = build_site.tasks_page(results)
+    earlier = build_site.earlier_tasks_page(results)
     v1 = '<tr><td>review-delta</td><td class="num">1</td>'
     v2 = '<tr><td>review-delta</td><td class="num">2</td>'
+    v3 = '<tr><td>review-delta</td><td class="num">3</td>'
     assert v2 in tasks and v1 not in tasks
     assert v1 in earlier and v2 not in earlier
+    assert v3 not in tasks + earlier
+    assert all("newest version with scored attempts" in page for page in (tasks, earlier))
     assert '<a href="tasks-earlier.html">1 earlier task version</a>' in tasks
     assert "<tr><td>coding-alpha</td>" in tasks and "coding-alpha" not in earlier
 
 
-def test_tasks_page_without_earlier_versions_builds_no_earlier_page(tmp_path):
-    results = _site_tree(tmp_path)
+def test_rebuild_removes_earlier_tasks_page_when_no_longer_needed(
+    tmp_path, synthetic_card, capsys
+):
+    results = tmp_path / "results"
+    shutil.copytree(FIXTURE, results)
+    out = tmp_path / "site"
+    args = ["--results", str(results), "--out", str(out)]
+    assert build_site.main(args) == 0
+    archive = out / build_site.EARLIER_TASKS
+    assert archive.is_file()
     for path in results.glob("*.json"):
         document = json.loads(path.read_text())
         if "records" not in document:
@@ -347,9 +386,17 @@ def test_tasks_page_without_earlier_versions_builds_no_earlier_page(tmp_path):
             r for r in document["records"] if r.get("task_version", 1) == 1
         ]
         path.write_text(json.dumps(document))
-    files = build_site.build(results)
-    assert build_site.EARLIER_TASKS not in files
-    assert "tasks-earlier.html" not in files["tasks.html"]
+    archived_page = archive.read_text()
+    assert build_site.main(args) == 0
+    assert not archive.exists()
+    assert "tasks-earlier.html" not in (out / "tasks.html").read_text()
+    archive.write_text(archived_page)
+    capsys.readouterr()
+    assert build_site.main([*args, "--check"]) == 1
+    assert "is stale: tasks-earlier.html" in capsys.readouterr().err
+    assert archive.is_file()
+    assert build_site.main(args) == 0
+    assert build_site.main([*args, "--check"]) == 0
 
 
 def test_committed_fairness_findings_and_sources_are_rendered():

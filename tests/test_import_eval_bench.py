@@ -683,6 +683,42 @@ def test_per_attempt_exclusions_survive(v2_import):
     assert _v2_record(document, 7)["excludedBecause"] == "pre-CCMODEL-01"
 
 
+def test_december_export_distinguishes_pending_version_pin_from_marker_bug(tmp_path):
+    raw = json.loads(V2_SAMPLE.read_text())
+    row = dict(
+        next(row for row in raw["rows"] if row["verdict"] == "passed"),
+        task="coding-toc-large-output",
+        excludedBecause="pre-TOCMARKER-01",
+    )
+    raw["rows"] = [
+        dict(row, taskVersion=1, runId=_synthetic_id(30)),
+        dict(row, taskVersion=3, runId=_synthetic_id(31)),
+        dict(row, taskVersion=3, runId=_synthetic_id(32), excludedBecause=None),
+    ]
+    path = tmp_path / "REPORT-eval-bench-2026-12-13.raw.json.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as stream:
+        json.dump(raw, stream)
+    table = lb.load_results().price_tables["2026-10-18"]
+    document, _, _ = import_eval_bench.import_eval_bench(path, table, set())
+    assert _v2_record(document, 30)["excludedBecause"] == "pre-TOCMARKER-01"
+    assert _v2_record(document, 31)["excludedBecause"] == "pre-TOCVERSIONPIN-01"
+    assert lb.included(_v2_record(document, 32))
+    assert not import_eval_bench.grading_mismatches(path, {"result": document})
+
+
+def test_published_marker_exclusion_matches_task_and_version(records):
+    marker = [row for row in records if row["excludedBecause"] == "pre-TOCMARKER-01"]
+    pending = [row for row in records if row["excludedBecause"] == "pre-TOCVERSIONPIN-01"]
+    assert {(row["task"], row["task_version"]) for row in marker} == {
+        ("coding-toc-large-output", 1)
+    }
+    assert {(row["task"], row["task_version"]) for row in pending} == {
+        ("coding-toc-large-output", 3)
+    }
+    assert Counter(row["verdict"] for row in pending) == {"passed": 4, "failed": 1}
+    assert all(not lb.included(row) for row in pending)
+
+
 def test_per_attempt_infra_verdict_gets_default_exclusion(tmp_path):
     raw = json.loads(V2_SAMPLE.read_text())
     row = next(r for r in raw["rows"] if r["verdict"] == "agent_error")
