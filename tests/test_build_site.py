@@ -121,6 +121,8 @@ def test_site_builds_deterministically_from_fixtures(tmp_path: Path):
             "learn/learn.js",
             "favicon.svg",
             "social-card.png",
+            # The fixture holds review-delta at two task versions.
+            build_site.EARLIER_TASKS,
         }
         | {
             build_site.board_filename(b)
@@ -287,6 +289,67 @@ def test_committed_results_chart_shows_measured_tokens():
     assert "No board row in results/ has complete token measurements yet." not in matrix
     assert 'aria-label="Tokens per pass by board row"' in matrix
     assert '<path class="bar"' in matrix
+
+
+def test_matrix_charts_current_boards_and_links_every_other_board():
+    files = build_site.build(FIXTURE)
+    chart = files["matrix.html"].split("<h2>Tokens per pass</h2>", 1)[1]
+    # review v2 is the suite's current board; v1 is linked, not charted.
+    assert "<title>review · task version 2 · " in chart
+    assert "review · task version 1 · " not in chart
+    assert '<a href="board-review-v1.html">review · task version 1</a>' in chart
+    assert "not measured" in files["board-review-v1.html"]
+
+
+def test_committed_matrix_reaches_every_board_and_task_version():
+    results = lb.load_results()
+    files = build_site.build(lb.DEFAULT_RESULTS)
+    matrix, tasks = files["matrix.html"], files["tasks.html"]
+    earlier = files[build_site.EARLIER_TASKS]
+    charted, others = build_site.current_boards(lb.boards(results.records))
+    assert len(charted) == len({board["suite"] for board in charted})
+    for board in charted:
+        measured = any(row["tokens_per_pass"] is not None for row in board["rows"])
+        bar = f"<title>{build_site.esc(build_site.board_title(board))} · "
+        assert (bar in matrix) == measured, board["suite"]
+    for board in others:
+        name = build_site.board_filename(board)
+        assert name in files and f'<a href="{name}">' in matrix
+        assert f"<title>{build_site.esc(build_site.board_title(board))} · " not in matrix
+    assert f'<a href="{build_site.EARLIER_TASKS}">' in tasks
+    # Each task version appears on exactly one of the two pages.
+    for task in lb.discrimination(results.records):
+        row = (
+            f"<tr><td>{build_site.esc(task['task'])}</td>"
+            f'<td class="num">{task["task_version"]}</td>'
+        )
+        assert (row in tasks) != (row in earlier), task["task"]
+
+
+def test_tasks_page_keeps_each_task_at_its_newest_version():
+    files = build_site.build(FIXTURE)
+    tasks, earlier = files["tasks.html"], files[build_site.EARLIER_TASKS]
+    v1 = '<tr><td>review-delta</td><td class="num">1</td>'
+    v2 = '<tr><td>review-delta</td><td class="num">2</td>'
+    assert v2 in tasks and v1 not in tasks
+    assert v1 in earlier and v2 not in earlier
+    assert '<a href="tasks-earlier.html">1 earlier task version</a>' in tasks
+    assert "<tr><td>coding-alpha</td>" in tasks and "coding-alpha" not in earlier
+
+
+def test_tasks_page_without_earlier_versions_builds_no_earlier_page(tmp_path):
+    results = _site_tree(tmp_path)
+    for path in results.glob("*.json"):
+        document = json.loads(path.read_text())
+        if "records" not in document:
+            continue
+        document["records"] = [
+            r for r in document["records"] if r.get("task_version", 1) == 1
+        ]
+        path.write_text(json.dumps(document))
+    files = build_site.build(results)
+    assert build_site.EARLIER_TASKS not in files
+    assert "tasks-earlier.html" not in files["tasks.html"]
 
 
 def test_committed_fairness_findings_and_sources_are_rendered():
@@ -542,12 +605,15 @@ def test_brand_assets_and_navigation_on_every_page():
         assert "<h1>" in page and page.count("<h1>") == 1
         assert {other for other, _ in build_site.PAGES} <= _local_links(name, page)
         # Every link marked current points at the page itself (a board page
-        # belongs to the leaderboard), and the page is marked somewhere.
+        # belongs to the leaderboard, earlier task versions to Tasks), and the
+        # page is marked somewhere.
         current_links = [a for t, a in elements if t == "a" and "aria-current" in a]
         assert all(a["aria-current"] == "page" for a in current_links), name
         current = {_resolve(name, a["href"]) for a in current_links}
         if name.startswith("board-"):
             expected = {build_site.LEADERBOARD}
+        elif name == build_site.EARLIER_TASKS:
+            expected = {"tasks.html"}
         elif name == "index.html":
             # Home is linked by the lockup, which carries no current mark.
             expected = set()

@@ -701,27 +701,55 @@ def matrix_page(results: lb.Results) -> str:
     return document("Harness × model", "matrix.html", body)
 
 
+def current_boards(
+    boards: Sequence[Mapping[str, Any]],
+) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    """Each suite's featured board, and every other board, in board order."""
+    by_suite: dict[str, list[Mapping[str, Any]]] = {}
+    for board in boards:
+        by_suite.setdefault(board["suite"], []).append(board)
+    featured = [featured_board(suite_boards) for suite_boards in by_suite.values()]
+    current = {id(board) for board in featured}
+    return featured, [board for board in boards if id(board) not in current]
+
+
 def tokens_chart(results: lb.Results) -> str:
-    """Tokens per pass for every board row whose attempts were all measured."""
+    """Tokens per pass for each suite's current board, one bar per fully measured row.
+
+    Every task version is a board of its own, so charting them all would grow the
+    matrix page with each regrade. Other boards are linked instead: their pages show
+    the same tokens per pass in each row.
+    """
+    charted, others = current_boards(lb.boards(results.records))
     bars = []
     unmeasured = 0
-    for board in lb.boards(results.records):
+    for board in charted:
         for row in board["rows"]:
             if row["tokens_per_pass"] is None:
                 unmeasured += row["n"] > 0
                 continue
             label = f"{board_title(board)} · {harness_label(row['key'])} · {model_label(row['key'])}"
             bars.append((label, row["tokens_per_pass"], row["passed"], row["n"]))
+    links = ", ".join(
+        f'<a href="{esc(board_filename(board))}">{esc(board_title(board))}</a>'
+        for board in others
+    )
     intro = (
         "<h2>Tokens per pass</h2>"
         '<p class="note">All tokens of every scored attempt, failed attempts included, '
-        "divided by passes. A row appears only when every one of its attempts has measured "
-        f"tokens; {unmeasured} board rows do not and are left out rather than estimated.</p>"
+        "divided by passes, for each suite's current board. A row appears only when every "
+        f"one of its attempts has measured tokens; {unmeasured} board rows do not and are "
+        "left out rather than estimated.</p>"
+        + (
+            f'<p class="note">Other task versions list tokens per pass on their own boards: '
+            f"{links}.</p>"
+            if others
+            else ""
+        )
     )
     if not bars:
         return (
-            intro
-            + "<p>No board row in results/ has complete token measurements yet.</p>"
+            intro + "<p>No current board row has complete token measurements yet.</p>"
         )
     label_w, bar_w, row_h = 420, 360, 26
     top = max(value for _, value, _, _ in bars)
@@ -747,9 +775,32 @@ def tokens_chart(results: lb.Results) -> str:
     )
 
 
-def tasks_page(results: lb.Results) -> str:
+#: Older task versions, linked from ``tasks.html`` so that page stays within its
+#: cold-load budget as tasks move to new versions.
+EARLIER_TASKS = "tasks-earlier.html"
+
+
+def task_versions(
+    results: lb.Results,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Per-task discrimination rows: each task's newest version, then the rest."""
+    rows = lb.discrimination(results.records)
+    newest: dict[tuple[str, str], int] = {}
+    for row in rows:
+        key = (row["suite"], row["task"])
+        newest[key] = max(newest.get(key, row["task_version"]), row["task_version"])
+    is_newest = [
+        row["task_version"] == newest[(row["suite"], row["task"])] for row in rows
+    ]
+    return (
+        [row for row, keep in zip(rows, is_newest) if keep],
+        [row for row, keep in zip(rows, is_newest) if not keep],
+    )
+
+
+def task_tables(tasks: Sequence[Mapping[str, Any]]) -> str:
     rows_by_suite: dict[str, list[str]] = {}
-    for task in lb.discrimination(results.records):
+    for task in tasks:
         runs = "; ".join(
             f"{esc(harness_label(key))} {esc(model_label(key))}: <code>{esc(letters)}</code>"
             for key, letters in task["runs"].items()
@@ -764,7 +815,7 @@ def tasks_page(results: lb.Results) -> str:
             f'<td class="note">{runs}</td>'
             "</tr>"
         )
-    sections = "".join(
+    return "".join(
         f"<h3>{esc(suite)}</h3>"
         '<div class="scroll"><table><thead><tr><th>task</th><th class="num">version</th>'
         '<th class="num">passed / n</th><th class="num">combos passing</th>'
@@ -773,13 +824,44 @@ def tasks_page(results: lb.Results) -> str:
         + "</tbody></table></div>"
         for suite, rows in sorted(rows_by_suite.items())
     )
+
+
+DISCRIMINATES = (
+    '<p class="note">A task discriminates when at least one scored attempt passed it and '
+    "at least one did not. A task every combination passes, or none does, cannot rank "
+    "anything; it is a candidate for a harder version.</p>"
+)
+
+
+def tasks_page(results: lb.Results) -> str:
+    current, earlier = task_versions(results)
+    older = (
+        '<p class="note">Each task is shown at its newest task version. Older versions '
+        f'are on a page of their own: <a href="{EARLIER_TASKS}">'
+        f"{plural(len(earlier), 'earlier task version')}</a>.</p>"
+        if earlier
+        else ""
+    )
     body = (
         "<h2>Per-task discrimination</h2>"
-        '<p class="note">A task discriminates when at least one scored attempt passed it and '
-        "at least one did not. A task every combination passes, or none does, cannot rank "
-        "anything; it is a candidate for a harder version.</p>" + sections
+        + DISCRIMINATES
+        + older
+        + task_tables(current)
     )
     return document("Tasks", "tasks.html", body)
+
+
+def earlier_tasks_page(results: lb.Results) -> str:
+    _, earlier = task_versions(results)
+    body = (
+        "<h2>Earlier task versions</h2>"
+        '<p class="note">Per-task discrimination at task versions that a newer version of the '
+        'same task has replaced. <a href="tasks.html">Tasks</a> shows each task at its newest '
+        "version; results compare only within one task version.</p>"
+        + DISCRIMINATES
+        + task_tables(earlier)
+    )
+    return document("Earlier task versions", "tasks.html", body, filename=EARLIER_TASKS)
 
 
 def changelog_page(results: lb.Results) -> str:
@@ -1219,6 +1301,8 @@ def build(
     )
     for board in lb.boards(results.records):
         files[board_filename(board)] = board_page(board, results.generated_at)
+    if task_versions(results)[1]:
+        files[EARLIER_TASKS] = earlier_tasks_page(results)
     files.update(data_files)
     return files
 

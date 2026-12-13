@@ -49,6 +49,7 @@ EVAL_BENCH_PRICE_TABLES: dict[str, str] = {
     "REPORT-eval-bench-2026-10-29.raw.json.gz": "2026-10-25",
     "REPORT-eval-bench-2026-11-18.raw.json.gz": "2026-11-03",
     "REPORT-eval-bench-2026-11-22.raw.json.gz": "2026-11-03",
+    "REPORT-eval-bench-2026-12-13.raw.json.gz": "2026-12-12",
 }
 #: The paddock bench runner; its documents are trusted by default (CONTRIBUTING.md).
 RUNNER = leaderboard.PADDOCK_BENCH_RUNNER
@@ -109,6 +110,8 @@ MODELS: dict[str, tuple[str, str | None]] = {
     "google/gemini-3.8-flash-high": ("google/gemini-3.8-flash", "high"),
     "google/gemini-3.8-flash-low": ("google/gemini-3.8-flash", "low"),
     "google/gemini-3.8-flash-medium": ("google/gemini-3.8-flash", "medium"),
+    "google/gemini-4-hydrogen": ("google/gemini-4-hydrogen", None),
+    "google/gemini-4-neon": ("google/gemini-4-neon", None),
     "fireworks/qwen3.8-max": ("fireworks/qwen3.8-max", None),
     "fireworks/qwen3.8-27b": ("fireworks/qwen3.8-27b", None),
     "openrouter/qwen3.8-27b": ("openrouter/qwen3.8-27b", None),
@@ -118,6 +121,7 @@ MODELS: dict[str, tuple[str, str | None]] = {
     "baseten/glm-5.3-flash": ("baseten/glm-5.3-flash", None),
     "together/deepseek-v4.1-flash": ("together/deepseek-v4.1-flash", None),
     "together/qwen3.8-flash": ("together/qwen3.8-flash", None),
+    "xai/grok-4.7": ("xai/grok-4.7", None),
     "local/qwen3-coder-next-80b-a3b-6bit": (
         "local/qwen3-coder-next-80b-a3b-6bit",
         None,
@@ -519,6 +523,7 @@ SOURCES = (
     ("REPORT-eval-bench-2026-10-29.raw.json.gz", import_eval_bench),
     ("REPORT-eval-bench-2026-11-18.raw.json.gz", import_eval_bench),
     ("REPORT-eval-bench-2026-11-22.raw.json.gz", import_eval_bench),
+    ("REPORT-eval-bench-2026-12-13.raw.json.gz", import_eval_bench),
 )
 
 

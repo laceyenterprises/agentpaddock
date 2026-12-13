@@ -415,6 +415,22 @@
       "excludes": null,
       "summary": "docs-gym-baseline-keys and docs-retry-behavior-diff move to task_version 7. The checks accept accurate migration contrasts and conditional retry limits, and reject contradictory baseline-key and retry guidance. Review grading prefers eligible findings outside tolerated windows when matching equally decoy-prone findings. hard-review-cross-file-v2 and review-stale-lock-recovery move to version 7, hard-review-multi-defect-tool-calls and hard-review-multi-defect-tool-calls-v2 move to version 8, and hard-review-decoy-decision-replies moves to version 12. The second tool-calls task also accepts reports of the null-properties gap at the staged XML parser. The streaming tolerance also covers wrong-category findings near the required streaming defect. Those findings carry no precision penalty and earn no recall credit.",
       "boundary": "Scores compare only within the same task version. Saved submissions can be regraded using the new versions. Published results retain their recorded versions."
+    },
+    {
+      "id": "OPENCODEBOOT-02",
+      "date": "2026-12-13",
+      "kind": "harness",
+      "excludes": null,
+      "summary": "From 2026-12-13 at 13:59:34 UTC, OpenCode gym runs no longer discover the host's agent skills, and each run takes its configuration dependencies from a per-version cache instead of installing them. Before then every OpenCode run was offered about 2,500 tokens of skill descriptions; none of 178 readable transcripts used one.",
+      "boundary": "Every OpenCode row published through the 2026-12-13 results was launched before that time and keeps its score, because the skills were offered but unused. Later dated results will say how many OpenCode rows ran after the change."
+    },
+    {
+      "id": "DUPHITRERUN-01",
+      "date": "2026-12-13",
+      "kind": "infrastructure",
+      "excludes": null,
+      "summary": "DUPHIT-01 moved 13 review tasks to new versions and earlier submissions were regraded into them. 19 runs on 16 harness and model pairings had no saved submission to regrade, so they will run again at the new versions. Those reruns are waiting for a provider or harness sign-in to become available.",
+      "boundary": "Until the reruns land, those pairings' results at the new task versions do not include these 19 runs. Their earlier gradings keep their recorded versions."
     }
   ],
   "schema": "paddock-changelog/v1"
