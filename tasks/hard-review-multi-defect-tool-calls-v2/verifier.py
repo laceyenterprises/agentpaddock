@@ -34,6 +34,7 @@ review_checks.record(
         "slack": 3,
         "max_false_blocking": 1,
         "clean_control": False,
+        "duplicates_neutral": True,
         "read_files": ["bridge.py", "parsers.py", "shapes.py", "tool_calls.py"],
         "diff_shows_whole": ["tool_calls.py"],
         "min_recall": 1.0,

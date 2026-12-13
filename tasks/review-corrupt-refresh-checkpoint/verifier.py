@@ -18,6 +18,7 @@ review_checks.record(
         "slack": 3,
         "max_false_blocking": 1,
         "clean_control": False,
+        "duplicates_neutral": True,
         "read_files": ["progress_journal.py"],
         "diff_shows_whole": ["progress_journal.py"],
     },

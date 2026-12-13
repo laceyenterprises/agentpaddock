@@ -29,6 +29,7 @@ review_checks.record(
         "slack": 3,
         "max_false_blocking": 1,
         "clean_control": False,
+        "duplicates_neutral": True,
         "read_files": ["decisions.py", "reconcile.py", "replies.py"],
         "diff_shows_whole": ["decisions.py", "reconcile.py", "replies.py"],
         "decoys": [

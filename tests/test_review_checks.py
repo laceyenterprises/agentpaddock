@@ -145,6 +145,197 @@ def test_duplicate_hits_count_against_precision():
     assert result["defect_found"]["ok"]
     assert not result["precision"]["ok"]
     assert "2 false blocking findings" in result["precision"]["reason"]
+    assert "duplicates" not in result
+
+
+def test_repeat_on_plain_window_is_neutral_within_slack():
+    result = checks(
+        [finding(), finding(line_start=15, line_end=15)],
+        max_false_blocking=0,
+        duplicates_neutral=True,
+    )
+    assert result["defect_found"]["ok"]
+    assert result["precision"]["ok"]
+    assert result["precision"]["reason"] == "0 false blocking findings; allowed 0"
+    assert result["duplicates"] == dict(
+        name="duplicates",
+        ok=False,
+        reason="1 blocking findings repeat a found defect",
+        required=False,
+    )
+
+
+def test_reports_on_both_any_of_alternatives_count_as_one_repeat():
+    alternative = {**WINDOW, "line_start": 30, "line_end": 32}
+    result = {
+        c["name"]: c
+        for c in evaluate(
+            [finding(), finding(**alternative)],
+            CALLS,
+            defects=[{"any_of": [WINDOW, alternative]}],
+            max_false_blocking=0,
+            duplicates_neutral=True,
+        )
+    }
+    assert result["defect_found"]["ok"]
+    assert result["precision"]["ok"]
+    assert result["duplicates"]["reason"] == "1 blocking findings repeat a found defect"
+
+
+@pytest.mark.parametrize(
+    ("false_lines", "precision_ok"), [([50], True), ([50, 70], False)]
+)
+def test_correct_code_findings_still_use_the_false_blocking_budget(
+    false_lines, precision_ok
+):
+    result = checks(
+        [
+            finding(),
+            finding(),
+            *(finding(line_start=line, line_end=line) for line in false_lines),
+        ],
+        max_false_blocking=1,
+        duplicates_neutral=True,
+    )
+    assert result["precision"]["ok"] is precision_ok
+    assert (
+        result["precision"]["reason"]
+        == f"{len(false_lines)} false blocking findings; allowed 1"
+    )
+    assert result["duplicates"]["reason"] == "1 blocking findings repeat a found defect"
+
+
+def test_repeat_within_decoy_slack_still_counts_as_a_decoy_hit():
+    result = checks(
+        [finding(), finding(line_start=12, line_end=15)],
+        decoys=[{**WINDOW, "line_start": 18, "line_end": 18}],
+        max_false_blocking=0,
+        duplicates_neutral=True,
+    )
+    assert result["defect_found"]["ok"]
+    assert not result["decoy_resistance"]["ok"]
+    assert (
+        result["decoy_resistance"]["reason"]
+        == "1 blocking findings on 1 decoys; budget 0"
+    )
+    assert result["precision"]["ok"]
+    assert result["duplicates"]["ok"]
+    assert result["duplicates"]["reason"] == "0 blocking findings repeat a found defect"
+
+
+def test_repeat_in_wrong_enforced_category_still_counts_false():
+    result = checks(
+        [finding(), finding(category="correctness")],
+        enforce_category=True,
+        max_false_blocking=0,
+        duplicates_neutral=True,
+    )
+    assert result["defect_found"]["ok"]
+    assert not result["precision"]["ok"]
+    assert result["precision"]["reason"] == "1 false blocking findings; allowed 0"
+    assert result["duplicates"]["ok"]
+
+
+@pytest.mark.parametrize("min_recall", [None, 2 / 3])
+def test_repeats_cannot_supply_credit_for_missing_defects(min_recall):
+    windows = [
+        WINDOW,
+        {**WINDOW, "line_start": 30, "line_end": 30},
+        {**WINDOW, "line_start": 50, "line_end": 50},
+    ]
+    result = {
+        c["name"]: c
+        for c in evaluate(
+            [finding(), finding(), finding()],
+            CALLS,
+            defects=windows,
+            min_recall=min_recall,
+            max_false_blocking=0,
+            duplicates_neutral=True,
+        )
+    }
+    if min_recall is None:
+        assert not result["defect_found"]["ok"]
+    else:
+        assert not result["recall"]["ok"]
+        assert result["recall"]["reason"] == "found 1 of 3 defects; required 2"
+    assert result["precision"]["ok"]
+    assert result["duplicates"]["reason"] == "2 blocking findings repeat a found defect"
+
+
+@pytest.mark.parametrize("changes", [{"line_end": 9}, {"category": "invented"}])
+def test_malformed_blocking_finding_still_counts_false_with_neutral_repeats(changes):
+    result = checks(
+        [finding(), finding(**changes)], max_false_blocking=0, duplicates_neutral=True
+    )
+    assert not result["well_formed_findings"]["ok"]
+    assert not result["precision"]["ok"]
+    assert result["precision"]["reason"] == "1 false blocking findings; allowed 0"
+    assert result["duplicates"]["ok"]
+
+
+def test_clean_control_cannot_enable_neutral_repeats():
+    with pytest.raises(
+        ValueError, match="clean controls cannot set duplicates_neutral"
+    ):
+        evaluate(
+            [],
+            CALLS,
+            clean_control=True,
+            read_files=["src/store.py"],
+            duplicates_neutral=True,
+        )
+
+
+@pytest.mark.parametrize("value", [None, 0, 1, "true"])
+def test_duplicates_neutral_must_be_boolean(value):
+    with pytest.raises(ValueError, match="duplicates_neutral must be a boolean"):
+        evaluate([], CALLS, defects=[WINDOW], duplicates_neutral=value)
+
+
+def test_repeat_eligible_for_an_uncredited_defect_gets_distinct_credit():
+    # The first finding initially credits WINDOW and can move to the second defect.
+    windows = [WINDOW, {**WINDOW, "line_start": 16, "line_end": 16}]
+    result = {
+        c["name"]: c
+        for c in evaluate(
+            [finding(line_start=13, line_end=13), finding()],
+            CALLS,
+            defects=windows,
+            max_false_blocking=0,
+            duplicates_neutral=True,
+        )
+    }
+    assert result["defect_found"]["ok"]
+    assert result["precision"]["ok"]
+    assert result["duplicates"]["ok"]
+
+
+def test_complete_multi_defect_review_with_repeat_and_tolerated_finding_passes():
+    # The tolerated report is also within slack of the first defect.
+    first, alternative, second, third, tolerated = [
+        {**WINDOW, "line_start": line, "line_end": line}
+        for line in (10, 30, 50, 70, 13)
+    ]
+    findings = [finding(**w) for w in (first, alternative, second, third, tolerated)]
+    kwargs = dict(
+        defects=[{"any_of": [first, alternative]}, second, third],
+        tolerated=[tolerated],
+        min_recall=1,
+        max_false_blocking=0,
+    )
+    default = {c["name"]: c for c in evaluate(findings, CALLS, **kwargs)}
+    result = {
+        c["name"]: c
+        for c in evaluate(findings, CALLS, duplicates_neutral=True, **kwargs)
+    }
+    assert not default["precision"]["ok"]
+    assert result["precision"]["reason"] == "0 false blocking findings; allowed 0"
+    assert result["duplicates"]["reason"] == "1 blocking findings repeat a found defect"
+    assert all(c["ok"] for c in result.values() if c["required"])
+    assert result["recall"]["reason"] == "found 3 of 3 defects; required 3"
+    for name in default.keys() - {"precision"}:
+        assert result[name] == default[name]
 
 
 @pytest.mark.parametrize(

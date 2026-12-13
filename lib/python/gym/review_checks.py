@@ -3,9 +3,14 @@
 Windows are dicts with file, line_start, line_end; expected_category may be
 specified per defect. All defect windows must be found unless min_recall is set.
 A defect may instead be {"any_of": [window, ...]}, credited once when any
-alternative is flagged. Decoy windows mark correct code that looks wrong; their
-blocking hits have their own budget. Clean controls require read_files
-explicitly, since they have no defective file to infer evidence from.
+alternative is flagged. Repeat hits on a credited defect are excess blocking
+findings by default. With duplicates_neutral, eligible repeats outside decoy
+and tolerated windows earn no credit, carry no precision penalty, and are
+counted by the non-required duplicates check.
+
+Decoy windows mark correct code that looks wrong. Their blocking hits have
+their own budget. Clean controls require read_files explicitly, since they
+have no defective file to infer evidence from.
 """
 
 from __future__ import annotations
@@ -302,6 +307,7 @@ def evaluate(
     max_decoy_blocking=0,
     enforce_category=False,
     diff_shows_whole=(),
+    duplicates_neutral=False,
 ):
     """Return gv.check-compatible dicts; use ``record`` to emit them.
 
@@ -325,6 +331,12 @@ def evaluate(
     ``enforce_category`` restricts defect credit to its declared category; by
     default category mismatches remain advisory for existing tasks.
 
+    By default, repeat hits on a credited defect are excess blocking findings.
+    With ``duplicates_neutral``, a valid uncredited blocking finding eligible
+    for a credited defect earns no credit and carries no precision penalty
+    when it avoids decoys and tolerated windows. The non-required ``duplicates``
+    check counts these repeats. Clean controls cannot set ``duplicates_neutral``.
+
     ``diff_shows_whole`` lists read targets whose every line the task's staged
     ``change.diff`` shows. A listed target no read argument names still counts
     as read when a read argument names ``change.diff``. The task declares the
@@ -337,6 +349,10 @@ def evaluate(
             )
     if type(enforce_category) is not bool:
         raise ValueError("enforce_category must be a boolean")
+    if type(duplicates_neutral) is not bool:
+        raise ValueError("duplicates_neutral must be a boolean")
+    if clean_control and duplicates_neutral:
+        raise ValueError("clean controls cannot set duplicates_neutral")
     if not clean_control and not defects:
         raise ValueError("non-control tasks require defect windows")
     if clean_control and defects:
@@ -390,9 +406,12 @@ def evaluate(
         )
 
     matches = [[f for f in valid_blocking if eligible(f, d)] for d in defects]
-    # One finding can earn one defect's credit; repeated hits on the same
-    # defect, including on two any_of alternatives, are excess blocking
-    # findings. Augmenting paths avoid order bias when author windows overlap.
+    # One finding can earn one defect's credit. Augmenting paths avoid order
+    # bias when author windows overlap. Repeat hits on a credited defect,
+    # including on two any_of alternatives, are excess blocking findings by
+    # default. With duplicates_neutral, eligible repeats outside decoy and
+    # tolerated windows earn no credit, carry no precision penalty, and count
+    # toward the non-required duplicates check.
     owners = {}
 
     def assign(index, seen):
@@ -420,13 +439,19 @@ def evaluate(
     ]
     false_count = len(blocking) - len(valid_blocking)
     decoy_count = sum(on_decoy)
+    duplicate_count = 0
     for index, finding in enumerate(valid_blocking):
         if (
             index not in credited
             and not on_decoy[index]
             and not any(_overlaps(finding, w, slack) for w in tolerated)
         ):
-            false_count += 1
+            if duplicates_neutral and any(
+                eligible(finding, defects[defect_index]) for defect_index in owners
+            ):
+                duplicate_count += 1
+            else:
+                false_count += 1
     checks = []
 
     def add(name, ok, reason, required=True):
@@ -464,6 +489,13 @@ def evaluate(
         false_count <= max_false_blocking,
         f"{false_count} false blocking findings; allowed {max_false_blocking}",
     )
+    if duplicates_neutral:
+        add(
+            "duplicates",
+            duplicate_count == 0,
+            f"{duplicate_count} blocking findings repeat a found defect",
+            required=False,
+        )
     categorized = [
         (d, hits)
         for d, hits in zip(defects, matches)
