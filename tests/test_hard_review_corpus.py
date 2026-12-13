@@ -302,6 +302,7 @@ def test_tool_calls_v2_tolerates_only_the_additional_gap_locations():
             53,
             "Null properties pass validation and crash XML parsing.",
         ),
+        ("parsers.py", 49, 49, "The XML parser assumes properties is a mapping."),
     ]
     correct_code = [
         ("bridge.py", 56, 56, "Tool results lose their tool call IDs."),
@@ -337,11 +338,13 @@ def test_tool_calls_v2_tolerates_only_the_additional_gap_locations():
         assert cell.outcome == outcome, cell.reason
 
 
-def test_tool_calls_v2_streaming_tolerance_preserves_category_enforcement():
+@pytest.mark.parametrize("reverse", [False, True])
+def test_tool_calls_v2_streaming_tolerance_preserves_category_enforcement(reverse):
     findings = expected(TOOL_CALLS_V2)["findings"]
     streaming = next(finding for finding in findings if finding["file"] == "bridge.py")
     wrong_category = dict(streaming, category="correctness")
-    cell = grade(TOOL_CALLS_V2, {"findings": [*findings, wrong_category]})
+    both = [wrong_category, *findings] if reverse else [*findings, wrong_category]
+    cell = grade(TOOL_CALLS_V2, {"findings": both})
     assert cell.outcome == outcomes.PASSED, cell.reason
     assert check(cell, "precision")["reason"] == "0 false blocking findings; allowed 1"
 

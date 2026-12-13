@@ -53,6 +53,13 @@ SYNTHETIC_CARD = (
 )
 
 
+def test_missing_single_report_names_the_requested_export(tmp_path):
+    missing = tmp_path / "missing.raw.json.gz"
+    with pytest.raises(lb.ResultsError) as exc:
+        build_site.build(FIXTURE, reports=missing)
+    assert str(exc.value.__cause__.filename) == str(missing)
+
+
 def _png(width: int, height: int) -> bytes:
     """A blank one-bit greyscale PNG built with the standard library."""
 

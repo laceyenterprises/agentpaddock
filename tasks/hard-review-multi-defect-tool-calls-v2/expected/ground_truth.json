@@ -63,6 +63,11 @@
       "file": "tool_calls.py",
       "line_start": 52,
       "line_end": 53
+    },
+    {
+      "file": "parsers.py",
+      "line_start": 49,
+      "line_end": 49
     }
   ],
   "slack": 3,

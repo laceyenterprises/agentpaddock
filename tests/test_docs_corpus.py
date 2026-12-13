@@ -4,6 +4,7 @@ import ast
 import json
 import subprocess
 from pathlib import Path
+from threading import Event, current_thread
 
 import pytest
 from gym import host_services, outcomes
@@ -18,7 +19,7 @@ from gym.fact_judge import (
 )
 from gym.grader import Trajectory, grade
 from gym.schema import load_task
-from gym.suite import GradedCell, SuiteResult, discover_tasks
+from gym.suite import GradedCell, SuiteResult, discover_tasks, run_suite
 
 TASKS = Path(__file__).resolve().parents[1] / "tasks"
 DOCS = sorted(TASKS.glob("docs-*"))
@@ -294,6 +295,57 @@ def test_docs_judge_load_failure_is_reported(tmp_path, monkeypatch, caplog):
         "prompt_version": JUDGE_PROMPT_VERSION,
         "load_failed": True,
     }
+
+
+@pytest.mark.parametrize("malformed", [None, "judge_id", "vendor", "judge"])
+def test_docs_plugin_judge_errors_keep_deterministic_outcomes(tmp_path, monkeypatch, malformed):
+    class PluginHost:
+        def fact_judges(self):
+            if malformed is None:
+                raise ImportError("missing adapter")
+            adapter = FakeFactJudge("a")
+            if malformed == "judge":
+                adapter.judge = None
+            else:
+                delattr(adapter, malformed)
+            return [adapter]
+
+    monkeypatch.setattr(host_services, "current", PluginHost)
+    task, _, document, _ = _appeal_case(_APPEAL_CASES[0])
+    cells = (
+        _grade_doc(task, document, tmp_path),
+        grade(task, Trajectory(terminal_status="succeeded")),
+        grade(task, Trajectory(terminal_status="failed", error="agent error")),
+    )
+    assert [cell.outcome for cell in cells] == [
+        outcomes.FAILED, outcomes.NO_SUBMISSION, outcomes.AGENT_ERROR
+    ]
+    assert all(cell.execution_provenance["fact_judges"]["load_failed"] for cell in cells)
+
+
+def test_docs_suite_loads_one_judge_configuration(monkeypatch):
+    resolved = []
+    loaded = []
+
+    class PluginHost:
+        def fact_judges(self):
+            loaded.append(True)
+            return ()
+
+    def current():
+        resolved.append(True)
+        return PluginHost()
+
+    class Source:
+        def run(self, task):
+            return Trajectory(terminal_status="succeeded")
+
+    monkeypatch.setattr(host_services, "current", current)
+    tasks = [load_task(task_dir) for task_dir in DOCS[:2]]
+    for _ in range(2):
+        result = run_suite(tasks, Source(), suite="docs", taint_mode="enforce", concurrency=2)
+        assert [graded.cell.outcome for graded in result.graded] == [outcomes.NO_SUBMISSION] * 2
+    assert len(resolved) == len(loaded) == 2
 
 
 @pytest.mark.parametrize("failure", ["dissent", "error", "same-vendor", "one-judge"])
@@ -572,6 +624,41 @@ def test_regrade_retries_judge_failures(
     assert regrade_document(task, text).outcome == outcomes.PASSED
     assert regrade_document(task, text).outcome == outcomes.PASSED
     assert all(len(judge.requests) == 2 for judge in judges)
+
+
+def test_fact_judge_timeout_is_evidence_and_is_not_cached(
+    tmp_path, monkeypatch, configure_fact_judges
+):
+    from gym import fact_judge
+
+    task, _, text, quote = _appeal_case(_APPEAL_CASES[0])
+    first = FakeFactJudge("a", quote)
+    slow = FakeFactJudge("b", quote)
+    finish = Event()
+    workers = []
+    judge = slow.judge
+
+    def wait_for_release(request):
+        workers.append(current_thread())
+        finish.wait()
+        return judge(request)
+
+    monkeypatch.setattr(slow, "judge", wait_for_release)
+    monkeypatch.setattr(fact_judge, "_JUDGE_TIMEOUT_SECONDS", 0.1)
+    configure_fact_judges([first, slow])
+    try:
+        cell = _grade_doc(task, text, tmp_path)
+        assert cell.outcome == outcomes.FAILED
+        assert cell.fact_judgments[0]["judges"][1]["rationale"] == "judge call timed out"
+        assert not (tmp_path / "judge-data" / CACHE_NAME).exists()
+        assert _grade_doc(task, text, tmp_path).outcome == outcomes.FAILED
+        assert len(workers) == 1
+    finally:
+        finish.set()
+        for worker in workers:
+            worker.join(timeout=1)
+    assert _grade_doc(task, text, tmp_path).outcome == outcomes.PASSED
+    assert (tmp_path / "judge-data" / CACHE_NAME).is_file()
 
 
 def test_fact_judge_calibration_reports_disagreements(
@@ -1893,6 +1980,7 @@ def test_baseline_key_excerpts_pass_isolated_verifier(section, tmp_path):
         "If no model resolves, the key is the bare `<task_id>`, but model-pinned tasks use `<task_id>@<model>`.",
         "Unless a model resolves, the key is the bare ID, but model-pinned tasks use `<task-id>@<model>`.",
         "When a model resolves, the key is the bare task ID suffixed with `@<model>`.",
+        "When a model resolves, the key is the bare task ID with an `@model` suffix.",
         "When a model resolves, the key is the bare task ID plus the model, joined by `@`.",
         "When a model resolves, the task uses the bare task ID as the prefix of `<task-id>@<model>`.",
         "When a model resolves, the key is the bare task ID followed by `@` and the model, as in `<task-id>@<model>`.",
@@ -1985,11 +2073,31 @@ Old baselines for model-pinned tasks need a one-time baseline update.
             "stale claim: unmodelled_migration",
         ),
         (
+            "When no model resolves, baselines must be migrated for unmodelled runs.",
+            "stale claim: unmodelled_migration",
+        ),
+        (
+            "If no model is pinned, you must migrate old baselines for runs without a model.",
+            "stale claim: unmodelled_migration",
+        ),
+        (
+            "There is no shortcut, so you must migrate old baselines for unmodelled runs.",
+            "stale claim: unmodelled_migration",
+        ),
+        (
             "Unmodelled runs cannot compare until legacy baselines are migrated.",
             "stale claim: unmodelled_migration",
         ),
         (
             "When a model is pinned, the key is the bare task ID.",
+            "stale claim: modelled_bare",
+        ),
+        (
+            "When a model resolves, the key is the bare task ID with no `@model` suffix.",
+            "stale claim: modelled_bare",
+        ),
+        (
+            "When a model is pinned, the key remains the bare task ID, and `<task-id>@<model>` is not used.",
             "stale claim: modelled_bare",
         ),
         (
@@ -2067,6 +2175,40 @@ Model-pinned tasks use `<task_id>@<model>`.
     cell = run_doc(TASKS / "docs-gym-baseline-keys", text, tmp_path)
     assert cell.outcome == "failed"
     assert "missing fact: migration" in cell.reason
+
+
+@pytest.mark.parametrize(
+    "migration",
+    [
+        "Old baselines for unmodelled runs do not need to be migrated, while model-pinned tasks must record `<task-id>@<model>` in the baseline.",
+        "Legacy baselines keep working without any migration for unmodelled runs, whereas pinned tasks must record a model-specific baseline.",
+    ],
+)
+def test_baseline_key_allows_migration_contrast_in_one_sentence(migration, tmp_path):
+    text = """## Baseline keys
+
+Tasks without a model use the bare task ID.
+Model-pinned tasks use `<task-id>@<model>`.
+
+""" + migration
+    cell = run_doc(TASKS / "docs-gym-baseline-keys", text, tmp_path)
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+
+@pytest.mark.parametrize(
+    "retry",
+    [
+        "On a timeout, unless `TimeoutError` exhausts all attempts, the next attempt starts.",
+        "Unless `TimeoutError` occurs on the final attempt, the call is retried.",
+        "Unless the exception is other than `TimeoutError`, the call is retried.",
+    ],
+)
+def test_retry_allows_unless_timeout_qualifiers(retry, tmp_path):
+    text = ALTERNATE_DOCS["docs-retry-behavior-diff"].replace(
+        "Delivery only retries TimeoutError.", retry
+    )
+    cell = run_doc(TASKS / "docs-retry-behavior-diff", text, tmp_path)
+    assert cell.outcome == outcomes.PASSED, cell.reason
 
 
 @pytest.mark.parametrize(

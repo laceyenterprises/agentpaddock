@@ -651,10 +651,56 @@ def document_fact_specs(task: Task) -> dict[str, Any]:
     return verdict.fact_appeal.get("facts", {})
 
 
+@dataclass(frozen=True)
+class _FactJudgeConfig:
+    judges: tuple[FactJudge, ...] = ()
+    cache_path: Path | None = None
+    load_failed: bool = False
+
+
+def _load_fact_judges() -> _FactJudgeConfig:
+    try:
+        host = host_services.current()
+        judges = tuple(host.fact_judges())
+        if any(
+            not callable(judge.judge)
+            or not all(
+                isinstance(value, str) and value.strip()
+                for value in (judge.judge_id, judge.vendor)
+            )
+            for judge in judges
+        ):
+            raise TypeError("invalid fact judge adapter")
+        return _FactJudgeConfig(judges, host.data_dir() / CACHE_NAME if judges else None)
+    except Exception:
+        logging.getLogger(__name__).warning(
+            "Could not load fact judges for docs grading; grading without appeals"
+        )
+        return _FactJudgeConfig(load_failed=True)
+
+
+_FACT_JUDGES: ContextVar[_FactJudgeConfig | None] = ContextVar(
+    "gym_fact_judges", default=None
+)
+
+
+@contextmanager
+def pinned_fact_judges(tasks: Sequence[Task]):
+    """Share one host and judge configuration across a docs suite run."""
+    if not any(task.suite == "docs" for task in tasks):
+        yield
+        return
+    token = _FACT_JUDGES.set(_load_fact_judges())
+    try:
+        yield
+    finally:
+        _FACT_JUDGES.reset(token)
+
+
 def _appeal_document(
     task: Task,
     verdict: _Verdict,
-    host: host_services.HostServices,
+    cache_path: Path,
     judges: Sequence[FactJudge],
 ) -> _Verdict:
     if verdict.document is None:
@@ -671,7 +717,7 @@ def _appeal_document(
         required_facts=facts,
         document=verdict.document,
         judges=judges,
-        cache_path=host.data_dir() / CACHE_NAME,
+        cache_path=cache_path,
     )
     return replace(
         verdict,
@@ -710,29 +756,19 @@ def _grade(
         "infra_attempts": trajectory.infra_attempts,
         "execution_provenance": trajectory.execution_provenance,
     }
-    host = None
-    judges: Sequence[FactJudge] = ()
+    judge_config = _FactJudgeConfig()
     if task.suite == "docs":
-        from gym import hosts
-
-        judge_config: dict[str, Any] = {}
-        try:
-            host = host_services.current()
-            judges = host.fact_judges()
-        except (host_services.HostServiceError, hosts.RunnerResolutionError):
-            logging.getLogger(__name__).warning(
-                "Could not load fact judges for docs task %s; grading without appeals",
-                task.id,
-            )
-            judge_config["load_failed"] = True
-        if judges or judge_config:
-            judge_config["prompt_version"] = JUDGE_PROMPT_VERSION
-            judge_config["judge_ids"] = sorted(
-                judge.judge_id for judge in judges if isinstance(judge.judge_id, str)
-            )
+        judge_config = _FACT_JUDGES.get() or _load_fact_judges()
+        if judge_config.judges or judge_config.load_failed:
+            provenance: dict[str, Any] = {
+                "prompt_version": JUDGE_PROMPT_VERSION,
+                "judge_ids": sorted(judge.judge_id for judge in judge_config.judges),
+            }
+            if judge_config.load_failed:
+                provenance["load_failed"] = True
             base["execution_provenance"] = {
                 **(trajectory.execution_provenance or {}),
-                "fact_judges": judge_config,
+                "fact_judges": provenance,
             }
 
     # 1. agent_error — the run never produced a clean terminal state AND the
@@ -794,8 +830,10 @@ def _grade(
         sandbox_root=trajectory.sandbox_root,
         audit_data=audit_data,
     )
-    if host is not None and judges:
-        verdict = _appeal_document(task, verdict, host, judges)
+    if judge_config.cache_path is not None:
+        verdict = _appeal_document(
+            task, verdict, judge_config.cache_path, judge_config.judges
+        )
     flags = verdict.integrity_flags
     if is_fix_family(task.suite):
         from gym.integrity import scan_records

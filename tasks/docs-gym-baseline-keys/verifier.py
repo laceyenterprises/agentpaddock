@@ -6,10 +6,20 @@ BRANCH_TEXT = r"(?:(?!\b(?:but|while|whereas|otherwise)\b)[^.!?;])"
 NO_MODEL = r"\b(?:unless|(?:when|if)\s+no)\b" + BRANCH_TEXT + r"{0,60}\bmodel\b"
 BARE_KEY_ONLY = (
     r"bare\s+(?:task\s+)?id(?:entifier)?\b"
-    r"""(?![\s`"'*]*,?\s*(?:followed by|plus|\+|with|and|suffixed with|as (?:the )?prefix of)"""
-    + BRANCH_TEXT + r"{0,80}@)"
+    r"""(?![\s`"'*]*,?\s*(?:"""
+    r"""(?:followed by|plus|\+|with|and|suffixed with)\s*(?:(?:an?|the)\s+)?[`"'*]*@"""
+    r"""|plus (?:the )?model,?\s+joined by\s*[`"'*]*@"""
+    r"""|as (?:the )?prefix of\s*[`"'*]*[<{]?(?:task id|[\w-]{1,64})[>}]*@))"""
 )
 MODEL_RESOLVES = r"model\s+(?:resolves|(?:is|gets)\s+(?:pinned|selected|resolved))\b"
+MIGRATION_SUBJECT = (
+    r"model[ -]pinned|pinned (?:tasks?|runs?|to a model)|tasks? that resolve to a model"
+    r"|task(?:[-_ ]id)?[>}]*@[<{]?model"
+)
+MIGRATION_REJECT_PREFIX = (
+    r"(?:^|[.!?;]|\b(?:but|while|whereas|otherwise)\b)"
+    + rf"(?={BRANCH_TEXT}*(?:{MIGRATION_SUBJECT})){BRANCH_TEXT}*?"
+)
 
 CONTRACT = {
     "required_facts": {
@@ -80,17 +90,20 @@ CONTRACT = {
                 r"|\b(?:introduce|gain)\b[^.!?;]{0,60}\btask(?:[-_ ]id)?[>}]*@[<{]?model\b",
             ],
             "scope": "section",
-            "reject_subject": [
-                r"model[ -]pinned|pinned (?:tasks?|runs?|to a model)|tasks? that resolve to a model|task(?:[-_ ]id)?[>}]*@[<{]?model"
-            ],
+            "reject_subject": [],
             "reject": [
-                r"no (?:changes|matching model-qualified keys|updat\w*|migration)|without requiring|do not require",
-                r"\b(?:never|don['’]t|do not)\s+need\b[^.!?;]{0,35}\b(?:updat|migrat|regenerat)\w*",
-                r"\bwithout (?:any|an?) (?:updat|migrat|regenerat)\w*",
-                r"\bpinned (?:tasks?|runs?)\s+work the same\b",
-                r"\b(?:unchanged|continue(?:s)? to (?:read|compare|match))\b"
-                r"(?!(?: and (?:read|compare|match))?(?: unchanged)?"
-                r"\s+(?:for|with)\s+(?:unmodel(?:l)?ed|(?:tasks?|runs?)\s+(?:that still run )?without (?:a )?model)\b)",
+                MIGRATION_REJECT_PREFIX + "(?:" + pattern + ")"
+                for pattern in (
+                    r"\b(?:no (?:changes|matching model-qualified keys|updat\w*|migration)"
+                    r"|without requiring|do not require)\b",
+                    r"\b(?:never|don['’]t|do not)\s+need\b"
+                    + BRANCH_TEXT + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
+                    r"\bwithout (?:any|an?) (?:updat|migrat|regenerat)\w*",
+                    r"\bpinned (?:tasks?|runs?)\s+work the same\b",
+                    r"\b(?:unchanged|continue(?:s)? to (?:read|compare|match))\b"
+                    r"(?!(?: and (?:read|compare|match))?(?: unchanged)?"
+                    r"\s+(?:for|with)\s+(?:unmodel(?:l)?ed|(?:tasks?|runs?)\s+(?:that still run )?without (?:a )?model)\b)",
+                )
             ],
         },
     },
@@ -101,8 +114,13 @@ CONTRACT = {
         "unmodelled_migration": [
             # Start at a clause boundary so negation anywhere before the claim
             # is visible, including negation surrounded by Markdown emphasis.
-            r"(?:\A|(?<=[.!?;:])|^(?=[ \t]*(?:\r?$|#{1,6} |[-+*] )))"
+            r"(?:(?:\A|(?<=[.!?;:])|^(?=[ \t]*(?:\r?$|#{1,6} |[-+*] )))"
             r"(?:(?!\b(?:not|never|no|none|neither)\b|n['’]t)[^.!?;:]){0,120}"
+            # A new subject after a comma starts its own claim. An
+            # interjection between "don't" and "need" does not.
+            r"|(?<=,)\s*(?:(?:so|but|and)\s+)?"
+            r"(?:(?:you|they|we|(?:the )?(?:task|user|operator)s?)\s+"
+            r"|(?:the |these |those )?(?:(?:old|legacy|existing)\s+)?(?=baselines?\s)))"
             r"\b(?:baselines?\s+(?:must|needs?\s+to)\s+be\s+(?:migrated|regenerated)"
             r"|(?:must|needs?\s+to)\s+(?:migrate|regenerate)\s+"
             r"(?:the\s+)?(?:(?:old|legacy|existing)\s+)?baselines?)\s+"

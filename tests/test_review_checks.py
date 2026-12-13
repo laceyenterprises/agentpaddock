@@ -182,6 +182,32 @@ def test_reports_on_both_any_of_alternatives_count_as_one_repeat():
     assert result["duplicates"]["reason"] == "1 blocking findings repeat a found defect"
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("duplicates_neutral", [False, True])
+def test_tolerated_alternative_does_not_take_credit_from_other_findings(reverse, duplicates_neutral):
+    alternative = {**WINDOW, "line_start": 30, "line_end": 30}
+    tolerated = {**WINDOW, "line_start": 13, "line_end": 13}
+    findings = [finding(**tolerated), finding(**alternative)]
+    if reverse:
+        findings.reverse()
+    checks = {
+        check["name"]: check
+        for check in evaluate(
+            findings,
+            CALLS,
+            defects=[{"any_of": [WINDOW, alternative]}],
+            tolerated=[tolerated],
+            slack=3,
+            max_false_blocking=0,
+            duplicates_neutral=duplicates_neutral,
+        )
+    }
+    assert checks["defect_found"]["ok"]
+    assert checks["precision"]["ok"]
+    if duplicates_neutral:
+        assert checks["duplicates"]["ok"]
+
+
 @pytest.mark.parametrize(
     ("false_lines", "precision_ok"), [([50], True), ([50, 70], False)]
 )
@@ -313,11 +339,11 @@ def test_repeat_eligible_for_an_uncredited_defect_gets_distinct_credit():
 
 def test_complete_multi_defect_review_with_repeat_and_tolerated_finding_passes():
     # The tolerated report is also within slack of the first defect.
-    first, alternative, second, third, tolerated = [
+    first, alternative, second, third, tolerated_hit, tolerated = [
         {**WINDOW, "line_start": line, "line_end": line}
-        for line in (10, 30, 50, 70, 13)
+        for line in (10, 30, 50, 70, 13, 16)
     ]
-    findings = [finding(**w) for w in (first, alternative, second, third, tolerated)]
+    findings = [finding(**w) for w in (first, alternative, second, third, tolerated_hit)]
     kwargs = dict(
         defects=[{"any_of": [first, alternative]}, second, third],
         tolerated=[tolerated],

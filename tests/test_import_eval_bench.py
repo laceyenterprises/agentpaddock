@@ -1304,6 +1304,41 @@ def test_refresh_keeps_stored_records_in_run_id_order(import_tree, monkeypatch):
     assert import_eval_bench.main(args + ["--check"]) == 0
 
 
+def test_refresh_false_window_flag_preserves_omission_and_clears_true(import_tree, monkeypatch):
+    reports, results = import_tree
+    raw = json.loads(V2_SAMPLE.read_text())
+    first, second = raw["rows"][:2]
+    source = reports / "source.json"
+    source.write_text(json.dumps({**raw, "rows": [{**first, "windowLimited": True}, second]}))
+    v2 = import_eval_bench.import_eval_bench
+    monkeypatch.setattr(import_eval_bench, "EVAL_BENCH_PRICE_TABLE", FIXTURE_PRICE_TABLE)
+    monkeypatch.setattr(import_eval_bench, "SOURCES", ((source.name, v2),))
+    args = ["--reports", str(reports), "--results", str(results)]
+    assert import_eval_bench.main(args) == 0
+    original = lb.load_results(results).documents["2026-10-18-eval-bench.json.gz"]
+
+    later = reports / "later.json"
+    later.write_text(json.dumps({
+        **raw,
+        "generatedAt": "2026-12-12",
+        "rows": [{"windowLimited": False, **second}],
+    }))
+    monkeypatch.setattr(import_eval_bench, "SOURCES", ((source.name, v2), (later.name, v2)))
+    assert import_eval_bench.main(args + ["--check"]) == 0
+
+    later.write_text(json.dumps({
+        **raw,
+        "generatedAt": "2026-12-12",
+        "rows": [{**row, "windowLimited": False} for row in (first, second)],
+    }))
+    assert import_eval_bench.main(args) == 0
+    refreshed = lb.load_results(results).documents
+    assert refreshed["2026-10-18-eval-bench.json.gz"]["records"] == [
+        {**original["records"][0], "windowLimited": False}, original["records"][1]
+    ]
+    assert import_eval_bench.grading_mismatches(reports, refreshed) == []
+
+
 @pytest.mark.parametrize("suffix", [".json", ".json.gz"])
 def test_import_writes_rendered_text_and_removes_alternate_storage(
     tmp_path, monkeypatch, suffix

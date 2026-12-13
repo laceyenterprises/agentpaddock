@@ -4,6 +4,8 @@ unanimous agreement from judges representing at least two vendors. Each judge
 must quote the document verbatim after whitespace normalization, and the quote
 must satisfy the length limit and avoid the fact's reject patterns. The grader
 records the judgments and marks accepted checks with `accepted by fact judges`.
+Vendor identity comes from the adapters' declarations. Operators must
+configure judges that actually use independent vendors.
 
 Hosts provide judges through `HostServices.fact_judges()`. Standalone hosts
 can set `fact_judges = ["judge-one", "judge-two"]` in their Paddock TOML config.
@@ -21,8 +23,10 @@ The host data directory contains `fact-judgments.jsonl`, an append-only cache of
 judge responses keyed by the task, fact, statement, document, prompt version
 and judge IDs. Responses may include excerpts from submitted documents. The
 grader caches only complete judge responses and rechecks quotes on cache hits.
-Failed calls and invalid responses appear in the current grade's evidence and
-can be retried on the next grade or regrade. Legacy cache entries containing
+Failed calls, calls exceeding the 30-second deadline, and invalid responses
+appear in the current grade's evidence and can be retried on the next grade
+or regrade. An adapter that times out must finish its outstanding call before
+the grader will send it another request. Legacy cache entries containing
 synthesized failures are skipped. Lookups scan the file. To rotate it, stop
 grading and calibration processes and move the cache out of the host data
 directory. The next appeal with complete responses creates a new cache.

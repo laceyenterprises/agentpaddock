@@ -426,9 +426,12 @@ def evaluate(
 
     exact_decoy = [any(_overlaps(f, w, 0) for w in decoys) for f in valid_blocking]
     slack_decoy = [any(_overlaps(f, w, slack) for w in decoys) for f in valid_blocking]
+    on_tolerated = [any(_overlaps(f, w, slack) for w in tolerated) for f in valid_blocking]
     # Match clean findings first, then findings near a decoy, then direct hits.
+    # Within each group, leave findings covered by tolerance uncredited first.
     for index in sorted(
-        range(len(valid_blocking)), key=lambda i: (exact_decoy[i], slack_decoy[i])
+        range(len(valid_blocking)),
+        key=lambda i: (exact_decoy[i], slack_decoy[i], on_tolerated[i]),
     ):
         assign(index, set())
 
@@ -444,7 +447,7 @@ def evaluate(
         if (
             index not in credited
             and not on_decoy[index]
-            and not any(_overlaps(finding, w, slack) for w in tolerated)
+            and not on_tolerated[index]
         ):
             if duplicates_neutral and any(
                 eligible(finding, defects[defect_index]) for defect_index in owners

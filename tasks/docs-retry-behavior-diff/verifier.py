@@ -63,7 +63,10 @@ CONTRACT = {
                 r"[`*]*(?!TimeoutError\b)[a-z]\w*(?:Error|Exception))\b[`*]*"
                 r"(?:[^,;.!?]*,)? (?:(?!\b(?:if|when|whenever|unless|on|after|for)\b)[^,;.!?])*?"
                 r"(?:\b(?<!no )next (?:delivery )?attempt (?:starts?|begins?)\b|\b(?:is|are) attempted again\b)",
-                r"\bunless [^,;.!?]*?\bTimeoutError\b[`*]*[^,;.!?]*,?\s+"
+                r"\bunless "
+                r"(?![^,;.!?]*\b(?:other than|not|never|no longer)\b)"
+                r"(?![^,;.!?]*\b(?:exhaust\w*|(?:third|final|last) (?:delivery )?attempt)\b)"
+                r"[^,;.!?]*?\bTimeoutError\b[`*]*[^,;.!?]*,?\s+"
                 r"(?:(?!\b(?:if|when|whenever|unless|on|after|for)\b)[^,;.!?])*?"
                 r"(?:\b(?<!no )next (?:delivery )?attempt (?:starts?|begins?)\b"
                 r"|\b(?:is|are) (?:retried|attempted again)\b)",

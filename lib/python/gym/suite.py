@@ -468,6 +468,7 @@ def run_suite(
     pin = ExitStack()
     pin.enter_context(grader.pinned_run_files(tasks))
     try:
+        pin.enter_context(grader.pinned_fact_judges(tasks))
         if on_progress is not None:
             on_progress(result)
         for t in tasks:
