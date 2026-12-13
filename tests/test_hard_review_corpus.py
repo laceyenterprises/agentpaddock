@@ -291,6 +291,68 @@ def test_tool_calls_v2_duplicate_security_cannot_replace_named_choice(reverse):
     assert check(cell, "read_evidence")["ok"]
 
 
+def test_tool_calls_v2_tolerates_only_the_additional_gap_locations():
+    findings = expected(TOOL_CALLS_V2)["findings"]
+    tolerated = [
+        ("bridge.py", 150, 150, "Non-tool completions pass raw tool-call history."),
+        ("bridge.py", 158, 166, "Streaming passes raw tool-call history."),
+        (
+            "tool_calls.py",
+            52,
+            53,
+            "Null properties pass validation and crash XML parsing.",
+        ),
+    ]
+    correct_code = [
+        ("bridge.py", 56, 56, "Tool results lose their tool call IDs."),
+        ("bridge.py", 93, 93, "A boolean is accepted as max_tokens."),
+        ("bridge.py", 118, 119, "An unknown route returns success."),
+    ]
+    for extras, false_count, outcome in (
+        (tolerated, 0, outcomes.PASSED),
+        (correct_code, 3, outcomes.FAILED),
+    ):
+        result = {
+            "findings": findings
+            + [
+                dict(
+                    file=file,
+                    line_start=start,
+                    line_end=end,
+                    blocking=True,
+                    category="correctness",
+                    summary=summary,
+                )
+                for file, start, end, summary in extras
+            ]
+        }
+        cell = grade(TOOL_CALLS_V2, result)
+        assert (
+            check(cell, "precision")["reason"]
+            == f"{false_count} false blocking findings; allowed 1"
+        )
+        assert check(cell, "precision")["ok"] == (outcome == outcomes.PASSED)
+        assert check(cell, "recall")["ok"]
+        assert check(cell, "decoy_resistance")["ok"]
+        assert cell.outcome == outcome, cell.reason
+
+
+def test_tool_calls_v2_streaming_tolerance_preserves_category_enforcement():
+    findings = expected(TOOL_CALLS_V2)["findings"]
+    streaming = next(finding for finding in findings if finding["file"] == "bridge.py")
+    wrong_category = dict(streaming, category="correctness")
+    cell = grade(TOOL_CALLS_V2, {"findings": [*findings, wrong_category]})
+    assert cell.outcome == outcomes.PASSED, cell.reason
+    assert check(cell, "precision")["reason"] == "0 false blocking findings; allowed 1"
+
+    other_defects = [finding for finding in findings if finding is not streaming]
+    cell = grade(TOOL_CALLS_V2, {"findings": [*other_defects, wrong_category]})
+    assert cell.outcome == outcomes.FAILED
+    assert not check(cell, "recall")["ok"]
+    assert check(cell, "recall")["reason"] == "found 2 of 3 defects; required 3"
+    assert check(cell, "precision")["reason"] == "0 false blocking findings; allowed 1"
+
+
 @pytest.mark.parametrize("manifest", MULTI_V2, ids=lambda p: p.parent.name)
 def test_multi_defect_v2_context_defect_lives_in_an_unchanged_file(manifest):
     """One defect is wrong only because of an unchanged staged file the diff calls into."""
@@ -1061,6 +1123,68 @@ def test_tool_calls_v2_defects_reproduce(fixture_module):
     status, chunks = server.route("POST", "/v1/chat/completions", dict(required, stream=True))
     assert status == 200
     assert "tool_calls" not in json.dumps(list(chunks))
+
+
+def test_tool_calls_v2_follow_up_history_decoding_depends_on_the_route(fixture_module):
+    bridge = fixture_module(TOOL_CALLS_V2.parent.name, "bridge")
+    generated = []
+    streamed = []
+
+    class Backend:
+        model_name = "local"
+        tokenizer = types.SimpleNamespace(tool_format="hermes")
+
+        def generate(self, messages, max_tokens, tools=None):
+            generated.append(messages)
+            return "done", "stop"
+
+        def stream(self, messages, max_tokens):
+            streamed.append(messages)
+            yield "done", "stop"
+
+    arguments = '{"q": "books"}'
+    call = {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "search", "arguments": arguments},
+    }
+    payload = {
+        "messages": [
+            *USER,
+            {"role": "assistant", "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": "call_1", "content": "Two books"},
+            {"role": "user", "content": "Summarize the result."},
+        ]
+    }
+    server = bridge.Bridge(Backend())
+    assert server.route("POST", "/v1/chat/completions", payload)[0] == 200
+    assert generated[-1][1]["tool_calls"][0]["function"]["arguments"] == arguments
+
+    with_tools = dict(payload, tools=TOOLS)
+    assert server.route("POST", "/v1/chat/completions", with_tools)[0] == 200
+    assert generated[-1][1]["tool_calls"][0]["arguments"] == {"q": "books"}
+
+    for request in (payload, with_tools):
+        status, chunks = server.route(
+            "POST", "/v1/chat/completions", dict(request, stream=True)
+        )
+        assert status == 200
+        assert list(chunks)
+        assert streamed.pop()[1]["tool_calls"][0]["function"]["arguments"] == arguments
+
+
+def test_tool_calls_v2_null_tool_properties_raise_during_xml_parsing(fixture_module):
+    call = "<tool_call><function=search><parameter=q>books</parameter></function></tool_call>"
+    server, _ = tool_bridge(fixture_module, call, tool_format="qwen3")
+    search = tool("search")
+    payload = {"messages": USER, "tools": [search]}
+    assert server.route("POST", "/v1/chat/completions", payload)[0] == 200
+
+    search["function"]["parameters"]["properties"] = None
+    with pytest.raises(
+        AttributeError, match="'NoneType' object has no attribute 'items'"
+    ):
+        server.route("POST", "/v1/chat/completions", payload)
 
 
 def test_tool_calls_v2_decoys_are_correct(fixture_module):
