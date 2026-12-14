@@ -155,20 +155,23 @@ def _fact_units(
     known_flags=(),
     *,
     default_claims=False,
+    scoped_rejection=False,
 ) -> list[_FactUnit]:
     """Sentences, wrapped list items, and table rows with their header.
 
-    Headings supply context but do not match alone. A colon introduction
-    reaches the following list. Adjacent literal-only items form one enum
-    unit; independent sibling assertions never join. Blank lines end that
-    introduction. List continuations may contain multiple sentences, while
-    independent outcome clauses are separated to prevent swapped values.
+    Headings supply context. A colon introduction reaches the following
+    list. Adjacent literal-only items form one enum unit; independent
+    sibling assertions never join. Blank lines end that introduction.
+    List continuations may contain multiple sentences, while independent
+    outcome clauses are separated to prevent swapped values.
     Overlong list items and rows fail closed; sentences and literal lists
     also have a length limit, including their context. Default claim units
     omit fenced examples and option columns. Prose inherits a subject within
     its paragraph or list item, then from its heading. Explicit default
-    columns isolate bare values from prose claims in other cells. Units retain
-    an overflow marker when too long to check for a contradictory default.
+    columns isolate bare values from prose claims in other cells.
+    Scoped rejection also checks headings and table headers independently
+    and splits list items into sentences. Both modes retain a marker for
+    oversized units.
     """
     units = []
     heading = ""
@@ -186,7 +189,7 @@ def _fact_units(
     }
 
     def mark_oversized():
-        if default_claims:
+        if default_claims or scoped_rejection:
             units.append(_FactUnit("", oversized=True))
 
     def add(raw, default_text=None, claim_texts=(), *, candidate=None):
@@ -251,10 +254,11 @@ def _fact_units(
             mark_oversized()
             intro = ""
             return
-        # Keep identifiers and decimals intact. A list item retains its own
-        # explanatory sentences, but not separate outcome/value clauses.
+        # Keep identifiers and decimals intact when separating assertions.
         outcome_split = r";\s*(?=(?:success|exhaustion|invalid)\b)|,?\s+(?:and\s+)?(?=[024]\s+(?:for|on|after|if|when|with|otherwise)\b)"
         split = outcome_split if is_item else r"(?<=[.!?])\s+|" + outcome_split
+        if scoped_rejection and is_item:
+            split = _DEFAULT_SENTENCE_SPLIT + "|" + outcome_split
         subject = ""
         if default_claims:
             split = "|".join(
@@ -304,6 +308,8 @@ def _fact_units(
             flush()
             finish_literals()
             heading = line.strip()
+            if scoped_rejection:
+                add(heading)
             intro = ""
             header = []
             is_item = False
@@ -319,10 +325,7 @@ def _fact_units(
                 re.fullmatch(r":?-{3,}:?", cell.strip())
                 for cell in _table_cells(next_line)
             )
-            if has_rule:
-                header = cells
-                continue
-            if not header and any(
+            looks_like_header = not header and any(
                 re.fullmatch(
                     r"Key|Flag|Type|Default(?: / Output)?|Allowed values|Outcome|Condition|Exit code|Code|Alias|Canonical level",
                     c,
@@ -331,8 +334,11 @@ def _fact_units(
                 or (default_claims and _OPTION_HEADER.fullmatch(c))
                 or (default_claims and _KEY_HEADER.fullmatch(c))
                 for c in cells
-            ):
+            )
+            if has_rule or looks_like_header:
                 header = cells
+                if scoped_rejection:
+                    add(line.strip())
                 continue
             option_columns = {
                 i
@@ -845,21 +851,17 @@ def check_document(gv, text: str | None, **contract) -> None:
 def verify_captured_document(gv, path: str, **contract) -> None:
     """Run the deterministic checks and give the host the fact definitions."""
     check_document(gv, gv.workspace_text(path), **contract)
-    facts = {
-        name: {
-            "statement": spec.get("statement"),
-            "reject": spec.get("reject", ()),
-            **(
-                {
-                    "default_claims": True,
-                    "known_config_keys": contract.get("known_config_keys", ()),
-                    "known_flags": contract.get("known_flags", ()),
-                }
-                if spec.get("default_claims")
-                else {}
-            ),
-        }
-        for name, spec in contract["required_facts"].items()
-        if isinstance(spec, Mapping) and spec.get("statement")
-    }
+    facts = {}
+    for name, spec in contract["required_facts"].items():
+        if not isinstance(spec, Mapping) or not spec.get("statement"):
+            continue
+        fact = {"statement": spec["statement"], "reject": spec.get("reject", ())}
+        if spec.get("default_claims"):
+            fact["default_claims"] = True
+        if "reject_unit_requires" in spec:
+            fact["reject_unit_requires"] = spec["reject_unit_requires"]
+        if "default_claims" in fact or "reject_unit_requires" in fact:
+            fact["known_config_keys"] = contract.get("known_config_keys", ())
+            fact["known_flags"] = contract.get("known_flags", ())
+        facts[name] = fact
     gv.passed(fact_appeal={"path": path, "facts": facts})

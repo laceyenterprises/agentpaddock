@@ -1,6 +1,8 @@
 import gym_verifier as gv
 from gym_doc_checks import verify_captured_document
 
+DISABLING_CLAIM = r"disabl\w*|(?:no|without)\s+cach\w*"
+
 CONTRACT = {
     "required_facts": {
         "entries": {
@@ -30,12 +32,13 @@ CONTRACT = {
             "patterns": [
                 "(?:cache\\.)?ttl_seconds\\b",
                 "(?<![\\w.+-])0\\b(?!\\.\\d)",
-                "disabl\\w*|(?:no|without)\\s+cach\\w*",
+                DISABLING_CLAIM,
             ],
             "scope": "unit",
             "reject": [
                 "ttl_seconds\\b[ `\"\\']*\\s*(?:=|:|to|is)\\s*[ `\"\\']*(?!0\\b)\\d+"
             ],
+            "reject_unit_requires": [DISABLING_CLAIM],
         },
         "invalid": {
             "statement": "A negative TTL is invalid and causes the command to exit with status 2.",

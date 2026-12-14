@@ -8,7 +8,7 @@ from threading import Event, current_thread
 
 import pytest
 from gym import host_services, outcomes
-from gym.doc_checks import _KEY, checks
+from gym.doc_checks import MAX_FACT_UNIT, _KEY, checks
 from gym.fact_judge import (
     CACHE_NAME,
     JUDGE_PROMPT_VERSION,
@@ -391,7 +391,7 @@ def test_docs_fact_appeal_requires_eligible_quotes(
     if failure == "reject":
         task = load_task(TASKS / "docs-snapshot-new-command")
         fact = "limit"
-        quote = "--limit defaults to 21."
+        quote = "Rows are sorted by created_at descending.\n\n--limit defaults to 21."
         text = (
             (task.task_dir / "expected/reference.md")
             .read_text()
@@ -407,6 +407,181 @@ def test_docs_fact_appeal_requires_eligible_quotes(
     (evidence,) = cell.fact_judgments
     assert evidence["quotes_verified"] == (failure == "reject")
     assert evidence["upgraded"] is False
+
+
+@pytest.mark.parametrize(
+    "quote,upgraded",
+    [
+        ("- `cache.ttl_seconds`: `60` seconds\n\nA TTL of `0` disables caching.", True),
+        ("- `cache.ttl_seconds`: `60` seconds. A TTL of `0` disables caching.", True),
+        (
+            "- `cache.ttl_seconds`: `60` seconds.\n  A TTL of `0` disables caching.",
+            True,
+        ),
+        ("`cache.ttl_seconds`: `60` seconds. A TTL of `0` disables caching.", True),
+        (
+            "| `cache.ttl_seconds`: `60` seconds |\n| A TTL of `0` disables caching. |",
+            True,
+        ),
+        ("Set `cache.ttl_seconds` to `60` to disable caching.", False),
+        ("`cache.ttl_seconds: 60` disables caching", False),
+        ("## `cache.ttl_seconds: 60` disables caching", False),
+        (
+            "The cache uses LRU.\n\n## `cache.ttl_seconds: 60` disables caching",
+            False,
+        ),
+        (
+            "## `cache.ttl_seconds: 60` disables caching\n\n"
+            "| `cache.max_entries` | `1000` |",
+            False,
+        ),
+        (
+            "## `cache.ttl_seconds: 60` disables caching\n"
+            "### Eviction\nThe cache uses LRU.",
+            False,
+        ),
+        (
+            "The cache uses LRU.\n\n"
+            "| Key | `cache.ttl_seconds: 60` disables caching |\n| --- | --- |",
+            False,
+        ),
+        (
+            "The cache uses LRU.\n\n| Key | `cache.ttl_seconds: 60` disables caching |",
+            False,
+        ),
+        (
+            "## Disabling caching\n\n- Set `cache.ttl_seconds` to `60`.",
+            False,
+        ),
+        ("Disabling caching:\n- Set `cache.ttl_seconds` to `60`.", False),
+        (
+            "A TTL of `0` disables caching.\n\n## `cache.ttl_seconds`: `60` seconds",
+            True,
+        ),
+        (
+            f"Set `cache.ttl_seconds`{' ' * (MAX_FACT_UNIT // 2)}to `60`\n"
+            f"to disable{' ' * (MAX_FACT_UNIT // 2)}caching.\n\nThe cache uses LRU.",
+            False,
+        ),
+    ],
+    ids=[
+        "list",
+        "list-sentences",
+        "wrapped-list-sentences",
+        "sentences",
+        "table",
+        "instruction",
+        "inline",
+        "heading",
+        "trailing-heading",
+        "heading-before-table",
+        "heading-before-subheading",
+        "table-header-with-rule",
+        "table-header-without-rule",
+        "heading-context",
+        "intro-context",
+        "separate-trailing-heading",
+        "oversized",
+    ],
+)
+def test_cache_disabled_appeal_scopes_rejection(
+    quote, upgraded, tmp_path, cache_fact_specs
+):
+    task, facts = cache_fact_specs
+    text = _cache_disabled_appeal_document(task, quote)
+    subchecks = checks(text, **contract_for(task.task_dir))
+    assert [check["name"] for check in subchecks if not check["ok"]] == [
+        "fact:disabled"
+    ]
+    appeal = appeal_missing_facts(
+        task_id=task.id,
+        task_version=task.task_version,
+        outcome=outcomes.FAILED,
+        reason="missing fact: disabled",
+        subchecks=subchecks,
+        required_facts=facts,
+        document=text,
+        judges=[FakeFactJudge("a", quote), FakeFactJudge("b", quote)],
+        cache_path=tmp_path / CACHE_NAME,
+    )
+
+    _assert_cache_disabled_appeal(appeal, upgraded)
+
+
+@pytest.fixture(scope="module")
+def cache_fact_specs():
+    task = load_task(TASKS / "docs-cache-config")
+    return task, document_fact_specs(task)
+
+
+def _cache_disabled_appeal_document(task, quote):
+    return (task.task_dir / "expected/reference.md").read_text().replace(
+        "cache.ttl_seconds=0 disables caching; negative values are invalid (exit 2).",
+        f"{quote}\n\nNegative TTL values are invalid (exit 2).",
+    )
+
+
+def _assert_cache_disabled_appeal(result, upgraded):
+    (evidence,) = result.fact_judgments
+    assert evidence["quotes_verified"] is True
+    assert evidence["upgraded"] is upgraded
+    assert _misses(result) == ([] if upgraded else ["fact:disabled"])
+    assert result.outcome == (outcomes.PASSED if upgraded else outcomes.FAILED)
+
+
+@pytest.mark.parametrize(
+    "quote,upgraded",
+    [
+        ("- `cache.ttl_seconds`: `60` seconds. A TTL of `0` disables caching.", True),
+        (
+            "The cache uses LRU.\n\n## `cache.ttl_seconds: 60` disables caching",
+            False,
+        ),
+    ],
+    ids=["accepted-list", "rejected-heading"],
+)
+def test_cache_disabled_appeal_through_grader(
+    quote, upgraded, tmp_path, configure_fact_judges
+):
+    task = load_task(TASKS / "docs-cache-config")
+    text = _cache_disabled_appeal_document(task, quote)
+    configure_fact_judges([FakeFactJudge("a", quote), FakeFactJudge("b", quote)])
+
+    cell = _grade_doc(task, text, tmp_path)
+
+    _assert_cache_disabled_appeal(cell, upgraded)
+
+
+@pytest.mark.parametrize("requires", [r"\(", [1], None])
+def test_fact_appeal_rejects_malformed_unit_requirements(
+    requires, tmp_path, cache_fact_specs
+):
+    task, facts = cache_fact_specs
+    malformed = {**facts["disabled"], "reject_unit_requires": requires}
+    quote = "Set `cache.ttl_seconds` to `60` to disable caching."
+    reason = "missing fact: disabled"
+    judges = [FakeFactJudge("a", quote), FakeFactJudge("b", quote)]
+
+    with pytest.raises(ValueError, match="reject_unit_requires.*sequence"):
+        appeal_missing_facts(
+            task_id=task.id,
+            task_version=task.task_version,
+            outcome=outcomes.FAILED,
+            reason=reason,
+            subchecks=[
+                {
+                    "name": "fact:disabled",
+                    "required": True,
+                    "ok": False,
+                    "reason": reason,
+                }
+            ],
+            required_facts={"disabled": malformed},
+            document=quote,
+            judges=judges,
+            cache_path=tmp_path / CACHE_NAME,
+        )
+    assert all(not judge.requests for judge in judges)
 
 
 @pytest.mark.parametrize("extra_characters", [0, 1])

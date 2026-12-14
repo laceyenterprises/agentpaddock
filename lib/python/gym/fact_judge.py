@@ -300,9 +300,33 @@ def _rejected_evidence(spec, document, verdicts, quotes):
                 default_claims=True,
             ),
         )
+    options = re.IGNORECASE | re.MULTILINE
+    rejects = spec.get("reject", ())
+    requires = spec.get("reject_unit_requires")
+    if requires is not None:
+        for verdict, normalized in zip(verdicts, quotes):
+            units = _fact_units(
+                verdict.quote.split("\n"),
+                spec.get("known_config_keys", ()),
+                spec.get("known_flags", ()),
+                scoped_rejection=True,
+            )
+            # Use the whole quote if no units fit or a unit was oversized.
+            candidates = (
+                [unit.text for unit in units]
+                if units and not any(unit.oversized for unit in units)
+                else (verdict.quote, normalized)
+            )
+            if any(
+                any(re.search(pattern, candidate, options) for pattern in rejects)
+                and all(re.search(pattern, candidate, options) for pattern in requires)
+                for candidate in candidates
+            ):
+                return True
+        return False
     return any(
-        re.search(pattern, quote, re.IGNORECASE | re.MULTILINE)
-        for pattern in spec.get("reject", ())
+        re.search(pattern, quote, options)
+        for pattern in rejects
         for verdict, normalized in zip(verdicts, quotes)
         for quote in (verdict.quote, normalized)
     )
@@ -346,6 +370,16 @@ def appeal_missing_facts(
         statement = spec.get("statement") if isinstance(spec, Mapping) else None
         if not isinstance(statement, str) or not statement.strip():
             continue
+        if "reject_unit_requires" in spec:
+            requires = spec["reject_unit_requires"]
+            if (
+                not isinstance(requires, Sequence)
+                or isinstance(requires, (str, bytes, bytearray))
+                or not all(isinstance(pattern, str) for pattern in requires)
+            ):
+                raise ValueError(
+                    f"{fact}: reject_unit_requires must be a sequence of regex strings"
+                )
         request = FactJudgeRequest(task_id, task_version, fact, statement, document)
         judgments = _judgments(request, judges, cache_path)
         verdicts = []
