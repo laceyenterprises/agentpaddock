@@ -80,14 +80,19 @@ def _fact_windows(lines: Sequence[str]) -> list[str]:
 MAX_FACT_UNIT = 2048
 _LIST_ITEM = re.compile(r"^\s*(?:[-+*]|\d+[.)])\s+")
 _OPTION_HEADER = re.compile(
-    r"[ `*_]*(?:allowed[ -]+values|options|values)[ `*_]*", re.I
+    r"[ `*_]*(?:(?:allowed|valid|possible|accepted|supported)[ -]+values"
+    r"|choices|options|values)[ `*_]*",
+    re.I,
 )
+_KEY_HEADER = re.compile(r"[ `*_]*(?:config[ -]+key|key|setting)[ `*_]*", re.I)
 
 
 @dataclass(frozen=True)
 class _FactUnit:
     text: str
     default_text: str | None = None
+    claim_text: str = ""
+    oversized: bool = False
 
 
 def _table_cells(line: str) -> list[str]:
@@ -129,7 +134,8 @@ def _fact_units(
     independent outcome clauses are separated to prevent swapped values.
     Overlong list items and rows fail closed; sentences and literal lists
     also have a length limit, including their context. Default claim units
-    omit columns labeled as options so their cells cannot supply a default.
+    omit fenced examples and option columns. They retain an overflow marker
+    when a unit is too long to check for a contradictory default.
     """
     units = []
     heading = ""
@@ -139,15 +145,29 @@ def _fact_units(
     header = []
     literals = []
     literals_overlong = False
+    fence = None
 
-    def add(raw, default_text=None):
+    def mark_oversized():
+        if default_claims:
+            units.append(_FactUnit("", oversized=True))
+
+    def add(raw, default_text=None, claim_text=""):
         if len(raw) <= MAX_FACT_UNIT:
-            units.append(_FactUnit(re.sub(r"\s+", " ", raw).strip(), default_text))
+            units.append(
+                _FactUnit(
+                    re.sub(r"\s+", " ", raw).strip(),
+                    default_text,
+                    re.sub(r"\s+", " ", claim_text).strip() if default_claims else "",
+                )
+            )
+        else:
+            mark_oversized()
 
     def finish_literals():
         nonlocal literals, literals_overlong
         if literals and not literals_overlong:
-            add(" ".join((heading, intro, *literals)))
+            claim = " ".join((intro, *literals))
+            add(" ".join((heading, claim)), claim_text=claim)
         literals = []
         literals_overlong = False
 
@@ -166,11 +186,16 @@ def _fact_units(
                     > MAX_FACT_UNIT
                 ):
                     literals_overlong = True
+                    mark_oversized()
                 else:
                     literals.append(raw.rstrip(" .,;"))
             return
         finish_literals()
-        if not raw or (is_item and len(raw) > MAX_FACT_UNIT):
+        if not raw:
+            intro = ""
+            return
+        if is_item and len(raw) > MAX_FACT_UNIT:
+            mark_oversized()
             intro = ""
             return
         # Keep identifiers and decimals intact. A list item retains its own
@@ -178,7 +203,8 @@ def _fact_units(
         outcome_split = r";\s*(?=(?:success|exhaustion|invalid)\b)|,?\s+(?:and\s+)?(?=[024]\s+(?:for|on|after|if|when|with|otherwise)\b)"
         split = outcome_split if is_item else r"(?<=[.!?])\s+|" + outcome_split
         for part in re.split(split, raw, flags=re.I):
-            add(" ".join((heading, intro, part)))
+            claim = " ".join((intro, part)) if is_item else part
+            add(" ".join((heading, intro, part)), claim_text=claim)
         if raw.endswith(":"):
             intro = raw
         elif not is_item and any(
@@ -189,6 +215,27 @@ def _fact_units(
             intro = raw
 
     for index, line in enumerate(lines):
+        marker = _FENCE.match(line) if default_claims else None
+        if fence:
+            if (
+                marker
+                and marker[1][0] == fence[0]
+                and len(marker[1]) >= len(fence)
+                and not marker[2].strip()
+            ):
+                fence = None
+            continue
+        if marker:
+            flush()
+            finish_literals()
+            fence = marker[1]
+            intro = ""
+            header = []
+            is_item = False
+            continue
+        if default_claims and len(line) > MAX_LINE_LENGTH:
+            mark_oversized()
+            continue
         if _HEADING.fullmatch(line.rstrip()):
             flush()
             finish_literals()
@@ -227,26 +274,46 @@ def _fact_units(
                 for i, label in enumerate(header)
                 if default_claims and _OPTION_HEADER.fullmatch(label)
             }
+            key_index = 0
+            if default_claims:
+                key_index = next(
+                    (
+                        i
+                        for i, label in enumerate(header)
+                        if _KEY_HEADER.fullmatch(label)
+                    ),
+                    0,
+                )
             default_text = None
             for i, label in enumerate(header):
                 if re.search(r"\bdefault\b", label, re.I) and i < len(cells):
                     label = "Default" if default_claims else label
-                    key = "" if 0 in option_columns else cells[0] + " "
+                    key = (
+                        cells[key_index] + " "
+                        if key_index < len(cells) and key_index not in option_columns
+                        else ""
+                    )
                     default_text = key + label + " " + cells[i]
             row_header = header
+            claim = ""
             if default_claims:
-                cells = [
-                    c.replace("|", r"\|")
+                visible = {
+                    i: c.replace("|", r"\|")
                     for i, c in enumerate(cells)
                     if i not in option_columns
-                ]
+                }
+                cells = list(visible.values())
+                claim_cells = cells
+                if key_index in visible:
+                    claim_cells = [visible[key_index]]
+                    claim_cells.extend(c for i, c in visible.items() if i != key_index)
                 row_header = [
                     label for i, label in enumerate(header) if i not in option_columns
                 ]
+                claim = "| " + " | ".join(claim_cells) + " |"
             row = "| " + " | ".join(cells) + " |"
-            if row_header:
-                row = " | ".join(row_header) + " : " + row
-            add(row, default_text)
+            raw = " | ".join(row_header) + " : " + row if row_header else row
+            add(raw, default_text, claim)
         elif not line.strip():
             flush()
             finish_literals()
@@ -371,12 +438,14 @@ def _rejected(spec, candidate, patterns, options):
 
 def rejects_default_claim(spec, units):
     """Check self-scoped vetoes across the document's default claim units."""
-    return any(
-        re.search(pattern, text, re.MULTILINE | re.IGNORECASE)
-        for unit in units
-        for text in (unit.text, unit.default_text or "")
-        for pattern in spec.get("reject", ())
-    )
+    for unit in units:
+        if unit.oversized or any(
+            re.search(pattern, text, re.MULTILINE | re.IGNORECASE)
+            for text in (unit.claim_text, unit.default_text or "")
+            for pattern in spec.get("reject", ())
+        ):
+            return True
+    return False
 
 
 def _matches_fact(spec, windows, units, paragraphs, options):
@@ -477,12 +546,15 @@ def checks(
     units = _fact_units(lines, known_config_keys, known_flags)
     paragraphs = _fact_paragraphs(lines)
     options = re.MULTILINE | re.IGNORECASE
+    default_claim_units = None
     for name, patterns in required_facts.items():
-        fact_units = (
-            _fact_units(lines, default_claims=True)
-            if isinstance(patterns, Mapping) and patterns.get("default_claims")
-            else units
-        )
+        fact_units = units
+        if isinstance(patterns, Mapping) and patterns.get("default_claims"):
+            if default_claim_units is None:
+                default_claim_units = _fact_units(
+                    lines, known_config_keys, known_flags, default_claims=True
+                )
+            fact_units = default_claim_units
         record(
             f"fact:{name}",
             _matches_fact(patterns, windows, fact_units, paragraphs, options),
@@ -538,7 +610,15 @@ def verify_captured_document(gv, path: str, **contract) -> None:
         name: {
             "statement": spec.get("statement"),
             "reject": spec.get("reject", ()),
-            **({"default_claims": True} if spec.get("default_claims") else {}),
+            **(
+                {
+                    "default_claims": True,
+                    "known_config_keys": contract.get("known_config_keys", ()),
+                    "known_flags": contract.get("known_flags", ()),
+                }
+                if spec.get("default_claims")
+                else {}
+            ),
         }
         for name, spec in contract["required_facts"].items()
         if isinstance(spec, Mapping) and spec.get("statement")

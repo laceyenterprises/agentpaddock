@@ -260,7 +260,13 @@ def _rejected_evidence(spec, document, verdicts, quotes):
     if spec.get("default_claims"):
         # A quote may omit the header that identifies a cell as an option.
         return rejects_default_claim(
-            spec, _fact_units(document.split("\n"), default_claims=True)
+            spec,
+            _fact_units(
+                document.split("\n"),
+                spec.get("known_config_keys", ()),
+                spec.get("known_flags", ()),
+                default_claims=True,
+            ),
         )
     return any(
         re.search(pattern, quote, re.IGNORECASE | re.MULTILINE)

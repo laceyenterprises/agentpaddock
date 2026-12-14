@@ -788,7 +788,17 @@ _WRONG_DEFAULT_ROW = f"| {_WORKER_KEY} | `codex` | {_WORKER_OPTIONS} |"
         ),
         *[
             (f"| Key | {header} | Description |\n" + _SINGLE_OPTION_ROW, True)
-            for header in ("Allowed values", "Allowed-values", "Values", "Options")
+            for header in (
+                "Allowed values",
+                "Allowed-values",
+                "Valid values",
+                "Possible values",
+                "Accepted values",
+                "Supported values",
+                "Choices",
+                "Values",
+                "Options",
+            )
         ],
         (f"| {_WORKER_KEY} | {_WORKER_OPTIONS} |", False),
         (f"| Key | Allowed values |\n| {_WORKER_KEY} | `plan` |", False),
@@ -825,6 +835,12 @@ def test_config_loader_default_claim(body, ok, tmp_path):
     ],
 )
 def test_config_loader_default_appeal(header, quote, upgraded, tmp_path):
+    assert_config_loader_default_appeal(
+        header + quote + "\n", quote, upgraded, tmp_path
+    )
+
+
+def assert_config_loader_default_appeal(body, quote, upgraded, tmp_path):
     task = load_task(_CONFIG_LOADER)
     reason = "missing fact: default"
     # Supply a miss directly so a deterministic pass also exercises the appeal.
@@ -837,7 +853,7 @@ def test_config_loader_default_appeal(header, quote, upgraded, tmp_path):
             {"name": "fact:default", "required": True, "ok": False, "reason": reason}
         ],
         required_facts=document_fact_specs(task),
-        document="## Config keys\n" + header + quote + "\n",
+        document="## Config keys\n" + body,
         judges=[FakeFactJudge("a", quote), FakeFactJudge("b", quote)],
         cache_path=tmp_path / CACHE_NAME,
     )
@@ -846,6 +862,43 @@ def test_config_loader_default_appeal(header, quote, upgraded, tmp_path):
     assert evidence["upgraded"] is upgraded
     assert appeal.subchecks[0]["ok"] is upgraded
     assert appeal.outcome == (outcomes.PASSED if upgraded else outcomes.FAILED)
+
+
+_CORRECT_DEFAULT_ROW = f"| {_WORKER_KEY} | `plan` | {_WORKER_OPTIONS} |"
+_DEFAULT_TABLE = "| Key | Default | Allowed values |\n" + _CORRECT_DEFAULT_ROW + "\n"
+
+
+@pytest.mark.parametrize(
+    "extra,ok",
+    [
+        ("| `workers.fallback` | (none) | |\n| `workers.review` | `codex` | |", True),
+        (f"| `workers.review` | `codex` | Independent of {_WORKER_KEY}. |", True),
+        (
+            "\n`workers.fallback` defaults to `none`.\n\n`review_worker` default codex.",
+            True,
+        ),
+        (f"\n### {_WORKER_KEY}\n`workers.review` defaults to `claude-code`.", True),
+        ('\n```toml\n[roles]\nbuild_pack_default_worker_class = "codex"\n```', True),
+        ("\n~~~yaml\nroles.build_pack_default_worker_class: claude-code\n~~~", True),
+        ("\nFor an override, use `build_pack_default_worker_class = codex`.", True),
+        ("\n```text\nThe default is codex.\n```", True),
+        ("\n```text\nThe default is codex.\n```\n\nThe default is (none).", False),
+        (f"\nThe default value for {_WORKER_KEY}\n- codex", False),
+        (
+            "\n| Options | Default | Key |\n| --- | --- | --- |\n"
+            f"| {_WORKER_OPTIONS} | `codex` | {_WORKER_KEY} |",
+            False,
+        ),
+        (f"\n- {_WORKER_KEY} defaults to `codex`.\n  " + "x" * 2020, False),
+        (f"| {_WORKER_KEY} | `codex` | " + "x" * 1985 + " |", False),
+    ],
+)
+def test_config_loader_document_wide_default_claim(extra, ok, tmp_path):
+    body = _DEFAULT_TABLE + extra + "\n"
+    cell = run_doc(_CONFIG_LOADER, "## Config keys\n" + body, tmp_path)
+    assert next(c["ok"] for c in cell.subchecks if c["name"] == "fact:default") is ok
+    assert (cell.outcome == outcomes.PASSED) is ok
+    assert_config_loader_default_appeal(body, _CORRECT_DEFAULT_ROW, ok, tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -1136,7 +1189,8 @@ def test_stale_claim_cannot_be_padded_with_correct_facts(task_dir, tmp_path):
     }
     cell = run_doc(task_dir, text + "\n" + stale_claims[task_dir.name], tmp_path)
     assert cell.outcome == "failed"
-    assert any(c["name"].startswith("stale:") and not c["ok"] for c in cell.subchecks)
+    check = "fact:default" if task_dir == _CONFIG_LOADER else "stale:"
+    assert any(c["name"].startswith(check) and not c["ok"] for c in cell.subchecks)
 
 
 def test_doc_helper_is_snapshotted_before_disk_changes(tmp_path, monkeypatch):
