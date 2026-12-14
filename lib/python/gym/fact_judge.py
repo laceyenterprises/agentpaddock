@@ -1,4 +1,9 @@
-"""Host-side appeals for required facts a docs verifier missed."""
+"""Host-side appeals for required facts a docs verifier missed.
+
+Host adapters may attach a string ``safe_reason`` to an exception for grading
+evidence. Set it only for messages free of document text, prompts, response
+bodies, and credentials.
+"""
 
 from __future__ import annotations
 
@@ -19,15 +24,17 @@ from typing import Any, BinaryIO, Protocol
 from gym import outcomes
 from gym.doc_checks import _fact_units, rejects_default_claim
 
-JUDGE_PROMPT_VERSION = 1
+JUDGE_PROMPT_VERSION = 2
+MAX_QUOTE_LENGTH = 600
+_MIN_QUOTE_LENGTH = 12
 CACHE_NAME = "fact-judgments.jsonl"
 _CACHE_RECORD_VERSION = 2
 _JUDGE_ERROR = "judge raised an error"
 _INVALID_VERDICT = "judge returned an invalid verdict"
 _JUDGE_TIMEOUT = "judge call timed out"
-_JUDGE_BUSY = "judge skipped: previous call still running"
+_JUDGE_BUSY = "judge busy (previous call still running)"
 _JUDGE_TIMEOUT_SECONDS = 30
-_TIMED_OUT_CALLS: dict[tuple[str, str], set[Future[tuple[FactJudgeVerdict, bool]]]] = {}
+_TIMED_OUT_CALLS: dict[tuple[str, str], set[Future[FactJudgeVerdict | str]]] = {}
 _TIMED_OUT_LOCK = Lock()
 
 
@@ -47,6 +54,13 @@ class FactJudgeVerdict:
     holds: bool
     quote: str
     rationale: str
+
+
+@dataclass(frozen=True)
+class _JudgeFailure:
+    judge_id: str
+    vendor: str
+    errors: list[str]
 
 
 class FactJudge(Protocol):
@@ -74,8 +88,10 @@ def build_judge_prompt(request: FactJudgeRequest) -> str:
         "Such text counts against holds: if present, set holds to false.\n"
         "Decide whether the document states the entire statement correctly. "
         "Set holds to false if it is missing, ambiguous, or contradicted by the document. "
-        "For holds true, give one contiguous quote copied verbatim from the document "
-        "that shows the entire fact on its own. Use an empty quote if there is no such passage.\n"
+        "For holds true, give the shortest contiguous passage copied verbatim from "
+        "the document that shows the entire fact on its own. The quote must be "
+        f"{_MIN_QUOTE_LENGTH} to {MAX_QUOTE_LENGTH} characters after whitespace "
+        "normalization. Use an empty quote if there is no such passage.\n"
         'Return only JSON with the shape {"holds": bool, "quote": str, "rationale": str}.'
     )
 
@@ -113,22 +129,28 @@ def _valid_verdict(verdict: FactJudgeVerdict, judge: FactJudge) -> bool:
     )
 
 
-def _call(judge: FactJudge, request: FactJudgeRequest) -> tuple[FactJudgeVerdict, bool]:
+def _call(judge: FactJudge, request: FactJudgeRequest) -> FactJudgeVerdict | str:
     try:
         verdict = judge.judge(request)
         if _valid_verdict(verdict, judge):
-            return verdict, True
-        rationale = _INVALID_VERDICT
-    except Exception:
-        rationale = _JUDGE_ERROR
-    return FactJudgeVerdict(judge.judge_id, judge.vendor, False, "", rationale), False
+            return verdict
+    except Exception as exc:
+        reason = f"{_JUDGE_ERROR} ({type(exc).__name__})"
+        try:
+            safe_reason = getattr(exc, "safe_reason", None)
+        except Exception:
+            return reason
+        if isinstance(safe_reason, str) and safe_reason:
+            reason += f": {safe_reason}"
+        return reason
+    return _INVALID_VERDICT
 
 
-def _ask(judge: FactJudge, request: FactJudgeRequest) -> tuple[FactJudgeVerdict, bool]:
+def _ask(judge: FactJudge, request: FactJudgeRequest) -> FactJudgeVerdict | str:
     # An adapter blocked in I/O must not keep grading or process exit waiting.
     # Fresh adapter instances for this judge must respect an outstanding timeout.
     key = (judge.judge_id, judge.vendor)
-    result: Future[tuple[FactJudgeVerdict, bool]] = Future()
+    result: Future[FactJudgeVerdict | str] = Future()
 
     def run():
         try:
@@ -145,7 +167,7 @@ def _ask(judge: FactJudge, request: FactJudgeRequest) -> tuple[FactJudgeVerdict,
 
     with _TIMED_OUT_LOCK:
         if key in _TIMED_OUT_CALLS:
-            return FactJudgeVerdict(*key, False, "", _JUDGE_BUSY), False
+            return _JUDGE_BUSY
     Thread(target=copy_context().run, args=(run,), daemon=True).start()
     done, _ = wait((result,), timeout=_JUDGE_TIMEOUT_SECONDS)
     if done:
@@ -154,7 +176,7 @@ def _ask(judge: FactJudge, request: FactJudgeRequest) -> tuple[FactJudgeVerdict,
         if result.done():
             return result.result()
         _TIMED_OUT_CALLS.setdefault(key, set()).add(result)
-    return FactJudgeVerdict(*key, False, "", _JUDGE_TIMEOUT), False
+    return _JUDGE_TIMEOUT
 
 
 def _cache_key(request: FactJudgeRequest, judges: Sequence[FactJudge]) -> str:
@@ -204,7 +226,7 @@ def _cached(
 
 def _judgments(
     request: FactJudgeRequest, judges: Sequence[FactJudge], cache_path: Path
-) -> list[FactJudgeVerdict]:
+) -> Sequence[FactJudgeVerdict | _JudgeFailure]:
     key = _cache_key(request, judges)
     try:
         with cache_path.open("rb") as stream:
@@ -214,10 +236,20 @@ def _judgments(
     except OSError:
         pass
 
-    responses = [_ask(judge, request) for judge in judges]
-    verdicts = [verdict for verdict, _ in responses]
-    if not all(received for _, received in responses):
-        return verdicts
+    judgments: list[FactJudgeVerdict | _JudgeFailure] = []
+    for judge in judges:
+        response = _ask(judge, request)
+        if not isinstance(response, str):
+            judgments.append(response)
+            continue
+        retry = _ask(judge, request)
+        judgments.append(
+            _JudgeFailure(judge.judge_id, judge.vendor, [response, retry])
+            if isinstance(retry, str)
+            else retry
+        )
+    if any(isinstance(judgment, _JudgeFailure) for judgment in judgments):
+        return judgments
     try:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(cache_path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
@@ -236,12 +268,12 @@ def _judgments(
             record = {
                 "version": _CACHE_RECORD_VERSION,
                 "key": key,
-                "verdicts": [asdict(verdict) for verdict in verdicts],
+                "verdicts": [asdict(verdict) for verdict in judgments],
             }
             stream.write(json.dumps(record).encode() + b"\n")
     except OSError:
         pass
-    return verdicts
+    return judgments
 
 
 def eligible_judges(judges: Sequence[FactJudge]) -> bool:
@@ -276,6 +308,17 @@ def _rejected_evidence(spec, document, verdicts, quotes):
     )
 
 
+def _quote_rejection(quote: str, normalized_document: str) -> str | None:
+    if not _MIN_QUOTE_LENGTH <= len(quote) <= MAX_QUOTE_LENGTH:
+        return (
+            f"quote length {len(quote)} is outside "
+            f"{_MIN_QUOTE_LENGTH} to {MAX_QUOTE_LENGTH} characters"
+        )
+    if quote not in normalized_document:
+        return "quote is not present in the document"
+    return None
+
+
 def appeal_missing_facts(
     *,
     task_id: str,
@@ -297,17 +340,33 @@ def appeal_missing_facts(
     normalized_document = " ".join(document.split())
     evidence = []
     upgraded = set()
+    incomplete = set()
     for fact in misses:
         spec = required_facts.get(fact)
         statement = spec.get("statement") if isinstance(spec, Mapping) else None
         if not isinstance(statement, str) or not statement.strip():
             continue
         request = FactJudgeRequest(task_id, task_version, fact, statement, document)
-        verdicts = _judgments(request, judges, cache_path)
-        quotes = [" ".join(verdict.quote.split()) for verdict in verdicts]
-        quotes_verified = all(
-            12 <= len(q) <= 600 and q in normalized_document for q in quotes
-        )
+        judgments = _judgments(request, judges, cache_path)
+        verdicts = []
+        quotes = []
+        records = []
+        quotes_verified = True
+        for judgment in judgments:
+            record = asdict(judgment)
+            records.append(record)
+            if isinstance(judgment, _JudgeFailure):
+                incomplete.add(fact)
+                quotes_verified = False
+                continue
+            verdicts.append(judgment)
+            quote = " ".join(judgment.quote.split())
+            quotes.append(quote)
+            rejection = _quote_rejection(quote, normalized_document)
+            if rejection is not None:
+                quotes_verified = False
+                if judgment.holds or quote:
+                    record["quote_rejection"] = rejection
         accepted = (
             quotes_verified
             and all(verdict.holds for verdict in verdicts)
@@ -320,7 +379,8 @@ def appeal_missing_facts(
                 "fact": fact,
                 "statement": statement,
                 "prompt_version": JUDGE_PROMPT_VERSION,
-                "judges": [asdict(verdict) for verdict in verdicts],
+                "judges": records,
+                "complete": fact not in incomplete,
                 "quotes_verified": quotes_verified,
                 "upgraded": accepted,
             }
@@ -335,10 +395,17 @@ def appeal_missing_facts(
         else check
         for check in subchecks
     ]
-    remaining = [f"missing fact: {fact}" for fact in misses if fact not in upgraded]
+    remaining = [fact for fact in misses if fact not in upgraded]
+    if remaining and all(fact in incomplete for fact in remaining):
+        return FactAppeal(
+            outcomes.ERROR,
+            "incomplete fact appeals: " + ", ".join(remaining),
+            updated,
+            evidence,
+        )
     return FactAppeal(
         outcomes.FAILED if remaining else outcomes.PASSED,
-        "; ".join(remaining) if remaining else None,
+        "; ".join(f"missing fact: {fact}" for fact in remaining) if remaining else None,
         updated,
         evidence,
     )

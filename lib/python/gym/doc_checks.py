@@ -586,6 +586,7 @@ def checks(
     required_facts: Mapping[str, Sequence[str] | Mapping[str, Any]],
     forbidden_claims: Mapping[str, Sequence[str]],
     known_flags: Sequence[str] = (),
+    flag_abbreviations: bool = False,
     known_config_keys: Sequence[str] = (),
     preserved_headings: Sequence[str] = (),
     non_config_literals: Sequence[str] = (),
@@ -596,6 +597,7 @@ def checks(
     Each forbidden regex independently rejects a stale claim. Empty fact sets
     are authoring errors, not vacuously satisfied facts. Missing capture fails
     even for an otherwise empty contract.
+    Enable flag_abbreviations for parsers that accept unique long-flag prefixes.
     """
     records = []
 
@@ -647,7 +649,14 @@ def checks(
             not any(re.search(p, text, options) for p in patterns),
             f"stale claim: {name}",
         )
-    flags = sorted(set(_FLAG.findall(text)) - set(known_flags) - {"--help", "-h"})
+    declared_flags = set(known_flags)
+    flags = set(_FLAG.findall(text)) - declared_flags - {"--help", "-h"}
+    if flag_abbreviations:
+        flags = {
+            flag
+            for flag in flags
+            if sum(known.startswith(flag) for known in declared_flags) != 1
+        }
     prefixes = tuple(
         config_key_prefixes
         if config_key_prefixes is not None
@@ -662,7 +671,7 @@ def checks(
         if key.startswith(prefixes)
         and not all(len(segment) == 1 for segment in key.split("."))
     )
-    record("known_flags", not flags, "unknown flags: " + ", ".join(flags))
+    record("known_flags", not flags, "unknown flags: " + ", ".join(sorted(flags)))
     record("known_config_keys", not keys, "unknown config keys: " + ", ".join(keys))
     headings = _headings(lines)
     for heading in preserved_headings:

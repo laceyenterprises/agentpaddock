@@ -51,6 +51,24 @@ def test_flags_and_dotted_keys_anywhere_and_explicit_literals():
     assert "known_config_keys" in failures("cache.ttl.extra", **contract)
 
 
+def test_flag_abbreviations_require_opt_in_and_one_matching_flag():
+    contract = {
+        "required_facts": {},
+        "forbidden_claims": {},
+        "known_flags": ["--limit", "--json"],
+    }
+    assert failures("Use --lim.", **contract) == {"known_flags"}
+    assert not failures(
+        "Use --lim=20, --j, or --l.", flag_abbreviations=True, **contract
+    )
+    assert failures(
+        "Use --bogus or --limit-extra.", flag_abbreviations=True, **contract
+    ) == {"known_flags"}
+    contract["known_flags"].append("--list")
+    assert failures("Use --li.", flag_abbreviations=True, **contract) == {"known_flags"}
+    assert not failures("Use --lim or --list.", flag_abbreviations=True, **contract)
+
+
 def test_exact_headings_and_missing_capture():
     contract = dict(
         required_facts={}, forbidden_claims={}, preserved_headings=["## Usage"]
