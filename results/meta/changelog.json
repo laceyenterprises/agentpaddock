@@ -455,6 +455,14 @@
       "excludes": null,
       "summary": "The unredirected check now judges the agent's own command, so steering wrappers and redacted host paths no longer make correct runs fail.",
       "boundary": "The change applies to coding-toc-large-output version 4."
+    },
+    {
+      "id": "DOCSCELL-01",
+      "date": "2026-12-14",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "docs-config-loader-keys moves to task_version 4. A cell that lists allowed values no longer counts as a wrong default. A correct table row can pass both the deterministic check and the judge appeal.",
+      "boundary": "Scores compare within the same task version. Published results retain their recorded versions."
     }
   ],
   "schema": "paddock-changelog/v1"

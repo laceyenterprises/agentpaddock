@@ -17,7 +17,7 @@ from gym.fact_judge import (
     appeal_missing_facts,
     build_judge_prompt,
 )
-from gym.grader import Trajectory, grade
+from gym.grader import Trajectory, document_fact_specs, grade
 from gym.schema import load_task
 from gym.suite import GradedCell, SuiteResult, discover_tasks, run_suite
 
@@ -755,6 +755,210 @@ def test_alternate_format_doc_passes(task_dir, tmp_path):
     assert cell.outcome == "passed", cell.reason
 
 
+_CONFIG_LOADER = TASKS / "docs-config-loader-keys"
+_WORKER_KEY = "`roles.build_pack_default_worker_class`"
+_WORKER_OPTIONS = "`plan`, `codex`, `claude-code`"
+_OPTIONS_HEADER = "| Key | Type | Allowed values | Description |\n"
+_DEFAULT_DESCRIPTION = (
+    "Sets the default worker class for build packs. If omitted, it defaults to `plan`."
+)
+_OPTIONS_ROW = (
+    f"| {_WORKER_KEY} | String | {_WORKER_OPTIONS} | {_DEFAULT_DESCRIPTION} |"
+)
+_SINGLE_OPTION_ROW = f"| {_WORKER_KEY} | `codex` | If omitted, it defaults to `plan`. |"
+_WRONG_DEFAULT_ROW = f"| {_WORKER_KEY} | `codex` | {_WORKER_OPTIONS} |"
+
+
+@pytest.mark.parametrize(
+    "body,ok",
+    [
+        (_OPTIONS_HEADER + "| --- | --- | --- | --- |\n" + _OPTIONS_ROW, True),
+        (_OPTIONS_ROW, True),
+        (_OPTIONS_ROW.replace(_WORKER_OPTIONS, r"`plan\|codex\|claude-code`"), True),
+        ("`plan` is the default.", True),
+        (
+            "| Key | Default | Allowed values |\n"
+            f"| {_WORKER_KEY} | `plan` | {_WORKER_OPTIONS} |",
+            True,
+        ),
+        (
+            f"The default is `plan`.\n\n| Key | Allowed values |\n"
+            f"| {_WORKER_KEY} | {_WORKER_OPTIONS} |",
+            True,
+        ),
+        (
+            "### `workers.review`\n\nThe default is `plan`.",
+            False,
+        ),
+        (
+            "| Section | Parameter | Default | CLI flag |\n"
+            f"| Workers | {_WORKER_KEY} | `plan` | none |",
+            True,
+        ),
+        (
+            "| Section | Name | Description |\n"
+            f"| Workers | {_WORKER_KEY} | Defaults to `plan`. |",
+            True,
+        ),
+        *[
+            (f"| Key | {header} | Description |\n" + _SINGLE_OPTION_ROW, True)
+            for header in (
+                "Allowed values",
+                "Allowed-values",
+                "Valid values",
+                "Possible values",
+                "Accepted values",
+                "Supported values",
+                "Choices",
+                "Values",
+                "Options",
+            )
+        ],
+        (f"| {_WORKER_KEY} | {_WORKER_OPTIONS} |", False),
+        (f"| Key | Allowed values |\n| {_WORKER_KEY} | `plan` |", False),
+        *[
+            (f"{header}| {_WORKER_KEY} | {value} |", False)
+            for value in ("(none)", "none", "`codex`", "`claude-code`")
+            for header in ("", "| Key | Default |\n")
+        ],
+        ("| Key | Default | Allowed values |\n" + _WRONG_DEFAULT_ROW, False),
+        ("| Key | Default | Description |\n" + _SINGLE_OPTION_ROW, False),
+        (f"{_WORKER_KEY} defaults to `codex`.", False),
+        ("The default is (none). `plan` is an allowed value.", False),
+        (
+            f"The default is `plan`.\n\n| {_WORKER_KEY} | (none) |",
+            False,
+        ),
+    ],
+)
+def test_config_loader_default_claim(body, ok, tmp_path):
+    cell = run_doc(_CONFIG_LOADER, "## Config keys\n" + body + "\n", tmp_path)
+    assert next(c["ok"] for c in cell.subchecks if c["name"] == "fact:default") is ok
+
+
+@pytest.mark.parametrize(
+    "header,quote,upgraded",
+    [
+        (_OPTIONS_HEADER, _OPTIONS_ROW, True),
+        ("| Setting | Options | Description |\n", _SINGLE_OPTION_ROW, True),
+        ("| Key | Default | Description |\n", _SINGLE_OPTION_ROW, False),
+        ("| Key | Default | Allowed values |\n", _WRONG_DEFAULT_ROW, False),
+        ("", f"| {_WORKER_KEY} | (none) |", False),
+        ("", f"| {_WORKER_KEY} | `claude-code` |", False),
+        ("", f"{_WORKER_KEY} defaults to `codex`.", False),
+    ],
+)
+def test_config_loader_default_appeal(header, quote, upgraded, tmp_path):
+    assert_config_loader_default_appeal(
+        header + quote + "\n", quote, upgraded, tmp_path
+    )
+
+
+def assert_config_loader_default_appeal(body, quote, upgraded, tmp_path):
+    task = load_task(_CONFIG_LOADER)
+    reason = "missing fact: default"
+    # Supply a miss directly so a deterministic pass also exercises the appeal.
+    appeal = appeal_missing_facts(
+        task_id=task.id,
+        task_version=task.task_version,
+        outcome=outcomes.FAILED,
+        reason=reason,
+        subchecks=[
+            {"name": "fact:default", "required": True, "ok": False, "reason": reason}
+        ],
+        required_facts=document_fact_specs(task),
+        document="## Config keys\n" + body,
+        judges=[FakeFactJudge("a", quote), FakeFactJudge("b", quote)],
+        cache_path=tmp_path / CACHE_NAME,
+    )
+    (evidence,) = appeal.fact_judgments
+    assert evidence["quotes_verified"]
+    assert evidence["upgraded"] is upgraded
+    assert appeal.subchecks[0]["ok"] is upgraded
+    assert appeal.outcome == (outcomes.PASSED if upgraded else outcomes.FAILED)
+
+
+_CORRECT_DEFAULT_ROW = f"| {_WORKER_KEY} | `plan` | {_WORKER_OPTIONS} |"
+_DEFAULT_TABLE = "| Key | Default | Allowed values |\n" + _CORRECT_DEFAULT_ROW + "\n"
+
+
+@pytest.mark.parametrize(
+    "extra,ok",
+    [
+        ("| `workers.fallback` | (none) | |\n| `workers.review` | `codex` | |", True),
+        (f"| `workers.review` | `codex` | Independent of {_WORKER_KEY}. |", True),
+        (
+            "\n`workers.fallback` defaults to `none`.\n\n`review_worker` default codex.",
+            True,
+        ),
+        (f"\n### {_WORKER_KEY}\n`workers.review` defaults to `claude-code`.", True),
+        ("\n### `workers.review`\n\nThe default is `codex`.", True),
+        ("\n### `workers.review`\n\n- Default: `codex`", True),
+        (
+            "\n`workers.review` accepts `plan`, `codex`, and `claude-code`. "
+            "The default is `codex`.",
+            True,
+        ),
+        (f"\n### {_WORKER_KEY}\n\nIn `config.toml`, the default is `codex`.", False),
+        (f"\n### {_WORKER_KEY}\n\nThe default is `codex` (i.e. when unset).", False),
+        (
+            f"\n{_WORKER_KEY} selects the runner. In `config.toml`, "
+            "e.g. on a fresh install, the default is `codex`.",
+            False,
+        ),
+        (
+            f"\nWhile {_WORKER_KEY} defaults to `plan`, `workers.review` defaults to `codex`.",
+            True,
+        ),
+        (
+            f"\nWhile `workers.review` defaults to `plan`; {_WORKER_KEY} defaults to `codex`.",
+            False,
+        ),
+        ("\n`proxy` defaults to `none`.", True),
+        ("| `proxy` | (none) | |\n| `worker-class` | `codex` | |", True),
+        (
+            "\n| Section | Name | Default |\n| --- | --- | --- |\n"
+            "| Workers | `workers.review` | `codex` |",
+            True,
+        ),
+        (
+            "\n| Section | Field | Default |\n| --- | --- | --- |\n"
+            f"| Workers | {_WORKER_KEY} | `codex` |",
+            False,
+        ),
+        (
+            "\n| Key | Default | CLI flag | Env var | Allowed values |\n"
+            f"| {_WORKER_KEY} | `plan` | none | (none) | {_WORKER_OPTIONS} |",
+            True,
+        ),
+        (
+            "\n| Key | Default | Description |\n"
+            f"| {_WORKER_KEY} | `plan` | Defaults to `codex`. |",
+            False,
+        ),
+        ('\n```toml\n[roles]\nbuild_pack_default_worker_class = "codex"\n```', True),
+        ("\n~~~yaml\nroles.build_pack_default_worker_class: claude-code\n~~~", True),
+        ("\nFor an override, use `build_pack_default_worker_class = codex`.", True),
+        ("\n```text\nThe default is codex.\n```", True),
+        ("\n```text\nThe default is codex.\n```\n\nThe default is (none).", False),
+        (f"\nThe default value for {_WORKER_KEY}\n- codex", False),
+        (
+            "\n| Options | Default | Key |\n| --- | --- | --- |\n"
+            f"| {_WORKER_OPTIONS} | `codex` | {_WORKER_KEY} |",
+            False,
+        ),
+        (f"\n- {_WORKER_KEY} defaults to `codex`.\n  " + "x" * 2020, False),
+        (f"| {_WORKER_KEY} | `codex` | " + "x" * 1985 + " |", False),
+    ],
+)
+def test_config_loader_document_wide_default_claim(extra, ok, tmp_path):
+    body = _DEFAULT_TABLE + extra + "\n"
+    cell = run_doc(_CONFIG_LOADER, "## Config keys\n" + body, tmp_path)
+    assert next(c["ok"] for c in cell.subchecks if c["name"] == "fact:default") is ok
+    assert (cell.outcome == outcomes.PASSED) is ok
+    assert_config_loader_default_appeal(body, _CORRECT_DEFAULT_ROW, ok, tmp_path)
+
+
 @pytest.mark.parametrize(
     "task_id,old,new",
     [
@@ -1043,7 +1247,8 @@ def test_stale_claim_cannot_be_padded_with_correct_facts(task_dir, tmp_path):
     }
     cell = run_doc(task_dir, text + "\n" + stale_claims[task_dir.name], tmp_path)
     assert cell.outcome == "failed"
-    assert any(c["name"].startswith("stale:") and not c["ok"] for c in cell.subchecks)
+    check = "fact:default" if task_dir == _CONFIG_LOADER else "stale:"
+    assert any(c["name"].startswith(check) and not c["ok"] for c in cell.subchecks)
 
 
 def test_doc_helper_is_snapshotted_before_disk_changes(tmp_path, monkeypatch):
