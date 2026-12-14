@@ -461,7 +461,7 @@ def _eval_bench_export(path: Path) -> dict[str, Any]:
         if not isinstance(row.get("windowLimited", False), bool):
             raise SourceError(f"{row['task']}: windowLimited must be a boolean")
         if (
-            path.name == "REPORT-eval-bench-2026-12-13.raw.json.gz"
+            raw.get("generatedAt") == "2026-12-13"
             and row["task"] == "coding-toc-large-output"
             and row["taskVersion"] == 3
             and row["excludedBecause"] == "pre-TOCMARKER-01"

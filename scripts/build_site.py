@@ -1341,6 +1341,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     card = card_problem(files[CARD_NAME])
     archive = args.out / EARLIER_TASKS
+    if archive.is_dir() and (EARLIER_TASKS in files or not archive.is_symlink()):
+        print(f"expected a file at {archive}, found a directory", file=sys.stderr)
+        return 1
     if args.check:
         stale = [
             name

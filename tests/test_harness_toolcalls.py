@@ -1762,6 +1762,39 @@ def test_redacted_path_placeholder_is_part_of_its_word():
     assert list(h.normalized_commands(call)) == ["cat pr.md", "cat change.diff"]
 
 
+def test_unredirected_command_checks_the_executed_grok_field():
+    call = {
+        "original_name": "run_terminal_command",
+        "arguments": {"command": "git log -p", "cmd": "git log -p > log.txt"},
+    }
+    assert h.single_unredirected_command(call) == "git log -p"
+    call["arguments"]["command"] = "git log -p > log.txt"
+    assert h.single_unredirected_command(call) is None
+
+
+@pytest.mark.parametrize(
+    "shell", ["/bin/zsh", f"{_HOST_PATH}/zsh", "/opt/my tools/bin/zsh"]
+)
+@pytest.mark.parametrize("command", ["git log -p", "pytest -v test.py"])
+def test_unredirected_command_unwraps_shell_argv(shell, command):
+    call = {"name": "bash", "arguments": {"rawInput": {"cmd": [shell, "-lc", command]}}}
+    assert h.single_unredirected_command(call) == command
+    call["arguments"]["rawInput"]["cmd"][-1] += " > output.txt"
+    assert h.single_unredirected_command(call) is None
+
+
+@pytest.mark.parametrize(("quote", "expected"), [('"', "git log -p"), ("", None)])
+def test_normalized_commands_requires_quoted_shell_path_with_spaces(quote, expected):
+    raw = f"{quote}/opt/my tools/bin/bash{quote} -lc 'git log -p'"
+    assert h.normalized_commands({"arguments": {"command": raw}}) == [expected or raw]
+
+
+def test_legacy_path_placeholder_has_no_redaction_provenance():
+    command = f"git -c safe.directory={_HOST_PATH}/repo log -p"
+    call = {"name": "bash", "arguments": {"command": command}}
+    assert h.single_unredirected_command(call) == command
+
+
 def test_hash_after_redacted_path_placeholder_is_part_of_its_word():
     command = f"echo {_HOST_PATH}#tag; cat a.py"
     call = {"name": "bash", "arguments": {"command": command}}

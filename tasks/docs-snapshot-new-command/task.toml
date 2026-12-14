@@ -1,5 +1,5 @@
 id = "docs-snapshot-new-command"
-task_version = 9
+task_version = 10
 title = "Document snapshot-new-command"
 suite = "docs"
 persona = "codex"

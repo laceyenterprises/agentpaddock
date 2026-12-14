@@ -94,28 +94,54 @@ _DEFAULT_KEY = (
     r"(?<![\w.-])(?:[a-z][a-z0-9-]*(?:[._][a-z0-9-]+)+|--[a-z][\w-]*)(?![\w-])"
 )
 _BARE_KEY = r"[a-z][a-z0-9-]*"
-_DEFAULT_SUBJECT = re.compile(
-    rf"(?:^|\bdefaults?(?: (?:value|setting))? (?:for|of) )`({_BARE_KEY})`"
-    rf"(?!\s+is\s+(?:the\s+)?default\b)|{_DEFAULT_KEY}",
+_DEFAULT_SUBJECT = re.compile(rf"`({_BARE_KEY})`|{_DEFAULT_KEY}", re.I)
+_KEY_WRAPPERS = r"""[`"'*]*"""
+_PREDICATE_PREFIX = rf"{_KEY_WRAPPERS}(?:,\s+which)?"
+_DEFAULT_VERB_PATTERN = rf"{_PREDICATE_PREFIX}\s+defaults?\b"
+_KEY_PREDICATE = re.compile(
+    rf"{_PREDICATE_PREFIX}(?:\s+(?:defaults?|accepts?|supports?|allows?|"
+    r"has|selects?|sets?|controls?)\b|[:=])",
     re.I,
 )
+_DEFAULT_VERB = re.compile(_DEFAULT_VERB_PATTERN, re.I)
+_DEFAULT_FOR = re.compile(r"\bdefaults?(?: (?:value|setting))? (?:for|of)$", re.I)
 _NON_KEY = re.compile(
-    r"(?:[a-z]\.[a-z]|.+\.(?:toml|ini|json|ya?ml|cfg|conf|md|py|env))", re.I
+    r"(?:[a-z]\.[a-z]|.+\.(?:toml|ini|json|ya?ml|cfg|conf|md|py|env|[cm]?js|tsx?|sh))",
+    re.I,
 )
 _DEFAULT_SENTENCE_SPLIT = r"(?<!\bi\.e\.)(?<!\be\.g\.)(?<=[.!?])\s+"
 _DEFAULT_CLAUSE_SPLIT = (
     rf"[,;]\s+(?=(?:(?:and|but|while|whereas)\s+)?"
-    rf"(?:(?:[`\"']*{_DEFAULT_KEY}[`\"']*|`{_BARE_KEY}`)\s+defaults?\b"
+    rf"(?:{_KEY_WRAPPERS}(?:{_DEFAULT_KEY}|`{_BARE_KEY}`){_DEFAULT_VERB_PATTERN}"
     r"|(?:the\s+)?default(?:\s+(?:value|setting))?\s+(?:for|of)\b))"
 )
 
 
-def _default_subject(text):
+def _default_subject(text, target_keys, *, label=True):
+    fallback = ""
+    wrappers = " `\"'*"
     for match in _DEFAULT_SUBJECT.finditer(text):
-        key = match[1] or match[0]
-        if not _NON_KEY.fullmatch(key):
-            return key.casefold()
-    return ""
+        key = (match[1] or match[0]).casefold()
+        prefix = text[: match.start()].rstrip(wrappers)
+        suffix = text[match.end() :]
+        if key in target_keys:
+            fallback = key
+        elif _NON_KEY.fullmatch(key):
+            continue
+        elif match[1]:
+            # A bare code span can be an option value in prose.
+            if fallback in target_keys:
+                continue
+            if _DEFAULT_FOR.search(prefix) or _DEFAULT_VERB.match(suffix):
+                return key
+            if label and not prefix and not suffix.strip(wrappers) and not fallback:
+                fallback = key
+            continue
+        elif not prefix and ("." in key or not suffix.strip(wrappers)) and not fallback:
+            fallback = key
+        if _DEFAULT_FOR.search(prefix) or _KEY_PREDICATE.match(text, match.end()):
+            return key
+    return fallback
 
 
 @dataclass(frozen=True)
@@ -169,9 +195,8 @@ def _fact_units(
     omit fenced examples and option columns. Prose inherits a subject within
     its paragraph or list item, then from its heading. Explicit default
     columns isolate bare values from prose claims in other cells.
-    Scoped rejection also checks headings and table headers independently
-    and splits list items into sentences. Both modes retain a marker for
-    oversized units.
+    Scoped rejection also checks headings and table headers independently.
+    Both modes retain a marker for oversized units.
     """
     units = []
     heading = ""
@@ -187,6 +212,13 @@ def _fact_units(
         for key in (*known_config_keys, *known_flags)
         for alias in (key, key.rsplit(".", 1)[-1])
     }
+
+    def subject_of(text):
+        return _default_subject(text, target_keys)
+
+    def clause_subject(text):
+        clause = re.sub(r"^(?:and|but|while|whereas)\s+", "", text.strip(), flags=re.I)
+        return _default_subject(clause, target_keys, label=False)
 
     def mark_oversized():
         if default_claims or scoped_rejection:
@@ -222,7 +254,7 @@ def _fact_units(
         nonlocal literals, literals_overlong
         if literals and not literals_overlong:
             claim = " ".join((intro, *literals))
-            subject = _default_subject(intro) or _default_subject(heading.lstrip("# "))
+            subject = subject_of(intro) or subject_of(heading.lstrip("# "))
             add_prose(" ".join((heading, claim)), claim, subject)
         literals = []
         literals_overlong = False
@@ -257,22 +289,20 @@ def _fact_units(
         # Keep identifiers and decimals intact when separating assertions.
         outcome_split = r";\s*(?=(?:success|exhaustion|invalid)\b)|,?\s+(?:and\s+)?(?=[024]\s+(?:for|on|after|if|when|with|otherwise)\b)"
         split = outcome_split if is_item else r"(?<=[.!?])\s+|" + outcome_split
-        if scoped_rejection and is_item:
+        if scoped_rejection:
             split = _DEFAULT_SENTENCE_SPLIT + "|" + outcome_split
+        prose_intro = intro if not is_item or intro.endswith(":") else ""
         subject = ""
         if default_claims:
             split = "|".join(
                 (_DEFAULT_SENTENCE_SPLIT, _DEFAULT_CLAUSE_SPLIT, outcome_split)
             )
-            subject = _default_subject(intro) or _default_subject(heading.lstrip("# "))
+            subject = subject_of(prose_intro) or subject_of(heading.lstrip("# "))
         for part in re.split(split, raw, flags=re.I):
             if default_claims:
-                explicit_subject = _default_subject(
-                    re.sub(r"^(?:and|but|while|whereas)\s+", "", part, flags=re.I)
-                )
-                subject = explicit_subject or subject
-            claim = " ".join((intro, part)) if is_item else part
-            add_prose(" ".join((heading, intro, part)), claim, subject)
+                subject = clause_subject(part) or subject
+            claim = " ".join((prose_intro, part)) if is_item else part
+            add_prose(" ".join((heading, prose_intro, part)), claim, subject)
         if raw.endswith(":"):
             intro = raw
         elif not is_item and any(
@@ -356,13 +386,26 @@ def _fact_units(
                     0,
                 )
             default_text = None
-            default_index = None
-            for i, label in enumerate(header):
-                if re.search(r"\bdefault\b", label, re.I):
-                    default_index = i
-                    if not default_claims and i < len(cells):
-                        key = cells[key_index] + " " if key_index < len(cells) else ""
-                        default_text = key + label + " " + cells[i]
+            default_indices = [
+                i
+                for i, label in enumerate(header)
+                if re.search(r"\bdefault\b", label, re.I)
+            ]
+            default_index = next(
+                (
+                    i
+                    for i in default_indices
+                    if header[i].strip(" `*_").casefold() == "default"
+                ),
+                default_indices[0] if default_indices else None,
+            )
+            if (
+                not default_claims
+                and default_index is not None
+                and default_index < len(cells)
+            ):
+                key = cells[key_index] + " " if key_index < len(cells) else ""
+                default_text = key + header[default_index] + " " + cells[default_index]
             row_header = header
             claim_texts = ()
             if default_claims:
@@ -384,12 +427,19 @@ def _fact_units(
                     default_text = (
                         f"| {key} | Default {visible.get(default_index, '')} |"
                     )
-                    # Leave each non-default cell open so it can match prose
-                    # claims but cannot match a bare pipe-delimited value.
-                    claim_texts = (
-                        default_text,
-                        *(f"| {key} | {c}" for c in other_cells),
-                    )
+                    claims = [default_text]
+                    for cell in other_cells:
+                        subject = subject_of(key)
+                        for part in re.split(
+                            _DEFAULT_SENTENCE_SPLIT + "|" + _DEFAULT_CLAUSE_SPLIT,
+                            cell,
+                            flags=re.I,
+                        ):
+                            subject = clause_subject(part) or subject
+                            if not target_keys or subject in target_keys:
+                                # No closing pipe: a bare cell value is not a claim.
+                                claims.append(f"| {key} | {part}")
+                    claim_texts = tuple(claims)
                 row_header = [
                     label for i, label in enumerate(header) if i not in option_columns
                 ]
@@ -594,10 +644,11 @@ def _flag_prose_sentences(lines: Sequence[str]) -> Iterator[str]:
         # Blank lines can separate paragraphs inside a loose list item.
         if stripped and not fence and indent < item_indent:
             item_indent = 0
-        indented_code = not pending and indent >= item_indent + 4
-        item = None if indented_code else _LIST_ITEM.match(line)
+        outside_indent = indent >= item_indent + 4
+        indented_code = not pending and outside_indent
+        item = None if fence or indented_code else _LIST_ITEM.match(line)
         content = line[item.end() :] if item else stripped
-        marker = _FENCE.match(content)
+        marker = None if outside_indent else _FENCE.match(content)
         if fence:
             if (
                 marker
@@ -606,9 +657,13 @@ def _flag_prose_sentences(lines: Sequence[str]) -> Iterator[str]:
                 and not marker[2].strip()
             ):
                 fence = None
+                if indent < item_indent:
+                    item_indent = 0
             continue
-        underline = not item and re.fullmatch(r"=+|-+", content.rstrip())
-        if underline and indent >= item_indent:
+        underline = (
+            not item and not outside_indent and re.fullmatch(r"=+|-+", content.rstrip())
+        )
+        if underline:
             # A Setext underline makes the preceding text a heading.
             pending.clear()
         outside_prose = (
@@ -623,12 +678,12 @@ def _flag_prose_sentences(lines: Sequence[str]) -> Iterator[str]:
         if outside_prose or item:
             yield from _split_flag_sentences(pending)
             pending.clear()
+        if item:
+            item_indent = len(line[: item.end()].expandtabs(4))
         if marker:
             fence = marker[1]
         if outside_prose:
             continue
-        if item:
-            item_indent = len(line[: item.end()].expandtabs(4))
         pending.append(content.strip())
     yield from _split_flag_sentences(pending)
 
@@ -788,8 +843,7 @@ def checks(
     flag_mentions = _FLAG.findall(text)
     flags = set(flag_mentions) - declared_flags - {"--help", "-h"}
     if flag_abbreviations:
-        if rejected_flag_examples:
-            declared_flags.add("--help")
+        declared_flags.add("--help")
         flags = {
             flag
             for flag in flags

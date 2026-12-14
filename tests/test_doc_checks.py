@@ -174,6 +174,37 @@ def test_flag_rejection_about_a_value_does_not_fail_an_accepted_flag():
     )
 
 
+def test_abbreviations_include_implicit_help_without_rejected_examples():
+    contract = dict(
+        required_facts={},
+        forbidden_claims={},
+        known_flags=["--host"],
+        flag_abbreviations=True,
+    )
+    assert not failures("Use --hel or --hos.", **contract)
+    assert failures("Use --h.", **contract) == {"known_flags"}
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("    ```\n\n`--limit` is rejected.", {"known_flags"}),
+        ("```\n    ```\n`--limit` is rejected.\n```", set()),
+        ("- Notes\n  ```sh\n  cmd\n```\n\n    `--nope` is rejected.", {"known_flags"}),
+        ("- ```sh\n  cmd\n     ```\n\n`--limit` is rejected.", {"known_flags"}),
+        ("`--nope` is rejected.\n    ---", set()),
+    ],
+)
+def test_rejected_flag_prose_respects_code_and_heading_indentation(text, expected):
+    assert failures(
+        text,
+        required_facts={},
+        forbidden_claims={},
+        known_flags=["--limit"],
+        rejected_flag_examples=True,
+    ) == expected
+
+
 def test_exact_headings_and_missing_capture():
     contract = dict(
         required_facts={}, forbidden_claims={}, preserved_headings=["## Usage"]

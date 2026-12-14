@@ -186,8 +186,8 @@ def test_company_external_link_allowance(url, allowed):
     assert _is_company_link(scheme, target) is allowed
 
 
-def test_built_html_links_only_relatively_and_to_the_public_names():
-    for files in (build_site.build(FIXTURE), build_site.build(lb.DEFAULT_RESULTS)):
+def test_built_html_links_only_relatively_and_to_the_public_names(committed_pages):
+    for files in (build_site.build(FIXTURE), committed_pages[0]):
         for name, page in _text_files(files):
             assert "github.io" not in page, name
             assert RETIRED_REPOSITORY not in page, name
@@ -284,8 +284,9 @@ def test_pages_show_boards_matrix_tasks_changelog_and_methodology():
     assert 'id="fairness"' in methodology and "Vendor-default tools." in methodology
 
 
-def test_committed_results_chart_shows_measured_tokens():
-    matrix = build_site.build(lb.DEFAULT_RESULTS)["matrix.html"]
+def test_committed_results_chart_shows_measured_tokens(committed_pages):
+    files, _ = committed_pages
+    matrix = files["matrix.html"]
     assert 'aria-label="Tokens per pass by board row"' in matrix
     assert '<path class="bar"' in matrix
 
@@ -322,9 +323,9 @@ def test_matrix_charts_current_boards_and_links_every_other_board():
     assert "not measured" in files["board-review-v1.html"]
 
 
-def test_committed_matrix_reaches_every_board_and_task_version():
+def test_committed_matrix_reaches_every_board_and_task_version(committed_pages):
     results = lb.load_results()
-    files = build_site.build(lb.DEFAULT_RESULTS)
+    files, _ = committed_pages
     matrix, tasks = files["matrix.html"], files["tasks.html"]
     earlier = files[build_site.EARLIER_TASKS]
     charted, others = build_site.current_boards(lb.boards(results.records))
@@ -397,6 +398,20 @@ def test_rebuild_removes_earlier_tasks_page_when_no_longer_needed(
     assert archive.is_file()
     assert build_site.main(args) == 0
     assert build_site.main([*args, "--check"]) == 0
+    archive.mkdir()
+    sentinel = archive / "keep.txt"
+    sentinel.write_text("unrelated")
+    for mode in ([], ["--check"]):
+        capsys.readouterr()
+        assert build_site.main([*args, *mode]) == 1
+        assert f"expected a file at {archive}, found a directory" in capsys.readouterr().err
+        assert sentinel.read_text() == "unrelated"
+    target = archive.rename(out / "unrelated")
+    archive.symlink_to(target, target_is_directory=True)
+    assert build_site.main([*args, "--check"]) == 1
+    assert build_site.main(args) == 0
+    assert not archive.is_symlink()
+    assert (target / "keep.txt").read_text() == "unrelated"
 
 
 def test_committed_fairness_findings_and_sources_are_rendered():
@@ -827,15 +842,10 @@ def test_matrix_shades_each_suite_cell_by_its_pass_rate():
             )
 
 
-def test_committed_results_overview_size():
-    assert (
-        len(build_site.build(lb.DEFAULT_RESULTS)["leaderboard.html"].encode("utf-8"))
-        < 150_000
-    )
-    assert (
-        len(build_site.build(lb.DEFAULT_RESULTS)["index.html"].encode("utf-8"))
-        < 150_000
-    )
+def test_committed_results_overview_size(committed_pages):
+    files, _ = committed_pages
+    assert len(files["leaderboard.html"].encode("utf-8")) < 150_000
+    assert len(files["index.html"].encode("utf-8")) < 150_000
 
 
 def test_board_filenames_cannot_escape_output_directory():
@@ -2786,7 +2796,7 @@ def _texts(page: str, css_class: str) -> list[str]:
     ]
 
 
-def test_races_build_one_page_per_calendar_race(tmp_path):
+def test_races_build_one_page_per_calendar_race(tmp_path, committed_pages):
     _, files = _race_site(tmp_path)
     races = json.loads(files["data/races.json"])["races"]
     calendar = [race["id"] for race in races if race["calendar"]]
@@ -2825,7 +2835,7 @@ def test_races_build_one_page_per_calendar_race(tmp_path):
         assert f'<span class="rc-chip-n">{count}</span>' in chip
         assert 'class="roundel' in chip
     # The committed results build a page for every one of their calendar races.
-    real = build_site.build(lb.DEFAULT_RESULTS)
+    real, _ = committed_pages
     real_calendar = [
         race["id"]
         for race in json.loads(real["data/races.json"])["races"]
@@ -5252,14 +5262,16 @@ def test_learn_labs_render_from_the_drivers_fixture():
     assert not re.search(r"(?i)\b(faster|fastest|quicker)\b", page)
 
 
-def test_the_built_learn_page_embeds_the_view_of_its_own_drivers_json(tmp_path):
+def test_the_built_learn_page_embeds_the_view_of_its_own_drivers_json(
+    tmp_path, committed_pages
+):
     files = build_site.build(_site_tree(tmp_path))
     drivers = json.loads(files["data/drivers.json"])
     assert _embedded_view(files["learn/index.html"]) == learn.view(drivers)
     assert files["learn/learn.js"] == learn.SCRIPT
     assert learn.CSS in files["paddock.css"]
     # The committed results build too, with real ladders and cars.
-    real = build_site.build(lb.DEFAULT_RESULTS)
+    real, _ = committed_pages
     view = _embedded_view(real["learn/index.html"])
     # Ladders compare hard-review runs at the versions in the results.
     assert view == learn.view(json.loads(real["data/drivers.json"]))

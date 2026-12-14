@@ -19,6 +19,7 @@ from contextvars import copy_context
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from threading import Lock, Thread
+from time import sleep
 from typing import Any, BinaryIO, Protocol
 
 from gym import outcomes
@@ -36,6 +37,7 @@ _INVALID_VERDICT = "judge returned an invalid verdict"
 _JUDGE_TIMEOUT = "judge call timed out"
 _JUDGE_BUSY = "judge busy (previous call still running)"
 _JUDGE_TIMEOUT_SECONDS = 30
+_JUDGE_RETRY_DELAY_SECONDS = 1
 _TIMED_OUT_CALLS: dict[tuple[str, str], set[Future[FactJudgeVerdict | str]]] = {}
 _TIMED_OUT_LOCK = Lock()
 
@@ -188,6 +190,8 @@ def _ask_with_retry(judge: FactJudge, request: FactJudgeRequest) -> _Draw:
     response = _ask(judge, request)
     if not isinstance(response, str):
         return response
+    if response.startswith(f"{_JUDGE_ERROR} ("):
+        sleep(_JUDGE_RETRY_DELAY_SECONDS)
     retry = _ask(judge, request)
     if not isinstance(retry, str):
         return retry
@@ -263,12 +267,10 @@ def _judgments(
 
     rounds = [[_ask_with_retry(judge, request) for judge in judges]]
     if _split(rounds[0]):
-        rounds.extend(
-            [_ask_with_retry(judge, request) for judge in judges]
-            for _ in range(SPLIT_EXTRA_ASKS)
-            # extend appends each round before asking for the next one.
-            if not any(isinstance(draw, _JudgeFailure) for draw in rounds[-1])
-        )
+        for _ in range(SPLIT_EXTRA_ASKS):
+            if any(isinstance(draw, _JudgeFailure) for draw in rounds[-1]):
+                break
+            rounds.append([_ask_with_retry(judge, request) for judge in judges])
     if any(isinstance(draw, _JudgeFailure) for draws in rounds for draw in draws):
         return rounds
     try:
