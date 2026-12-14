@@ -216,7 +216,10 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in (STARTED_CALLS_RECOVERED | SEARCH_AND_WRITE_MAPPED))
         + (manifest.parent.name in BEHIND_WORD_ACCEPTED)
         + (manifest.parent.name in DECOY_REPLIES_CALL_SITE_TOLERATED)
-        + (manifest.parent.name in {"docs-gym-baseline-keys", "docs-retry-behavior-diff"})  # DOCSFACT-03
+        + (
+            manifest.parent.name
+            in {"docs-gym-baseline-keys", "docs-retry-behavior-diff"}
+        )  # DOCSFACT-03
         + (manifest.parent.name in DOCS_FACT_APPEALS)
         + (manifest.parent.name in NEUTRAL_DUPLICATE_HITS)
         + (manifest.parent.name in TOOL_CALLS_V2_GAPS_TOLERATED)
@@ -229,6 +232,7 @@ def test_every_task_declares_task_version(manifest):
             manifest.parent.name in {"docs-gym-run-flags", "docs-snapshot-new-command"}
         )  # Rejected flag examples.
         + (manifest.parent.name == "docs-cache-config")  # Appeal rejection by claim.
+        + (manifest.parent.name in DOCS_FACT_APPEALS)  # Judge majorities after a split.
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

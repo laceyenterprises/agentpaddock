@@ -1,5 +1,5 @@
 id = "docs-gym-run-flags"
-task_version = 6
+task_version = 7
 title = "Document gym-run-flags"
 suite = "docs"
 persona = "codex"
