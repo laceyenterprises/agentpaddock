@@ -309,9 +309,9 @@ def _rejected_evidence(spec, document, verdicts, quotes):
                 verdict.quote.split("\n"),
                 spec.get("known_config_keys", ()),
                 spec.get("known_flags", ()),
-                retain_oversized=True,
+                scoped_rejection=True,
             )
-            # Use the whole quote if parsing yielded no units or dropped one.
+            # Use the whole quote if no units fit or a unit was oversized.
             candidates = (
                 [unit.text for unit in units]
                 if units and not any(unit.oversized for unit in units)
@@ -370,6 +370,16 @@ def appeal_missing_facts(
         statement = spec.get("statement") if isinstance(spec, Mapping) else None
         if not isinstance(statement, str) or not statement.strip():
             continue
+        if "reject_unit_requires" in spec:
+            requires = spec["reject_unit_requires"]
+            if (
+                not isinstance(requires, Sequence)
+                or isinstance(requires, (str, bytes, bytearray))
+                or not all(isinstance(pattern, str) for pattern in requires)
+            ):
+                raise ValueError(
+                    f"{fact}: reject_unit_requires must be a sequence of regex strings"
+                )
         request = FactJudgeRequest(task_id, task_version, fact, statement, document)
         judgments = _judgments(request, judges, cache_path)
         verdicts = []
