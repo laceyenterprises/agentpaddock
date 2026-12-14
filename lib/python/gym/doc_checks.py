@@ -8,11 +8,13 @@ Only dotted identifiers in the declared config namespaces are config keys.
 from __future__ import annotations
 
 import re
+from collections import Counter
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from collections.abc import Mapping, Sequence
 from typing import Any
 
-_FLAG = re.compile(r"(?<![\w-])--[A-Za-z][A-Za-z0-9_-]*")
+_LONG_FLAG = r"--[A-Za-z][A-Za-z0-9_-]*"
+_FLAG = re.compile(rf"(?<![\w-]){_LONG_FLAG}")
 _KEY = re.compile(
     r"(?<![\w.-])[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)+(?![\w-]|\.[A-Za-z_])"
 )
@@ -500,6 +502,130 @@ def _fact_paragraphs(lines: Sequence[str]) -> list[str]:
     return result
 
 
+_FLAG_LITERAL = (
+    rf"(?:{_LONG_FLAG}|`{_LONG_FLAG}`|\"{_LONG_FLAG}\"|'{_LONG_FLAG}'"
+    rf"|\*{_LONG_FLAG}\*|\*\*{_LONG_FLAG}\*\*)"
+)
+_FLAG_LIST = rf"{_FLAG_LITERAL}(?:(?:, (?:(?:and|or) )?| (?:and|or) ){_FLAG_LITERAL})*"
+_FLAG_NOUN = (
+    r"(?:(?:command[- ]line |cli |long )?(?:flags?|options?|arguments?|switch(?:es)?))"
+)
+_FLAG_EXAMPLE_INTRO = r"(?:such as|like|including|for example|for instance|e\.g\.),? "
+_FLAG_EXAMPLES = (
+    rf"(?: {_FLAG_EXAMPLE_INTRO}{_FLAG_LIST}|"
+    rf", {_FLAG_EXAMPLE_INTRO}{_FLAG_LIST},?|"
+    rf" \((?:{_FLAG_EXAMPLE_INTRO})?{_FLAG_LIST}\)|: {_FLAG_LIST})"
+)
+_REJECTION_ADJECTIVE = r"(?:unrecognized|unknown|unsupported|invalid|rejected)"
+_ACCEPTANCE_ADJECTIVE = r"(?:accepted|supported|recognized|valid)"
+_REJECTION_DESCRIPTION = (
+    rf"(?:{_REJECTION_ADJECTIVE}(?: {_FLAG_NOUN})?"
+    rf"|not (?:an? )?{_ACCEPTANCE_ADJECTIVE}(?: {_FLAG_NOUN})?)"
+)
+_REJECTED_ARGUMENTS = (
+    rf"{_REJECTION_ADJECTIVE} {_FLAG_NOUN}(?:{_FLAG_EXAMPLES}| {_FLAG_LIST})"
+)
+_FLAG_SUBJECT = (
+    rf"(?:(?:the )?(?:{_FLAG_NOUN} )?{_FLAG_LIST}(?: {_FLAG_NOUN})?"
+    rf"|(?:(?:the|an?|any) )?(?:{_REJECTED_ARGUMENTS}|{_FLAG_NOUN}{_FLAG_EXAMPLES}))"
+)
+_NONZERO_STATUS = (
+    r"(?:non[- ]?zero(?: (?:exit )?(?:code|status))?"
+    r"|(?:code |status )?(?:[1-9][0-9]*|`[1-9][0-9]*`))"
+)
+_FLAG_ERROR = (
+    r"(?:(?:causes?|raises?|throws?|triggers?|produces?|returns?|results? in|fails? with|exits? with)"
+    r" (?:an? )?(?:argument |usage |parse |parser )?errors?"
+    rf"|errors?|exits?(?: with(?: an?)?)? {_NONZERO_STATUS})"
+)
+_FLAG_ACTOR = r"(?:(?:the )?(?:command|parser|cli|program) )?"
+# Require a grammatical link between the flags and the rejection. A keyword
+# elsewhere in the sentence could describe a different flag or its values.
+_REJECTED_FLAG_SENTENCE = re.compile(
+    rf"(?:{_FLAG_EXAMPLE_INTRO})?"
+    rf"(?:"
+    rf"(?:passing |using |supplying |providing )?{_FLAG_SUBJECT} "
+    rf"(?:(?:is|are|will be) (?:{_REJECTION_DESCRIPTION}|an? (?:{_REJECTION_ADJECTIVE} {_FLAG_NOUN}|error))"
+    rf"|(?:isn't|aren't|won't be|will not be) {_ACCEPTANCE_ADJECTIVE}"
+    rf"|{_FLAG_ERROR})"
+    rf"|{_FLAG_SUBJECT}(?::| [—–-]) {_REJECTION_DESCRIPTION}"
+    rf"|(?:(?:an?|any) )?{_REJECTED_ARGUMENTS}"
+    rf"|{_REJECTION_ADJECTIVE} {_FLAG_NOUN} include {_FLAG_LIST}"
+    rf"|{_FLAG_ACTOR}(?:rejects?|(?:does not|doesn't|never|won't) (?:accept|support|recognize)) {_FLAG_SUBJECT}"
+    rf"|{_FLAG_ACTOR}{_FLAG_ERROR} (?:on|for|with|when (?:passed|given)) {_FLAG_SUBJECT}"
+    rf"|(?:(?:if|when) (?:(?:you )?(?:pass|use|supply)|passed|given)|with)"
+    rf" {_FLAG_SUBJECT}, {_FLAG_ACTOR}{_FLAG_ERROR}"
+    rf")"
+    rf"(?: and {_FLAG_ERROR})?"
+    rf"(?: by (?:the (?:parser|command|cli)|argparse)| at parse time"
+    rf"| with (?:an? )?error| \((?:exit )?{_NONZERO_STATUS}\))?[.!]?",
+    re.I,
+)
+_INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)")
+
+
+def _split_flag_sentences(lines: list[str]) -> list[str]:
+    def inline_code(match):
+        literal = match[2].strip()
+        # Keep literal flag names and words such as an exit status. A command
+        # or expression in code cannot supply part of a prose rejection claim.
+        if re.fullmatch(r"[\w-]+", literal):
+            return f"`{literal}`"
+        return "\ufffc"
+
+    prose = _INLINE_CODE.sub(inline_code, " ".join(lines))
+    return re.split(_DEFAULT_SENTENCE_SPLIT + r"|;\s+", prose, flags=re.I)
+
+
+def _flag_prose_sentences(lines: Sequence[str]) -> Iterator[str]:
+    """Join wrapped prose within each paragraph or list item."""
+    pending = []
+    item_indent = 0
+    fence = None
+    for line in lines:
+        stripped = line.lstrip()
+        indent = len(line[: len(line) - len(stripped)].expandtabs(4))
+        indented_code = not pending and indent >= item_indent + 4
+        item = None if indented_code else _LIST_ITEM.match(line)
+        content = line[item.end() :] if item else stripped
+        marker = _FENCE.match(content)
+        if fence:
+            if (
+                marker
+                and marker[1][0] == fence[0]
+                and len(marker[1]) >= len(fence)
+                and not marker[2].strip()
+            ):
+                fence = None
+            continue
+        underline = not item and re.fullmatch(r"=+|-+", content.rstrip())
+        if underline and indent >= item_indent:
+            # A Setext underline makes the preceding text a heading.
+            pending.clear()
+        outside_prose = (
+            marker
+            or indented_code
+            or not content.strip()
+            or _HEADING.fullmatch(content.rstrip())
+            or underline
+            or "|" in content
+            or re.match(r"(?:[*_]*usage[*_]*\s*:|\$\s)", content, re.I)
+        )
+        if outside_prose or item:
+            yield from _split_flag_sentences(pending)
+            pending.clear()
+        if marker:
+            fence = marker[1]
+        if outside_prose:
+            if not indented_code:
+                item_indent = 0
+            continue
+        if item:
+            item_indent = len(line[: item.end()].expandtabs(4))
+        pending.append(content.strip())
+    yield from _split_flag_sentences(pending)
+
+
 def _rejected(spec, candidate, patterns, options):
     subjects = spec.get("reject_subject", patterns[:1])
     # Self-scoped reject patterns can follow the subject across clauses.
@@ -587,6 +713,7 @@ def checks(
     forbidden_claims: Mapping[str, Sequence[str]],
     known_flags: Sequence[str] = (),
     flag_abbreviations: bool = False,
+    rejected_flag_examples: bool = False,
     known_config_keys: Sequence[str] = (),
     preserved_headings: Sequence[str] = (),
     non_config_literals: Sequence[str] = (),
@@ -598,6 +725,7 @@ def checks(
     are authoring errors, not vacuously satisfied facts. Missing capture fails
     even for an otherwise empty contract.
     Enable flag_abbreviations for parsers that accept unique long-flag prefixes.
+    Enable rejected_flag_examples for parsers that reject unknown flags.
     """
     records = []
 
@@ -650,13 +778,37 @@ def checks(
             f"stale claim: {name}",
         )
     declared_flags = set(known_flags)
-    flags = set(_FLAG.findall(text)) - declared_flags - {"--help", "-h"}
+    flag_mentions = _FLAG.findall(text)
+    flags = set(flag_mentions) - declared_flags - {"--help", "-h"}
     if flag_abbreviations:
+        if rejected_flag_examples:
+            declared_flags.add("--help")
         flags = {
             flag
             for flag in flags
             if sum(known.startswith(flag) for known in declared_flags) != 1
         }
+    accepted_rejections = set()
+    if rejected_flag_examples and flag_mentions:
+        # Compare with the original text so every mention must qualify,
+        # including occurrences omitted from the prose candidates.
+        rejected_mentions = Counter(
+            flag
+            for sentence in _flag_prose_sentences(lines)
+            if len(sentence) <= MAX_FACT_UNIT
+            and _REJECTED_FLAG_SENTENCE.fullmatch(" ".join(sentence.split()))
+            for flag in _FLAG.findall(sentence)
+        )
+        accepted_rejections = rejected_mentions.keys() - flags
+        flags.intersection_update(Counter(flag_mentions) - rejected_mentions)
+    flag_errors = []
+    if flags:
+        flag_errors.append("unknown flags: " + ", ".join(sorted(flags)))
+    if accepted_rejections:
+        flag_errors.append(
+            "accepted flags described as rejected: "
+            + ", ".join(sorted(accepted_rejections))
+        )
     prefixes = tuple(
         config_key_prefixes
         if config_key_prefixes is not None
@@ -671,7 +823,7 @@ def checks(
         if key.startswith(prefixes)
         and not all(len(segment) == 1 for segment in key.split("."))
     )
-    record("known_flags", not flags, "unknown flags: " + ", ".join(sorted(flags)))
+    record("known_flags", not flag_errors, "; ".join(flag_errors))
     record("known_config_keys", not keys, "unknown config keys: " + ", ".join(keys))
     headings = _headings(lines)
     for heading in preserved_headings:

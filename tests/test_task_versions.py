@@ -225,6 +225,9 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name == "coding-toc-large-output")  # Wrapper redaction.
         + (manifest.parent.name == "docs-config-loader-keys")  # Default table claims.
         + (manifest.parent.name in DOCS_FACT_APPEALS)  # Fact appeal fairness.
+        + (
+            manifest.parent.name in {"docs-gym-run-flags", "docs-snapshot-new-command"}
+        )  # Rejected flag examples.
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
