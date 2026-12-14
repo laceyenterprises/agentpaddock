@@ -593,7 +593,10 @@ def test_fact_judge_split_selects_first_verified_holding_quote(tmp_path, failure
     [
         ("- `cache.ttl_seconds`: `60` seconds\n\nA TTL of `0` disables caching.", True),
         ("- `cache.ttl_seconds`: `60` seconds. A TTL of `0` disables caching.", True),
-        ("The default `cache.ttl_seconds` is `60`.\n- A TTL of `0` disables caching.", True),
+        (
+            "The default `cache.ttl_seconds` is `60`.\n- A TTL of `0` disables caching.",
+            True,
+        ),
         ("Set `cache.ttl_seconds` to `60`, i.e. caching is disabled.", False),
         ("Set `cache.ttl_seconds` to `60`, e.g. when caching is disabled.", False),
         (
@@ -1417,6 +1420,10 @@ _WRONG_DEFAULT_ROW = f"| {_WORKER_KEY} | `codex` | {_WORKER_OPTIONS} |"
             True,
         ),
         (
+            f"### {_WORKER_KEY}\n\n`plan` allows planning only. The default is `plan`.",
+            True,
+        ),
+        (
             f"### {_WORKER_KEY}\n\n"
             "Sets the `worker_class` for `build_pack` runs. The default is `plan`.",
             True,
@@ -1603,6 +1610,27 @@ _DEFAULT_TABLE = "| Key | Default | Allowed values |\n" + _CORRECT_DEFAULT_ROW +
             "`plan` is an allowed value. The default is `codex`.",
             False,
         ),
+        (
+            f"\n### {_WORKER_KEY}\n\n"
+            "`plan` allows planning only. The default is `codex`.",
+            False,
+        ),
+        (
+            f"\nFor {_WORKER_KEY}, the default is `codex`, which selects the Codex worker.",
+            False,
+        ),
+        (
+            "\n| Key | Default | Description |\n"
+            f"| {_WORKER_KEY} | `plan` | `plan`: planning mode. Defaults to `codex`. |",
+            False,
+        ),
+        (
+            "\n| Key | Default | Description |\n"
+            f"| {_WORKER_KEY} | `plan` | Uses `plan`. "
+            "While `workers.review` is configurable, its default is `codex`. |",
+            True,
+        ),
+        ("\n### `review_worker_class`\n\nThe default is `codex`.", True),
         (
             f"\n### {_WORKER_KEY}\n\n"
             "Loaded by `config-loader.mjs`. The default is `codex`.",

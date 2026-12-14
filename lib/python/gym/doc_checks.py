@@ -100,6 +100,7 @@ _KEY_PREDICATE = re.compile(
     r"has|selects?|sets?|controls?)\b|[:=])",
     re.I,
 )
+_DEFAULT_VERB = re.compile(r"\s+defaults?\b", re.I)
 _DEFAULT_FOR = re.compile(r"\bdefaults?(?: (?:value|setting))? (?:for|of)$", re.I)
 _NON_KEY = re.compile(
     r"(?:[a-z]\.[a-z]|.+\.(?:toml|ini|json|ya?ml|cfg|conf|md|py|env|[cm]?js|tsx?|sh))",
@@ -113,16 +114,27 @@ _DEFAULT_CLAUSE_SPLIT = (
 )
 
 
-def _default_subject(text, target_keys):
+def _default_subject(text, target_keys, *, label=True):
     fallback = ""
+    wrappers = " `\"'*"
     for match in _DEFAULT_SUBJECT.finditer(text):
         key = (match[1] or match[0]).casefold()
-        prefix = text[: match.start()].rstrip(" `\"'*")
+        prefix = text[: match.start()].rstrip(wrappers)
+        suffix = text[match.end() :]
         if key in target_keys:
             fallback = key
         elif _NON_KEY.fullmatch(key):
             continue
-        elif not prefix and ("." in key or match.end() == len(text)) and not fallback:
+        elif match[1]:
+            # A bare code span can be an option value in prose.
+            if fallback in target_keys:
+                continue
+            if _DEFAULT_FOR.search(prefix) or _DEFAULT_VERB.match(suffix):
+                return key
+            if label and not prefix and not suffix.strip(wrappers) and not fallback:
+                fallback = key
+            continue
+        elif not prefix and ("." in key or not suffix.strip(wrappers)) and not fallback:
             fallback = key
         if _DEFAULT_FOR.search(prefix) or _KEY_PREDICATE.match(text, match.end()):
             return key
@@ -200,6 +212,10 @@ def _fact_units(
 
     def subject_of(text):
         return _default_subject(text, target_keys)
+
+    def clause_subject(text):
+        clause = re.sub(r"^(?:and|but|while|whereas)\s+", "", text.strip(), flags=re.I)
+        return _default_subject(clause, target_keys, label=False)
 
     def mark_oversized():
         if default_claims or scoped_rejection:
@@ -281,10 +297,7 @@ def _fact_units(
             subject = subject_of(prose_intro) or subject_of(heading.lstrip("# "))
         for part in re.split(split, raw, flags=re.I):
             if default_claims:
-                explicit_subject = subject_of(
-                    re.sub(r"^(?:and|but|while|whereas)\s+", "", part, flags=re.I).strip()
-                )
-                subject = explicit_subject or subject
+                subject = clause_subject(part) or subject
             claim = " ".join((prose_intro, part)) if is_item else part
             add_prose(" ".join((heading, prose_intro, part)), claim, subject)
         if raw.endswith(":"):
@@ -419,7 +432,7 @@ def _fact_units(
                             cell,
                             flags=re.I,
                         ):
-                            subject = subject_of(part.strip()) or subject
+                            subject = clause_subject(part) or subject
                             if not target_keys or subject in target_keys:
                                 # No closing pipe: a bare cell value is not a claim.
                                 claims.append(f"| {key} | {part}")
