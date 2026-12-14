@@ -529,14 +529,14 @@ _FLAG_SUBJECT = (
     rf"(?:(?:the )?(?:{_FLAG_NOUN} )?{_FLAG_LIST}(?: {_FLAG_NOUN})?"
     rf"|(?:(?:the|an?|any) )?(?:{_REJECTED_ARGUMENTS}|{_FLAG_NOUN}{_FLAG_EXAMPLES}))"
 )
-_NONZERO_STATUS = (
+_NONZERO_EXIT_CODE = (
     r"(?:non[- ]?zero(?: (?:exit )?(?:code|status))?"
     r"|(?:code |status )?(?:[1-9][0-9]*|`[1-9][0-9]*`))"
 )
 _FLAG_ERROR = (
     r"(?:(?:causes?|raises?|throws?|triggers?|produces?|returns?|results? in|fails? with|exits? with)"
     r" (?:an? )?(?:argument |usage |parse |parser )?errors?"
-    rf"|errors?|exits?(?: with(?: an?)?)? {_NONZERO_STATUS})"
+    rf"|errors?|exits?(?: with(?: an?)?)? {_NONZERO_EXIT_CODE})"
 )
 _FLAG_ACTOR = r"(?:(?:the )?(?:command|parser|cli|program) )?"
 # Require a grammatical link between the flags and the rejection. A keyword
@@ -558,7 +558,7 @@ _REJECTED_FLAG_SENTENCE = re.compile(
     rf")"
     rf"(?: and {_FLAG_ERROR})?"
     rf"(?: by (?:the (?:parser|command|cli)|argparse)| at parse time"
-    rf"| with (?:an? )?error| \((?:exit )?{_NONZERO_STATUS}\))?[.!]?",
+    rf"| with (?:an? )?error| \((?:exit )?{_NONZERO_EXIT_CODE}\))?[.!]?",
     re.I,
 )
 _INLINE_CODE = re.compile(r"(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)")
