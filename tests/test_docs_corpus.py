@@ -8,7 +8,7 @@ from threading import Event, current_thread
 
 import pytest
 from gym import host_services, outcomes
-from gym.doc_checks import _KEY, checks
+from gym.doc_checks import MAX_FACT_UNIT, _KEY, checks
 from gym.fact_judge import (
     CACHE_NAME,
     JUDGE_PROMPT_VERSION,
@@ -391,7 +391,7 @@ def test_docs_fact_appeal_requires_eligible_quotes(
     if failure == "reject":
         task = load_task(TASKS / "docs-snapshot-new-command")
         fact = "limit"
-        quote = "--limit defaults to 21."
+        quote = "Rows are sorted by created_at descending.\n\n--limit defaults to 21."
         text = (
             (task.task_dir / "expected/reference.md")
             .read_text()
@@ -407,6 +407,52 @@ def test_docs_fact_appeal_requires_eligible_quotes(
     (evidence,) = cell.fact_judgments
     assert evidence["quotes_verified"] == (failure == "reject")
     assert evidence["upgraded"] is False
+
+
+@pytest.mark.parametrize(
+    "quote,upgraded",
+    [
+        ("- `cache.ttl_seconds`: `60` seconds\n\nA TTL of `0` disables caching.", True),
+        ("`cache.ttl_seconds`: `60` seconds. A TTL of `0` disables caching.", True),
+        (
+            "| `cache.ttl_seconds`: `60` seconds |\n| A TTL of `0` disables caching. |",
+            True,
+        ),
+        ("Set `cache.ttl_seconds` to `60` to disable caching.", False),
+        ("`cache.ttl_seconds: 60` disables caching", False),
+        ("## `cache.ttl_seconds: 60` disables caching", False),
+        (
+            f"Set `cache.ttl_seconds`{' ' * (MAX_FACT_UNIT // 2)}to `60`\n"
+            f"to disable{' ' * (MAX_FACT_UNIT // 2)}caching.\n\nThe cache uses LRU.",
+            False,
+        ),
+    ],
+    ids=["list", "sentences", "table", "instruction", "inline", "heading", "oversized"],
+)
+def test_cache_disabled_appeal_scopes_rejection(
+    quote, upgraded, tmp_path, configure_fact_judges
+):
+    task, fact, text, quote = _appeal_case(
+        (
+            "docs-cache-config",
+            "disabled",
+            "cache.ttl_seconds=0 disables caching; negative values are invalid (exit 2).",
+            f"{quote}\n\nNegative TTL values are invalid (exit 2).",
+            quote,
+        )
+    )
+    assert _misses(run_doc(task.task_dir, text, tmp_path)) == [f"fact:{fact}"]
+    configure_fact_judges(
+        [FakeFactJudge("a", quote), FakeFactJudge("b", quote.rsplit("\n\n", 1)[-1])]
+    )
+
+    cell = _grade_doc(task, text, tmp_path)
+
+    (evidence,) = cell.fact_judgments
+    assert evidence["quotes_verified"] is True
+    assert evidence["upgraded"] is upgraded
+    assert _misses(cell) == ([] if upgraded else [f"fact:{fact}"])
+    assert cell.outcome == (outcomes.PASSED if upgraded else outcomes.FAILED)
 
 
 @pytest.mark.parametrize("extra_characters", [0, 1])

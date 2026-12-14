@@ -300,9 +300,33 @@ def _rejected_evidence(spec, document, verdicts, quotes):
                 default_claims=True,
             ),
         )
+    options = re.IGNORECASE | re.MULTILINE
+    rejects = spec.get("reject", ())
+    requires = spec.get("reject_unit_requires")
+    if requires is not None:
+        for verdict, normalized in zip(verdicts, quotes):
+            units = _fact_units(
+                verdict.quote.split("\n"),
+                spec.get("known_config_keys", ()),
+                spec.get("known_flags", ()),
+                retain_oversized=True,
+            )
+            # Use the whole quote if parsing yielded no units or dropped one.
+            candidates = (
+                [unit.text for unit in units]
+                if units and not any(unit.oversized for unit in units)
+                else (verdict.quote, normalized)
+            )
+            if any(
+                any(re.search(pattern, candidate, options) for pattern in rejects)
+                and all(re.search(pattern, candidate, options) for pattern in requires)
+                for candidate in candidates
+            ):
+                return True
+        return False
     return any(
-        re.search(pattern, quote, re.IGNORECASE | re.MULTILINE)
-        for pattern in spec.get("reject", ())
+        re.search(pattern, quote, options)
+        for pattern in rejects
         for verdict, normalized in zip(verdicts, quotes)
         for quote in (verdict.quote, normalized)
     )

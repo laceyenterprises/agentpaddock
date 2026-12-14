@@ -155,6 +155,7 @@ def _fact_units(
     known_flags=(),
     *,
     default_claims=False,
+    retain_oversized=False,
 ) -> list[_FactUnit]:
     """Sentences, wrapped list items, and table rows with their header.
 
@@ -167,8 +168,8 @@ def _fact_units(
     also have a length limit, including their context. Default claim units
     omit fenced examples and option columns. Prose inherits a subject within
     its paragraph or list item, then from its heading. Explicit default
-    columns isolate bare values from prose claims in other cells. Units retain
-    an overflow marker when too long to check for a contradictory default.
+    columns isolate bare values from prose claims in other cells. Default
+    checks and callers opting in retain a marker for oversized units.
     """
     units = []
     heading = ""
@@ -186,7 +187,7 @@ def _fact_units(
     }
 
     def mark_oversized():
-        if default_claims:
+        if default_claims or retain_oversized:
             units.append(_FactUnit("", oversized=True))
 
     def add(raw, default_text=None, claim_texts=(), *, candidate=None):
@@ -845,21 +846,17 @@ def check_document(gv, text: str | None, **contract) -> None:
 def verify_captured_document(gv, path: str, **contract) -> None:
     """Run the deterministic checks and give the host the fact definitions."""
     check_document(gv, gv.workspace_text(path), **contract)
-    facts = {
-        name: {
-            "statement": spec.get("statement"),
-            "reject": spec.get("reject", ()),
-            **(
-                {
-                    "default_claims": True,
-                    "known_config_keys": contract.get("known_config_keys", ()),
-                    "known_flags": contract.get("known_flags", ()),
-                }
-                if spec.get("default_claims")
-                else {}
-            ),
-        }
-        for name, spec in contract["required_facts"].items()
-        if isinstance(spec, Mapping) and spec.get("statement")
-    }
+    facts = {}
+    for name, spec in contract["required_facts"].items():
+        if not isinstance(spec, Mapping) or not spec.get("statement"):
+            continue
+        fact = {"statement": spec["statement"], "reject": spec.get("reject", ())}
+        if spec.get("default_claims"):
+            fact["default_claims"] = True
+        if "reject_unit_requires" in spec:
+            fact["reject_unit_requires"] = spec["reject_unit_requires"]
+        if "default_claims" in fact or "reject_unit_requires" in fact:
+            fact["known_config_keys"] = contract.get("known_config_keys", ())
+            fact["known_flags"] = contract.get("known_flags", ())
+        facts[name] = fact
     gv.passed(fact_appeal={"path": path, "facts": facts})

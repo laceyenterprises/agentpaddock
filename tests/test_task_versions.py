@@ -228,6 +228,7 @@ def test_every_task_declares_task_version(manifest):
         + (
             manifest.parent.name in {"docs-gym-run-flags", "docs-snapshot-new-command"}
         )  # Rejected flag examples.
+        + (manifest.parent.name == "docs-cache-config")  # Appeal rejection by claim.
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
