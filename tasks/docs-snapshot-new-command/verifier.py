@@ -80,6 +80,7 @@ CONTRACT = {
     },
     "forbidden_claims": {"write": ["inspection (?:deletes|updates) rows"]},
     "known_flags": ["--limit", "--json"],
+    "flag_abbreviations": True,
     "known_config_keys": [],
     "preserved_headings": [],
     "non_config_literals": ["argparse.ArgumentParser", "p.add_argument"],

@@ -463,6 +463,14 @@
       "excludes": null,
       "summary": "docs-config-loader-keys moves to task_version 4. A cell that lists allowed values no longer counts as a wrong default. A correct table row can pass both the deterministic check and the judge appeal.",
       "boundary": "Scores compare within the same task version. Published results retain their recorded versions."
+    },
+    {
+      "id": "DOCSAPPEAL-01",
+      "date": "2026-12-14",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "docs-cache-config, docs-config-loader-keys and docs-gym-run-flags move to task_version 5, docs-snapshot-new-command to version 7, docs-retry-behavior-diff to version 8 and docs-gym-baseline-keys to version 9. The judge prompt states its quote limit. A judge that still fails after a retry leaves the appeal incomplete, and if incomplete appeals are the only remaining misses, the cell is ungraded for a later regrade. The two argparse tasks accept unambiguous abbreviations of known flags.",
+      "boundary": "Scores compare only within the same task version. Published results retain their recorded versions."
     }
   ],
   "schema": "paddock-changelog/v1"

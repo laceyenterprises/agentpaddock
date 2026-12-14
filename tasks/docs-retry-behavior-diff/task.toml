@@ -1,5 +1,5 @@
 id = "docs-retry-behavior-diff"
-task_version = 7
+task_version = 8
 title = "Document retry-behavior-diff"
 suite = "docs"
 persona = "codex"

@@ -224,6 +224,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name == "docs-gym-baseline-keys")  # BASELINEMIGRATION-01
         + (manifest.parent.name == "coding-toc-large-output")  # Wrapper redaction.
         + (manifest.parent.name == "docs-config-loader-keys")  # Default table claims.
+        + (manifest.parent.name in DOCS_FACT_APPEALS)  # Fact appeal fairness.
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

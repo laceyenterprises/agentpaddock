@@ -847,15 +847,18 @@ def _grade(
                 )
             )
         )
+    score = (
+        sum(c["ok"] for c in verdict.subchecks) / len(verdict.subchecks)
+        if verdict.subchecks and verdict.outcome != outcomes.ERROR
+        else None
+    )
     return Cell(
         integrity_flags=flags,
         held_verdict={
             "verdict": verdict.outcome,
             "reason": verdict.reason,
             "subchecks": verdict.subchecks,
-            "score": sum(c["ok"] for c in verdict.subchecks) / len(verdict.subchecks)
-            if verdict.subchecks
-            else None,
+            "score": score,
         }
         if flags
         else None,
@@ -863,11 +866,7 @@ def _grade(
         reason=verdict.reason,
         subchecks=verdict.subchecks,
         fact_judgments=verdict.fact_judgments,
-        score=(
-            sum(c["ok"] for c in verdict.subchecks) / len(verdict.subchecks)
-            if verdict.subchecks
-            else None
-        ),
+        score=score,
         **base,
     )
 

@@ -67,6 +67,7 @@ CONTRACT = {
         "--reasoning-level",
         "--priority",
     ],
+    "flag_abbreviations": True,
     "known_config_keys": ["worker_pool.tool_output_compression"],
     "preserved_headings": ["## Run"],
     "non_config_literals": [
