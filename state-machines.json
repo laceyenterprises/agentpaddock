@@ -584,7 +584,8 @@
       "terminal_status = getattr(trajectory, 'terminal_status', None)",
       "terminal_status: str",
       "terminal_status: str | None = None",
-      "terminal_status=SUCCEEDED_STATUS"
+      "terminal_status=SUCCEEDED_STATUS",
+      "verdict.outcome != outcomes.ERROR"
     ],
     "suite.py": [
       "TIMEOUT_TERMINAL_STATUS = 'timeout'",
