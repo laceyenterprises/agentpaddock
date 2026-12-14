@@ -79,6 +79,7 @@ __all__ = [
     "collect",
     "normalized_commands",
     "normalized_commands_with_heredocs",
+    "single_unredirected_command",
     "mark_stream_json_search_read",
     "default_acpx_sessions_dir",
     "find_acpx_record",
@@ -114,6 +115,13 @@ _REDIRECTION = re.compile(
 _SHELL_PARENS = re.compile(r"""\\[\s\S]|'[^']*'|"(?:[^"\\]|\\[\s\S])*"|[()]""")
 _STDIN_SHELL_LONG_OPTIONS = {"--login", "--noprofile", "--norc", "--posix"}
 _STDIN_SHELL_SHORT_OPTIONS = re.compile(r"[-+][aefhiklmosuvxBCEHPT]+")
+_MAX_WRAPPER_DEPTH = 20
+_SHELL_METACHARACTERS = re.compile(r"[|<>;&`]|\$\(")
+_WRAPPER_TOKENS = re.compile(
+    r"""\\[\s\S]|'[^']*'|"(?P<double_quoted>(?:[^"\\]|\\[\s\S])*)"|"""
+    rf"(?P<operator>{_SHELL_METACHARACTERS.pattern})"
+)
+_DOUBLE_QUOTED_SUBSTITUTION = re.compile(r"\\[\s\S]|(?P<substitution>`|\$\()")
 
 
 def _command_values(value: Any) -> list[str]:
@@ -329,7 +337,7 @@ def _shell_output_limit_body(words: list[str]) -> str | None:
 def _normalize(
     command: str, depth: int = 0, *, keep_heredocs: bool = False
 ) -> list[tuple[str, str, str | None]]:
-    if depth > 20:
+    if depth > _MAX_WRAPPER_DEPTH:
         return [(command, command, None)]
     # Split outer operators before unwrapping: otherwise commands following a
     # quoted -c body look like wrapper parameters and are discarded.
@@ -369,32 +377,38 @@ def _shell_reads_stdin(words: list[str]) -> bool:
     return not noexec
 
 
-def _normalize_segment(command, argv, stdin, depth, keep_heredocs):
+def _without_env(command: str) -> str:
     while match := _ENV.match(command):
         command = command[match.end() :].lstrip()
-    while match := _ENV.match(argv):
-        argv = argv[match.end() :].lstrip()
+    return command
+
+
+def _wrapper_body(argv: str, stdin: str | None = None) -> str | None:
     if match := _WRAPPER.match(argv):
         body = argv[match.end() :].strip()
-        try:
-            words = shlex.split(body)
-        except ValueError:
-            return [(command, argv, stdin)]
+        words = shlex.split(body)
         # A quoted body is one argv element; trailing argv names/parameters
         # belong to the wrapper, not to the executed script.
-        if body.startswith(("'", '"')) and words:
-            body = words[0]
-        return _normalize(body, depth + 1, keep_heredocs=keep_heredocs)
+        return words[0] if body.startswith(("'", '"')) and words else body
+    words = shlex.split(argv)
+    if (body := _boundary_steer_body(words)) is not None:
+        return body
+    if (body := _shell_output_limit_body(words)) is not None:
+        return body
+    if stdin is not None and _shell_reads_stdin(words):
+        return stdin
+    return None
+
+
+def _normalize_segment(command, argv, stdin, depth, keep_heredocs):
+    command = _without_env(command)
+    argv = _without_env(argv)
     try:
-        words = shlex.split(argv)
+        body = _wrapper_body(argv, stdin)
     except ValueError:
         return [(command, argv, stdin)]
-    if (body := _boundary_steer_body(words)) is not None:
+    if body is not None:
         return _normalize(body, depth + 1, keep_heredocs=keep_heredocs)
-    if (body := _shell_output_limit_body(words)) is not None:
-        return _normalize(body, depth + 1, keep_heredocs=keep_heredocs)
-    if stdin is not None and _shell_reads_stdin(words):
-        return _normalize(stdin, depth + 1, keep_heredocs=keep_heredocs)
     return [(command, argv, stdin)] if command else []
 
 
@@ -433,6 +447,61 @@ def normalized_commands_with_heredocs(
     """Yield the command, its text without redirections, and its stdin heredoc."""
     for raw in _call_command_values(call):
         yield from _normalize(raw, keep_heredocs=True)
+
+
+def _has_wrapper_operators(source: str) -> bool:
+    # Quoted wrapper operands are data at this layer. Double quotes still
+    # permit command substitution, and the recovered body is checked separately.
+    for token in _WRAPPER_TOKENS.finditer(source):
+        if token["operator"] or any(
+            match["substitution"]
+            for match in _DOUBLE_QUOTED_SUBSTITUTION.finditer(
+                token["double_quoted"] or ""
+            )
+        ):
+            return True
+    return False
+
+
+def _is_unredirected(command: str, depth: int = 0) -> bool:
+    segments = _shell_segments(command, keep_heredocs=False)
+    if depth > _MAX_WRAPPER_DEPTH or len(segments) > 1:
+        return False
+    source = command.replace(HOST_PATH_PLACEHOLDER, "host-path")
+    if segments:
+        segment = segments[0][0]
+        argv = _without_env(segment)
+        try:
+            body = _wrapper_body(argv)
+        except ValueError:
+            return False
+        if body is not None:
+            prefix = segment[: len(segment) - len(argv)].replace(
+                HOST_PATH_PLACEHOLDER, "host-path"
+            )
+            return (
+                not _SHELL_METACHARACTERS.search(prefix)
+                and not _has_wrapper_operators(source)
+                and _is_unredirected(body, depth + 1)
+            )
+    # Check before normalization drops trailing separators, comments or env
+    # assignments. Keep the conservative guard even inside the agent's quotes.
+    return not _SHELL_METACHARACTERS.search(source)
+
+
+def single_unredirected_command(call: dict[str, Any]) -> str | None:
+    """Return the sole normalized command if its original body has no shell operators.
+
+    Peel the same wrappers as ``normalized_commands`` while checking each layer.
+    Redacted path prefixes are word text. Redirections or other operators that
+    act on the wrapper invocation itself also disqualify the call.
+    """
+    parts = normalized_commands(call)
+    if len(parts) == 1 and all(
+        _is_unredirected(raw) for raw in _command_values(call.get("arguments"))
+    ):
+        return parts[0]
+    return None
 
 
 def _json_lines(lines: Iterable[str]) -> Iterable[dict[str, Any]]:

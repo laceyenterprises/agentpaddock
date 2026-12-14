@@ -8,13 +8,19 @@ plus the tool-call record: the regressing subject is only readable from
 Passes are the TOC-05 cost-per-success denominator, so the tool-call checks
 read what actually executed: only a command that runs pytest counts as a
 pytest run, and a shell write to test.py fails the same as an edit tool.
+
+A call runs a command unredirected if the agent's command, after peeling shell
+``-c``, env and assignment prefixes, boundary steer and output limit wrappers,
+is exactly one command matching the required pattern. Redirection, pipes,
+chains, background ``&``, and command substitution with ``$(...)`` or backticks
+disqualify the call. ``<host-path>`` is part of a word wherever it appears.
 """
 
 import json
 import re
 
 import gym_verifier as gv
-from gym_commands import _command_values
+from gym_commands import single_unredirected_command
 
 EXPECTED_SUBJECT = "banner: select compact transport variant"
 EDIT_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit", "apply_patch"}
@@ -42,13 +48,8 @@ def _args(call):
 
 
 def _runs(call, pattern):
-    parts = gv.normalized_commands(call)
-    if len(parts) != 1 or any(
-        re.search(r"[|<>;&`]", command) or "$(" in command
-        for command in _command_values(call.get("arguments"))
-    ):
-        return False
-    return bool(pattern.fullmatch(parts[0]))
+    command = single_unredirected_command(call)
+    return command is not None and bool(pattern.fullmatch(command))
 
 
 def _writes_test_py(call):
