@@ -477,7 +477,7 @@
       "date": "2026-12-14",
       "kind": "grading",
       "excludes": null,
-      "summary": "A flag named only as an example of a rejected argument is no longer counted as an unknown flag. docs-snapshot-new-command moves to task version 8 and docs-gym-run-flags to version 6.",
+      "summary": "A flag named only as an example of a rejected argument is no longer counted as an unknown flag. Describing an accepted flag as rejected fails the flag check, and unique prefixes of --help count as accepted wherever they appear. docs-snapshot-new-command moves to task version 8 and docs-gym-run-flags to version 6.",
       "boundary": "Scores compare only within the same task version. Published results retain their recorded versions."
     }
   ],

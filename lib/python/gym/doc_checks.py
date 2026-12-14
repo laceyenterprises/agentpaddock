@@ -535,12 +535,12 @@ _NONZERO_EXIT_CODE = (
 )
 _FLAG_ERROR = (
     r"(?:(?:causes?|raises?|throws?|triggers?|produces?|returns?|results? in|fails? with|exits? with)"
-    r" (?:an? )?(?:argument |usage |parse |parser )?errors?"
-    rf"|errors?|exits?(?: with(?: an?)?)? {_NONZERO_EXIT_CODE})"
+    r" (?:an? )?(?:argument |usage |parse |parser )?errors?|errors?)"
 )
 _FLAG_ACTOR = r"(?:(?:the )?(?:command|parser|cli|program) )?"
 # Require a grammatical link between the flags and the rejection. A keyword
 # elsewhere in the sentence could describe a different flag or its values.
+# An exit status alone can describe a supported flag's behavior.
 _REJECTED_FLAG_SENTENCE = re.compile(
     rf"(?:{_FLAG_EXAMPLE_INTRO})?"
     rf"(?:"
@@ -585,6 +585,9 @@ def _flag_prose_sentences(lines: Sequence[str]) -> Iterator[str]:
     for line in lines:
         stripped = line.lstrip()
         indent = len(line[: len(line) - len(stripped)].expandtabs(4))
+        # Blank lines can separate paragraphs inside a loose list item.
+        if stripped and not fence and indent < item_indent:
+            item_indent = 0
         indented_code = not pending and indent >= item_indent + 4
         item = None if indented_code else _LIST_ITEM.match(line)
         content = line[item.end() :] if item else stripped
@@ -617,8 +620,6 @@ def _flag_prose_sentences(lines: Sequence[str]) -> Iterator[str]:
         if marker:
             fence = marker[1]
         if outside_prose:
-            if not indented_code:
-                item_indent = 0
             continue
         if item:
             item_indent = len(line[: item.end()].expandtabs(4))
