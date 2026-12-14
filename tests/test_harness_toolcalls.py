@@ -1772,13 +1772,21 @@ def test_unredirected_command_checks_the_executed_grok_field():
     assert h.single_unredirected_command(call) is None
 
 
-@pytest.mark.parametrize("shell", ["/bin/zsh", f"{_HOST_PATH}/zsh"])
+@pytest.mark.parametrize(
+    "shell", ["/bin/zsh", f"{_HOST_PATH}/zsh", "/opt/my tools/bin/zsh"]
+)
 @pytest.mark.parametrize("command", ["git log -p", "pytest -v test.py"])
 def test_unredirected_command_unwraps_shell_argv(shell, command):
     call = {"name": "bash", "arguments": {"rawInput": {"cmd": [shell, "-lc", command]}}}
     assert h.single_unredirected_command(call) == command
     call["arguments"]["rawInput"]["cmd"][-1] += " > output.txt"
     assert h.single_unredirected_command(call) is None
+
+
+@pytest.mark.parametrize(("quote", "expected"), [('"', "git log -p"), ("", None)])
+def test_normalized_commands_requires_quoted_shell_path_with_spaces(quote, expected):
+    raw = f"{quote}/opt/my tools/bin/bash{quote} -lc 'git log -p'"
+    assert h.normalized_commands({"arguments": {"command": raw}}) == [expected or raw]
 
 
 def test_legacy_path_placeholder_has_no_redaction_provenance():

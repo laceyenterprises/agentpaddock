@@ -95,12 +95,15 @@ _DEFAULT_KEY = (
 )
 _BARE_KEY = r"[a-z][a-z0-9-]*"
 _DEFAULT_SUBJECT = re.compile(rf"`({_BARE_KEY})`|{_DEFAULT_KEY}", re.I)
+_KEY_WRAPPERS = r"""[`"'*]*"""
+_PREDICATE_PREFIX = rf"{_KEY_WRAPPERS}(?:,\s+which)?"
+_DEFAULT_VERB_PATTERN = rf"{_PREDICATE_PREFIX}\s+defaults?\b"
 _KEY_PREDICATE = re.compile(
-    r"""[`"'*]*(?:,\s+which)?(?:\s+(?:defaults?|accepts?|supports?|allows?|"""
+    rf"{_PREDICATE_PREFIX}(?:\s+(?:defaults?|accepts?|supports?|allows?|"
     r"has|selects?|sets?|controls?)\b|[:=])",
     re.I,
 )
-_DEFAULT_VERB = re.compile(r"\s+defaults?\b", re.I)
+_DEFAULT_VERB = re.compile(_DEFAULT_VERB_PATTERN, re.I)
 _DEFAULT_FOR = re.compile(r"\bdefaults?(?: (?:value|setting))? (?:for|of)$", re.I)
 _NON_KEY = re.compile(
     r"(?:[a-z]\.[a-z]|.+\.(?:toml|ini|json|ya?ml|cfg|conf|md|py|env|[cm]?js|tsx?|sh))",
@@ -109,7 +112,7 @@ _NON_KEY = re.compile(
 _DEFAULT_SENTENCE_SPLIT = r"(?<!\bi\.e\.)(?<!\be\.g\.)(?<=[.!?])\s+"
 _DEFAULT_CLAUSE_SPLIT = (
     rf"[,;]\s+(?=(?:(?:and|but|while|whereas)\s+)?"
-    rf"(?:(?:[`\"']*{_DEFAULT_KEY}[`\"']*|`{_BARE_KEY}`)\s+defaults?\b"
+    rf"(?:{_KEY_WRAPPERS}(?:{_DEFAULT_KEY}|`{_BARE_KEY}`){_DEFAULT_VERB_PATTERN}"
     r"|(?:the\s+)?default(?:\s+(?:value|setting))?\s+(?:for|of)\b))"
 )
 

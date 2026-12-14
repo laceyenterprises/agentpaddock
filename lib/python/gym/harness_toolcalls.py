@@ -93,8 +93,11 @@ _SEGMENT_RE = re.compile(r"\.stream\.(\d+)\.ndjson$")
 
 # Match executable basenames, not a fixed installation path. Keep command
 # bodies intact so quoted separators and shell writes retain their meaning.
+_SHELL_BASENAME = r"(?:bash|sh|zsh)"
 _WRAPPER = re.compile(
-    r"""^(?P<quote>['"]?)(?:[^\s'"]*/)?(?:bash|sh|zsh)(?P=quote)"""
+    rf"""^(?:(?:[^\s'"]*/)?{_SHELL_BASENAME}"""
+    rf"""|'(?:[^']*/)?{_SHELL_BASENAME}'"""
+    rf"""|"(?:[^"]*/)?{_SHELL_BASENAME}")"""
     r"\s+(?:(?:-[li]\s+)*-(?:[li]*c))\s+"
 )
 # An assignment value is a shell word: quoted and escaped chunks may contain

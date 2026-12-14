@@ -1548,6 +1548,22 @@ _DEFAULT_TABLE = "| Key | Default | Allowed values |\n" + _CORRECT_DEFAULT_ROW +
     [
         ("| `workers.fallback` | (none) | |\n| `workers.review` | `codex` | |", True),
         (f"| `workers.review` | `codex` | Independent of {_WORKER_KEY}. |", True),
+        (f"\n### {_WORKER_KEY}\n\n**`timeout`** defaults to `codex`.", True),
+        (
+            "\n| Key | Default | Description |\n"
+            f"| {_WORKER_KEY} | `plan` | Unlike `timeout`, which defaults to `codex`. |",
+            True,
+        ),
+        (
+            f"\n{_WORKER_KEY} defaults to `plan`, while **`timeout`**, "
+            "which defaults to `codex`, is configured separately.",
+            True,
+        ),
+        (
+            "\nUnlike `timeout`, which defaults to `plan`, "
+            f"**{_WORKER_KEY}** defaults to `codex`.",
+            False,
+        ),
         (
             "\n`workers.fallback` defaults to `none`.\n\n`review_worker` default codex.",
             True,
