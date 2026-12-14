@@ -2,10 +2,6 @@ import gym_verifier as gv
 from gym_doc_checks import verify_captured_document
 
 KEY = r"(?<![\w.-])(?:roles\.)?build_pack_default_worker_class(?![\w-]|\.[A-Za-z_])"
-# A claim without a named subject can refer to this key. A dotted key, snake
-# case key, or CLI flag identifies a subject even if this task does not know it.
-IDENTIFIER = r"(?<![\w.-])(?:[a-z][a-z0-9-]*(?:[._][a-z0-9-]+)+|--[a-z][\w-]*)(?![\w-])"
-SUBJECT = rf"^(?:(?=.*{KEY})|(?!.*{IDENTIFIER}))"
 TABLE_SUBJECT = rf"""^\|\s*[`"'*]*{KEY}[`"'*]*\s*(?=\|)"""
 DEFAULT_LABEL = (
     rf"(?:\bdefaults?\b(?:\s+(?:value|setting)\b)?(?:\s+(?:for|of)\s+[`\"']*{KEY})?"
@@ -13,7 +9,7 @@ DEFAULT_LABEL = (
 )
 VALUE_CELL = r"""(?<!\\)\|\s*[`"'*(]*{value}[`"'*)]*\s*(?=\|)"""
 DEFAULT_CLAIM = (
-    rf"(?:{TABLE_SUBJECT}|{SUBJECT}(?!\|)).*?(?:{DEFAULT_LABEL}{{value}}(?![\w-])"
+    rf"(?:{TABLE_SUBJECT}|^(?!\|)).*?(?:{DEFAULT_LABEL}{{value}}(?![\w-])"
     r"""|(?<![\w-]){value}[`"'*]*\s+is\s+(?:the\s+)?default\b)"""
 )
 ASSIGNMENT = rf"""{KEY}[`"']*\s*[=:]\s*[`"']*plan(?![\w-])"""
@@ -36,12 +32,13 @@ CONTRACT = {
             "patterns": [
                 rf"\bdefaults?\b|__default|{KEY}",
                 DEFAULT_CLAIM.format(value="plan")
-                + f"|{ASSIGNMENT}|{SUBJECT}.*?{VALUE_CELL.format(value='plan')}",
+                + f"|{ASSIGNMENT}|{TABLE_SUBJECT}.*?{VALUE_CELL.format(value='plan')}",
             ],
             "scope": "unit",
             # A wrong default claim anywhere vetoes this fact. An enum cell
             # with several values, or a cell under an options header, makes
-            # no default claim. A bare value cell still claims a default.
+            # no default claim. A bare value cell can claim a default when
+            # the table has no explicit default column.
             "reject": [
                 DEFAULT_CLAIM.format(value=WRONG_DEFAULT),
                 rf"{TABLE_SUBJECT}.*?{VALUE_CELL.format(value=WRONG_DEFAULT)}",

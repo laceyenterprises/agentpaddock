@@ -84,14 +84,43 @@ _OPTION_HEADER = re.compile(
     r"|choices|options|values)[ `*_]*",
     re.I,
 )
-_KEY_HEADER = re.compile(r"[ `*_]*(?:config[ -]+key|key|setting)[ `*_]*", re.I)
+_KEY_HEADER = re.compile(
+    r"[ `*_]*(?:config[ -]+key|key|setting|name|field|property|parameter|option)[ `*_]*",
+    re.I,
+)
+_DEFAULT_KEY = (
+    r"(?<![\w.-])(?:[a-z][a-z0-9-]*(?:[._][a-z0-9-]+)+|--[a-z][\w-]*)(?![\w-])"
+)
+_BARE_KEY = r"[a-z][a-z0-9-]*"
+_DEFAULT_SUBJECT = re.compile(
+    rf"(?:^|\bdefaults?(?: (?:value|setting))? (?:for|of) )`({_BARE_KEY})`"
+    rf"(?!\s+is\s+(?:the\s+)?default\b)|{_DEFAULT_KEY}",
+    re.I,
+)
+_NON_KEY = re.compile(
+    r"(?:[a-z]\.[a-z]|.+\.(?:toml|ini|json|ya?ml|cfg|conf|md|py|env))", re.I
+)
+_DEFAULT_SENTENCE_SPLIT = r"(?<!\bi\.e\.)(?<!\be\.g\.)(?<=[.!?])\s+"
+_DEFAULT_CLAUSE_SPLIT = (
+    rf"[,;]\s+(?=(?:(?:and|but|while|whereas)\s+)?"
+    rf"(?:(?:[`\"']*{_DEFAULT_KEY}[`\"']*|`{_BARE_KEY}`)\s+defaults?\b"
+    r"|(?:the\s+)?default(?:\s+(?:value|setting))?\s+(?:for|of)\b))"
+)
+
+
+def _default_subject(text):
+    for match in _DEFAULT_SUBJECT.finditer(text):
+        key = match[1] or match[0]
+        if not _NON_KEY.fullmatch(key):
+            return key.casefold()
+    return ""
 
 
 @dataclass(frozen=True)
 class _FactUnit:
     text: str
     default_text: str | None = None
-    claim_text: str = ""
+    claim_texts: tuple[str, ...] = ()
     oversized: bool = False
 
 
@@ -134,8 +163,10 @@ def _fact_units(
     independent outcome clauses are separated to prevent swapped values.
     Overlong list items and rows fail closed; sentences and literal lists
     also have a length limit, including their context. Default claim units
-    omit fenced examples and option columns. They retain an overflow marker
-    when a unit is too long to check for a contradictory default.
+    omit fenced examples and option columns. Prose inherits a subject within
+    its paragraph or list item, then from its heading. Explicit default
+    columns isolate bare values from prose claims in other cells. Units retain
+    an overflow marker when too long to check for a contradictory default.
     """
     units = []
     heading = ""
@@ -146,28 +177,48 @@ def _fact_units(
     literals = []
     literals_overlong = False
     fence = None
+    target_keys = {
+        alias.casefold()
+        for key in (*known_config_keys, *known_flags)
+        for alias in (key, key.rsplit(".", 1)[-1])
+    }
 
     def mark_oversized():
         if default_claims:
             units.append(_FactUnit("", oversized=True))
 
-    def add(raw, default_text=None, claim_text=""):
-        if len(raw) <= MAX_FACT_UNIT:
+    def add(raw, default_text=None, claim_texts=(), *, candidate=None):
+        if len(raw) > MAX_FACT_UNIT:
+            mark_oversized()
+            return
+        if candidate is None or candidate:
             units.append(
                 _FactUnit(
-                    re.sub(r"\s+", " ", raw).strip(),
+                    re.sub(
+                        r"\s+", " ", raw if candidate is None else candidate
+                    ).strip(),
                     default_text,
-                    re.sub(r"\s+", " ", claim_text).strip() if default_claims else "",
+                    tuple(re.sub(r"\s+", " ", claim).strip() for claim in claim_texts),
                 )
             )
+
+    def add_prose(raw, claim, subject):
+        if default_claims:
+            claim = (
+                claim
+                if not target_keys or not subject or subject in target_keys
+                else ""
+            )
+            add(raw, claim_texts=(claim,), candidate=claim)
         else:
-            mark_oversized()
+            add(raw)
 
     def finish_literals():
         nonlocal literals, literals_overlong
         if literals and not literals_overlong:
             claim = " ".join((intro, *literals))
-            add(" ".join((heading, claim)), claim_text=claim)
+            subject = _default_subject(intro) or _default_subject(heading.lstrip("# "))
+            add_prose(" ".join((heading, claim)), claim, subject)
         literals = []
         literals_overlong = False
 
@@ -202,9 +253,20 @@ def _fact_units(
         # explanatory sentences, but not separate outcome/value clauses.
         outcome_split = r";\s*(?=(?:success|exhaustion|invalid)\b)|,?\s+(?:and\s+)?(?=[024]\s+(?:for|on|after|if|when|with|otherwise)\b)"
         split = outcome_split if is_item else r"(?<=[.!?])\s+|" + outcome_split
+        subject = ""
+        if default_claims:
+            split = "|".join(
+                (_DEFAULT_SENTENCE_SPLIT, _DEFAULT_CLAUSE_SPLIT, outcome_split)
+            )
+            subject = _default_subject(intro) or _default_subject(heading.lstrip("# "))
         for part in re.split(split, raw, flags=re.I):
+            if default_claims:
+                explicit_subject = _default_subject(
+                    re.sub(r"^(?:and|but|while|whereas)\s+", "", part, flags=re.I)
+                )
+                subject = explicit_subject or subject
             claim = " ".join((intro, part)) if is_item else part
-            add(" ".join((heading, intro, part)), claim_text=claim)
+            add_prose(" ".join((heading, intro, part)), claim, subject)
         if raw.endswith(":"):
             intro = raw
         elif not is_item and any(
@@ -265,6 +327,7 @@ def _fact_units(
                     re.I,
                 )
                 or (default_claims and _OPTION_HEADER.fullmatch(c))
+                or (default_claims and _KEY_HEADER.fullmatch(c))
                 for c in cells
             ):
                 header = cells
@@ -285,17 +348,15 @@ def _fact_units(
                     0,
                 )
             default_text = None
+            default_index = None
             for i, label in enumerate(header):
-                if re.search(r"\bdefault\b", label, re.I) and i < len(cells):
-                    label = "Default" if default_claims else label
-                    key = (
-                        cells[key_index] + " "
-                        if key_index < len(cells) and key_index not in option_columns
-                        else ""
-                    )
-                    default_text = key + label + " " + cells[i]
+                if re.search(r"\bdefault\b", label, re.I):
+                    default_index = i
+                    if not default_claims and i < len(cells):
+                        key = cells[key_index] + " " if key_index < len(cells) else ""
+                        default_text = key + label + " " + cells[i]
             row_header = header
-            claim = ""
+            claim_texts = ()
             if default_claims:
                 visible = {
                     i: c.replace("|", r"\|")
@@ -303,17 +364,33 @@ def _fact_units(
                     if i not in option_columns
                 }
                 cells = list(visible.values())
-                claim_cells = cells
-                if key_index in visible:
-                    claim_cells = [visible[key_index]]
-                    claim_cells.extend(c for i, c in visible.items() if i != key_index)
+                key = visible.get(key_index, "")
+                other_cells = [
+                    c
+                    for i, c in visible.items()
+                    if i != key_index and i != default_index
+                ]
+                if default_index is None:
+                    claim_texts = ("| " + " | ".join((key, *other_cells)) + " |",)
+                else:
+                    default_text = (
+                        f"| {key} | Default {visible.get(default_index, '')} |"
+                    )
+                    # Leave each non-default cell open so it can match prose
+                    # claims but cannot match a bare pipe-delimited value.
+                    claim_texts = (
+                        default_text,
+                        *(f"| {key} | {c}" for c in other_cells),
+                    )
                 row_header = [
                     label for i, label in enumerate(header) if i not in option_columns
                 ]
-                claim = "| " + " | ".join(claim_cells) + " |"
             row = "| " + " | ".join(cells) + " |"
             raw = " | ".join(row_header) + " : " + row if row_header else row
-            add(raw, default_text, claim)
+            candidate = (
+                claim_texts[0] if default_claims and default_index is None else None
+            )
+            add(raw, default_text, claim_texts, candidate=candidate)
         elif not line.strip():
             flush()
             finish_literals()
@@ -441,7 +518,7 @@ def rejects_default_claim(spec, units):
     for unit in units:
         if unit.oversized or any(
             re.search(pattern, text, re.MULTILINE | re.IGNORECASE)
-            for text in (unit.claim_text, unit.default_text or "")
+            for text in unit.claim_texts
             for pattern in spec.get("reject", ())
         ):
             return True

@@ -786,6 +786,20 @@ _WRONG_DEFAULT_ROW = f"| {_WORKER_KEY} | `codex` | {_WORKER_OPTIONS} |"
             f"| {_WORKER_KEY} | {_WORKER_OPTIONS} |",
             True,
         ),
+        (
+            "### `workers.review`\n\nThe default is `plan`.",
+            False,
+        ),
+        (
+            "| Section | Parameter | Default | CLI flag |\n"
+            f"| Workers | {_WORKER_KEY} | `plan` | none |",
+            True,
+        ),
+        (
+            "| Section | Name | Description |\n"
+            f"| Workers | {_WORKER_KEY} | Defaults to `plan`. |",
+            True,
+        ),
         *[
             (f"| Key | {header} | Description |\n" + _SINGLE_OPTION_ROW, True)
             for header in (
@@ -878,6 +892,50 @@ _DEFAULT_TABLE = "| Key | Default | Allowed values |\n" + _CORRECT_DEFAULT_ROW +
             True,
         ),
         (f"\n### {_WORKER_KEY}\n`workers.review` defaults to `claude-code`.", True),
+        ("\n### `workers.review`\n\nThe default is `codex`.", True),
+        ("\n### `workers.review`\n\n- Default: `codex`", True),
+        (
+            "\n`workers.review` accepts `plan`, `codex`, and `claude-code`. "
+            "The default is `codex`.",
+            True,
+        ),
+        (f"\n### {_WORKER_KEY}\n\nIn `config.toml`, the default is `codex`.", False),
+        (f"\n### {_WORKER_KEY}\n\nThe default is `codex` (i.e. when unset).", False),
+        (
+            f"\n{_WORKER_KEY} selects the runner. In `config.toml`, "
+            "e.g. on a fresh install, the default is `codex`.",
+            False,
+        ),
+        (
+            f"\nWhile {_WORKER_KEY} defaults to `plan`, `workers.review` defaults to `codex`.",
+            True,
+        ),
+        (
+            f"\nWhile `workers.review` defaults to `plan`; {_WORKER_KEY} defaults to `codex`.",
+            False,
+        ),
+        ("\n`proxy` defaults to `none`.", True),
+        ("| `proxy` | (none) | |\n| `worker-class` | `codex` | |", True),
+        (
+            "\n| Section | Name | Default |\n| --- | --- | --- |\n"
+            "| Workers | `workers.review` | `codex` |",
+            True,
+        ),
+        (
+            "\n| Section | Field | Default |\n| --- | --- | --- |\n"
+            f"| Workers | {_WORKER_KEY} | `codex` |",
+            False,
+        ),
+        (
+            "\n| Key | Default | CLI flag | Env var | Allowed values |\n"
+            f"| {_WORKER_KEY} | `plan` | none | (none) | {_WORKER_OPTIONS} |",
+            True,
+        ),
+        (
+            "\n| Key | Default | Description |\n"
+            f"| {_WORKER_KEY} | `plan` | Defaults to `codex`. |",
+            False,
+        ),
         ('\n```toml\n[roles]\nbuild_pack_default_worker_class = "codex"\n```', True),
         ("\n~~~yaml\nroles.build_pack_default_worker_class: claude-code\n~~~", True),
         ("\nFor an override, use `build_pack_default_worker_class = codex`.", True),
