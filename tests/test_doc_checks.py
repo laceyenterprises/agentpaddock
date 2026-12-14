@@ -69,6 +69,111 @@ def test_flag_abbreviations_require_opt_in_and_one_matching_flag():
     assert not failures("Use --lim or --list.", flag_abbreviations=True, **contract)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "- No other options are accepted. Unrecognized arguments (for example `--nope`)\n"
+        "  are rejected.",
+        "- No other options are accepted.\n\n    `--nope` is rejected.",
+        "`--nope` is rejected.",
+        "Passing `--nope` exits with an error.",
+        "`--nope` is not supported.",
+        "For example, `--nope` is rejected by argparse.",
+        "Unknown arguments include `--nope` and `--bogus`.",
+        "Unknown flag `--nope` is rejected with an error.",
+        "`--nope` is not a supported option.",
+        "The command does not accept `--nope`.",
+        "The parser rejects `--nope` and `--bogus`.",
+        "Unknown arguments (e.g., `--nope`) cause an error.\n\n"
+        "`--nope` is an invalid argument.",
+        "When you pass `--nope`, the command exits with a usage error (exit code 2).",
+        "With `--nope`, the command exits with an error.",
+        "When passed `--nope`, the command exits with an error.",
+        "Flag `--nope`:\n  unknown option.",
+    ],
+)
+def test_rejected_flag_examples_require_opt_in(text):
+    contract = dict(required_facts={}, forbidden_claims={}, known_flags=["--limit"])
+    assert failures(text, **contract) == {"known_flags"}
+    assert not failures(text, rejected_flag_examples=True, **contract)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "Usage: tool --nope",
+        "Usage: tool --nope is rejected.",
+        "```sh\ntool --nope # is rejected\n```",
+        "~~~text\n`--nope` is rejected.\n~~~",
+        "    `--nope` is rejected.",
+        "- Options.\n\n      `--nope` is rejected.",
+        "- Options.\n\nOutside the list.\n\n    `--nope` is rejected.",
+        "`--nope` sets the limit.",
+        "Use `--nope` to recover from invalid arguments.",
+        "`--nope` is not rejected.",
+        "`--nope` causes no error.",
+        "`--nope` does not produce an error.",
+        "With `--nope`, the command exits with code 1.",
+        "`--nope` exits non-zero.",
+        "When you pass `--nope`, the command exits with status 2.",
+        "Unknown arguments such as `--nope` are accepted.",
+        "`--nope` is rejected only if its value is invalid.",
+        "`--nope` sets the limit and `--bogus` is rejected.",
+        "Use `--nope`. Unrecognized arguments are rejected.",
+        "- Use `--nope`. `--nope` is rejected.",
+        "- Use `--nope`; `--nope` is rejected.",
+        "- `--nope`\n- Unknown arguments are rejected.",
+        "| Flag | Meaning |\n| --- | --- |\n| `--nope` | Rejected. |",
+        "`--nope` is rejected. | Meaning\n--- | ---",
+        "## `--nope` is rejected.",
+        "`--nope` is rejected.\n--------------------",
+        "`tool; --nope` is rejected.",
+        '"tool; --nope" is rejected.',
+    ],
+)
+def test_rejected_flag_examples_require_every_mention_to_qualify(extra):
+    assert failures(
+        "`--nope` is not accepted.\n\n" + extra,
+        required_facts={},
+        forbidden_claims={},
+        known_flags=["--limit"],
+        rejected_flag_examples=True,
+    ) == {"known_flags"}
+
+
+@pytest.mark.parametrize(
+    "flag, outcome",
+    [
+        ("--limit", "accepted flags described as rejected: --limit"),
+        ("--lim", "accepted flags described as rejected: --lim"),
+        ("--help", "accepted flags described as rejected: --help"),
+        ("--he", "accepted flags described as rejected: --he"),
+        ("--li", None),
+        ("--nope", None),
+    ],
+)
+def test_rejected_examples_use_parser_flag_acceptance(flag, outcome):
+    records = checks(
+        f"`{flag}` is rejected.",
+        required_facts={},
+        forbidden_claims={},
+        known_flags=["--limit", "--list"],
+        flag_abbreviations=True,
+        rejected_flag_examples=True,
+    )
+    assert next(c["reason"] for c in records if c["name"] == "known_flags") == outcome
+
+
+def test_flag_rejection_about_a_value_does_not_fail_an_accepted_flag():
+    assert not failures(
+        "The parser rejects `--limit` without a value.",
+        required_facts={},
+        forbidden_claims={},
+        known_flags=["--limit"],
+        rejected_flag_examples=True,
+    )
+
+
 def test_exact_headings_and_missing_capture():
     contract = dict(
         required_facts={}, forbidden_claims={}, preserved_headings=["## Usage"]

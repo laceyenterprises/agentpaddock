@@ -908,6 +908,31 @@ def test_docs_argparse_long_flag_abbreviations(task_id, extra, expected, tmp_pat
     assert _misses(cell) == (["known_flags"] if expected == outcomes.FAILED else [])
 
 
+@pytest.mark.parametrize(
+    "task_id, accepted_prefix",
+    [("docs-snapshot-new-command", "--lim"), ("docs-gym-run-flags", "--reas")],
+)
+def test_docs_argparse_rejected_flag_examples(task_id, accepted_prefix, tmp_path):
+    task_dir = TASKS / task_id
+    text = (task_dir / "expected/reference.md").read_text() + (
+        "\n\n- No other options are accepted.\n\n"
+        "    Unrecognized arguments (for example `--nope`)\n"
+        "    are rejected."
+    )
+    cell = run_doc(task_dir, text, tmp_path)
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+    for extra in (
+        "Use `--nope`.",
+        f"`{accepted_prefix}` is rejected.",
+        "With `--check`, the command exits with code 1.",
+        "`--fail-on-drift` exits non-zero.",
+    ):
+        cell = run_doc(task_dir, text + "\n\n" + extra, tmp_path)
+        assert cell.outcome == outcomes.FAILED
+        assert _misses(cell) == ["known_flags"]
+
+
 _CONFIG_LOADER = TASKS / "docs-config-loader-keys"
 _WORKER_KEY = "`roles.build_pack_default_worker_class`"
 _WORKER_OPTIONS = "`plan`, `codex`, `claude-code`"
