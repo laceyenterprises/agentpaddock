@@ -447,6 +447,14 @@
       "excludes": "pre-TOCVERSIONPIN-01",
       "summary": "The 2026-12-13 eval bench holds five coding-toc-large-output attempts graded at version 3 while the benchmark still counts version 2 for that task.",
       "boundary": "The five version 3 attempts remain unscored pending the benchmark's version pin change. The pre-TOCMARKER-01 tag still identifies version 1 attempts excluded for the diagnostic marker check."
+    },
+    {
+      "id": "HOSTPATHGUARD-01",
+      "date": "2026-12-13",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "The unredirected check now judges the agent's own command, so steering wrappers and redacted host paths no longer make correct runs fail.",
+      "boundary": "The change applies to coding-toc-large-output version 4."
     }
   ],
   "schema": "paddock-changelog/v1"

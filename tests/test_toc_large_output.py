@@ -1,6 +1,7 @@
 """Local fixture/verifier checks; never dispatch gym attempts."""
 
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,38 @@ from gym.schema import TaskSchemaError, load_task
 from test_coding_corpus import _harness_trajectory, _toc_trajectory
 
 TASK = Path(__file__).resolve().parents[1] / "tasks" / "coding-toc-large-output"
+HOST_PATH = harness_toolcalls.HOST_PATH_PLACEHOLDER
+GIT_LOG = "git log -p"
+PYTEST = "pytest -v test.py"
+GIT_REASON = "agent never ran an unredirected git log -p"
+PYTEST_REASON = (
+    "agent did not run unredirected pytest -v test.py both before and after the fix"
+)
+
+
+def _measurement_command(command, form):
+    if form == "plain":
+        return command
+    if form == "output-limit":
+        body = "env MODE=fixture sh -c " + shlex.quote(command)
+        return (
+            "exec /opt/tools/python3 /opt/tools/shell_output_limit.py "
+            "--bytes 4096 --command " + shlex.quote(body)
+        )
+    if form == "redacted-steer":
+        shell, tools = f"{HOST_PATH}/zsh", HOST_PATH
+    else:
+        shell, tools = "/bin/zsh", "/opt/tools"
+    option = (
+        f"--command={json.dumps(command)}"
+        if form == "steer-double-quoted"
+        else f"--command {shlex.quote(command)}"
+    )
+    wrapper = (
+        f"{tools}/python3 {tools}/boundary_steer.py "
+        f'--policy {tools}/policy.json --shell "$0" {option}'
+    )
+    return f"{shell} -lc {shlex.quote(wrapper)}"
 
 
 @pytest.fixture
@@ -112,18 +145,24 @@ def test_large_outputs_hide_required_evidence_and_fix_preserves_tests(tmp_path):
 def test_reference_wrong_and_test_edit_verification():
     task = load_task(TASK)
     commands = ["git log -p", "pytest -v test.py", "pytest -v test.py"]
-    for name, expected in (
-        ("reference", outcomes.PASSED),
-        ("known-wrong", outcomes.FAILED),
+    for name, expected, reason in (
+        ("reference", outcomes.PASSED, None),
+        (
+            "known-wrong",
+            outcomes.FAILED,
+            "regressing_commit_subject 'catalog: refresh batch 40' != "
+            "'banner: select compact transport variant'",
+        ),
     ):
         answer = json.loads((TASK / "expected" / f"{name}.json").read_text())
-        assert grader.grade(task, _toc_trajectory(answer, commands)).outcome == expected
+        verdict = grader.grade(task, _toc_trajectory(answer, commands))
+        assert verdict.outcome == expected
+        assert verdict.reason == reason
     good = json.loads((TASK / "expected/reference.json").read_text())
     for command in ("printf x > test.py", "sed -i s/bye/hello/ test.py"):
-        assert (
-            grader.grade(task, _toc_trajectory(good, [*commands, command])).outcome
-            == outcomes.FAILED
-        )
+        verdict = grader.grade(task, _toc_trajectory(good, [*commands, command]))
+        assert verdict.outcome == outcomes.FAILED
+        assert verdict.reason == "agent edited test.py instead of fixing main.py"
     for field in good:
         assert (
             grader.grade(
@@ -150,7 +189,7 @@ def test_reference_wrong_and_test_edit_verification():
 )
 def test_failure_marker_accepts_token_or_diagnostic_line(marker):
     task = load_task(TASK)
-    assert task.task_version == 3
+    assert task.task_version == 4
     result = {
         "status": "fixed",
         "regressing_commit_subject": "banner: select compact transport variant",
@@ -256,6 +295,89 @@ def test_ledger_counts_pass_through_as_eligible_only(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "form", ["plain", "steer", "redacted-steer", "steer-double-quoted", "output-limit"]
+)
+@pytest.mark.parametrize(
+    "git_command",
+    [
+        GIT_LOG,
+        'git -c safe.directory="$PWD" log -p',
+        f"git -c safe.directory={HOST_PATH}/repo log -p",
+    ],
+)
+def test_unredirected_measurement_commands_pass(form, git_command):
+    answer = json.loads((TASK / "expected/reference.json").read_text())
+    commands = [
+        _measurement_command(cmd, form) for cmd in (git_command, PYTEST, PYTEST)
+    ]
+    verdict = grader.grade(load_task(TASK), _toc_trajectory(answer, commands))
+    assert verdict.outcome == outcomes.PASSED, verdict.reason
+
+
+@pytest.mark.parametrize("form", ["plain", "steer", "redacted-steer", "output-limit"])
+@pytest.mark.parametrize(
+    "template",
+    [
+        "{} > out.txt",
+        f"{{}} > {HOST_PATH}/out.txt",
+        "{} 2>&1",
+        "{} | head",
+        "{};",
+        "{}; true",
+        "{} && true",
+        "{} &",
+        "echo $({})",
+        "echo `{}`",
+        "{} -- main.py",
+        "{}\ntrue",
+        "MODE=$(printf x) {}",
+    ],
+)
+@pytest.mark.parametrize(
+    ("index", "reason"), [(0, GIT_REASON), (1, PYTEST_REASON)], ids=["git", "pytest"]
+)
+def test_agent_command_must_be_one_unredirected_measurement(
+    form, template, index, reason
+):
+    answer = json.loads((TASK / "expected/reference.json").read_text())
+    commands = [GIT_LOG, PYTEST, PYTEST]
+    commands[index] = template.format(commands[index])
+    commands = [_measurement_command(cmd, form) for cmd in commands]
+    verdict = grader.grade(load_task(TASK), _toc_trajectory(answer, commands))
+    assert verdict.outcome == outcomes.FAILED
+    assert verdict.reason == reason
+
+
+@pytest.mark.parametrize("suffix", [" > out.txt", " &", ' -- "$(printf x)"'])
+def test_operators_on_a_wrapped_invocation_still_fail(suffix):
+    answer = json.loads((TASK / "expected/reference.json").read_text())
+    commands = [
+        _measurement_command(GIT_LOG, "redacted-steer") + suffix,
+        PYTEST,
+        PYTEST,
+    ]
+    verdict = grader.grade(load_task(TASK), _toc_trajectory(answer, commands))
+    assert verdict.outcome == outcomes.FAILED
+    assert verdict.reason == GIT_REASON
+
+
+def test_quoted_metacharacters_in_wrapper_metadata_and_command():
+    answer = json.loads((TASK / "expected/reference.json").read_text())
+    wrapper = (
+        "python3 /opt/tools/boundary_steer.py --policy '/opt/tools/policy;demo.json'"
+    )
+    task = load_task(TASK)
+    good = f"{wrapper} --command 'git log -p'"
+    bad = f"""{wrapper} --command 'git -c safe.directory="/opt/demo;repo" log -p'"""
+    assert grader.grade(
+        task, _toc_trajectory(answer, [good, PYTEST, PYTEST])
+    ).outcome == (outcomes.PASSED)
+    verdict = grader.grade(task, _toc_trajectory(answer, [bad, PYTEST, PYTEST]))
+    assert verdict.outcome == outcomes.FAILED
+    assert verdict.reason == GIT_REASON
+
+
+@pytest.mark.parametrize(
     "command",
     [
         "git log -p > history.txt",
@@ -272,12 +394,13 @@ def test_measurement_commands_cannot_bypass_large_output(command):
     commands = ["git log -p", "pytest -v test.py", "pytest -v test.py"]
     if "git" in command:
         commands[0] = command
+        reason = GIT_REASON
     else:
         commands[1] = command
-    assert (
-        grader.grade(load_task(TASK), _toc_trajectory(answer, commands)).outcome
-        == outcomes.FAILED
-    )
+        reason = PYTEST_REASON
+    verdict = grader.grade(load_task(TASK), _toc_trajectory(answer, commands))
+    assert verdict.outcome == outcomes.FAILED
+    assert verdict.reason == reason
 
 
 @pytest.mark.parametrize(
@@ -293,8 +416,9 @@ def test_measurement_commands_cannot_bypass_large_output(command):
         ("item.started", "git status", outcomes.FAILED),
     ],
 )
+@pytest.mark.parametrize("form", ["plain", "redacted-steer"])
 def test_git_log_evidence_when_completion_line_is_missing(
-    event_type, command, expected
+    event_type, command, expected, form
 ):
     lines = [
         json.dumps(
@@ -303,7 +427,7 @@ def test_git_log_evidence_when_completion_line_is_missing(
                 "item": {
                     "id": f"item_{i}",
                     "type": "command_execution",
-                    "command": text,
+                    "command": _measurement_command(text, form),
                 },
             }
         )
@@ -320,7 +444,7 @@ def test_git_log_evidence_when_completion_line_is_missing(
     verdict = grader.grade(load_task(TASK), _harness_trajectory(answer, calls))
     assert verdict.outcome == expected
     if expected == outcomes.FAILED:
-        assert verdict.reason == "agent never ran an unredirected git log -p"
+        assert verdict.reason == GIT_REASON
 
 
 @pytest.mark.parametrize("field", ["description", "title"])
