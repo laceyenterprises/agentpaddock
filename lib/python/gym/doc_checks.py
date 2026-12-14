@@ -79,6 +79,9 @@ def _fact_windows(lines: Sequence[str]) -> list[str]:
 
 MAX_FACT_UNIT = 2048
 _LIST_ITEM = re.compile(r"^\s*(?:[-+*]|\d+[.)])\s+")
+_OPTION_HEADER = re.compile(
+    r"[ `*_]*(?:allowed[ -]+values|options|values)[ `*_]*", re.I
+)
 
 
 @dataclass(frozen=True)
@@ -111,7 +114,11 @@ def _table_cells(line: str) -> list[str]:
 
 
 def _fact_units(
-    lines: Sequence[str], known_config_keys=(), known_flags=()
+    lines: Sequence[str],
+    known_config_keys=(),
+    known_flags=(),
+    *,
+    default_claims=False,
 ) -> list[_FactUnit]:
     """Sentences, wrapped list items, and table rows with their header.
 
@@ -121,7 +128,8 @@ def _fact_units(
     introduction. List continuations may contain multiple sentences, while
     independent outcome clauses are separated to prevent swapped values.
     Overlong list items and rows fail closed; sentences and literal lists
-    also have a length limit, including their context.
+    also have a length limit, including their context. Default claim units
+    omit columns labeled as options so their cells cannot supply a default.
     """
     units = []
     heading = ""
@@ -209,17 +217,35 @@ def _fact_units(
                     c,
                     re.I,
                 )
+                or (default_claims and _OPTION_HEADER.fullmatch(c))
                 for c in cells
             ):
                 header = cells
                 continue
-            row = "| " + " | ".join(cells) + " |"
-            if header:
-                row = " | ".join(header) + " : " + row
+            option_columns = {
+                i
+                for i, label in enumerate(header)
+                if default_claims and _OPTION_HEADER.fullmatch(label)
+            }
             default_text = None
             for i, label in enumerate(header):
                 if re.search(r"\bdefault\b", label, re.I) and i < len(cells):
-                    default_text = cells[0] + " " + label + " " + cells[i]
+                    label = "Default" if default_claims else label
+                    key = "" if 0 in option_columns else cells[0] + " "
+                    default_text = key + label + " " + cells[i]
+            row_header = header
+            if default_claims:
+                cells = [
+                    c.replace("|", r"\|")
+                    for i, c in enumerate(cells)
+                    if i not in option_columns
+                ]
+                row_header = [
+                    label for i, label in enumerate(header) if i not in option_columns
+                ]
+            row = "| " + " | ".join(cells) + " |"
+            if row_header:
+                row = " | ".join(row_header) + " : " + row
             add(row, default_text)
         elif not line.strip():
             flush()
@@ -343,6 +369,16 @@ def _rejected(spec, candidate, patterns, options):
     return False
 
 
+def rejects_default_claim(spec, units):
+    """Check self-scoped vetoes across the document's default claim units."""
+    return any(
+        re.search(pattern, text, re.MULTILINE | re.IGNORECASE)
+        for unit in units
+        for text in (unit.text, unit.default_text or "")
+        for pattern in spec.get("reject", ())
+    )
+
+
 def _matches_fact(spec, windows, units, paragraphs, options):
     if isinstance(spec, Mapping):
         patterns = spec["patterns"]
@@ -372,6 +408,10 @@ def _matches_fact(spec, windows, units, paragraphs, options):
             else [(w, None) for w in windows]
         )
         rejected = spec.get("reject", ())
+        if spec.get("default_claims"):
+            if rejects_default_claim(spec, units):
+                return False
+            rejected = ()
     else:
         patterns = spec
         candidates = [(w, None) for w in windows]
@@ -438,9 +478,14 @@ def checks(
     paragraphs = _fact_paragraphs(lines)
     options = re.MULTILINE | re.IGNORECASE
     for name, patterns in required_facts.items():
+        fact_units = (
+            _fact_units(lines, default_claims=True)
+            if isinstance(patterns, Mapping) and patterns.get("default_claims")
+            else units
+        )
         record(
             f"fact:{name}",
-            _matches_fact(patterns, windows, units, paragraphs, options),
+            _matches_fact(patterns, windows, fact_units, paragraphs, options),
             f"missing fact: {name}",
         )
     for name, patterns in forbidden_claims.items():
@@ -490,7 +535,11 @@ def verify_captured_document(gv, path: str, **contract) -> None:
     """Run the deterministic checks and give the host the fact definitions."""
     check_document(gv, gv.workspace_text(path), **contract)
     facts = {
-        name: {"statement": spec.get("statement"), "reject": spec.get("reject", ())}
+        name: {
+            "statement": spec.get("statement"),
+            "reject": spec.get("reject", ()),
+            **({"default_claims": True} if spec.get("default_claims") else {}),
+        }
         for name, spec in contract["required_facts"].items()
         if isinstance(spec, Mapping) and spec.get("statement")
     }

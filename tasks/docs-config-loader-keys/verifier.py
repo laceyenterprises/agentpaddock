@@ -1,6 +1,19 @@
 import gym_verifier as gv
 from gym_doc_checks import verify_captured_document
 
+KEY = r"\b(?:roles\.)?build_pack_default_worker_class\b"
+DEFAULT_LABEL = (
+    rf"(?:\bdefaults?\b(?:\s+(?:value|setting)\b)?(?:\s+(?:for|of)\s+[`\"']*{KEY})?"
+    r"""|__default\b)[\s`"'*():=—-]*(?:(?:is|to)\b[\s`"'*():=—-]*)?"""
+    rf"""|{KEY}[`"']*\s*[=:]\s*[`"']*"""
+)
+VALUE_CELL = r"""(?<!\\)\|\s*[`"'*(]*{value}[`"'*)]*\s*(?=\|)"""
+DEFAULT_CLAIM = (
+    rf"(?:{DEFAULT_LABEL}){{value}}(?![\w-])"
+    r"""|(?<![\w-]){value}[`"'*]*\s+is\s+(?:the\s+)?default\b"""
+)
+WRONG_DEFAULT = r"(?:none|codex|claude-code)"
+
 CONTRACT = {
     "required_facts": {
         "values": {
@@ -16,17 +29,21 @@ CONTRACT = {
         "default": {
             "statement": "The default for roles.build_pack_default_worker_class is plan.",
             "patterns": [
-                "default\\w*|__default|build_pack_default_worker_class\\b",
-                "\\bplan\\b",
-                "\\bdefaults?\\b|__default|[=:|]",
+                rf"\bdefaults?\b|__default|{KEY}",
+                DEFAULT_CLAIM.format(value="plan")
+                + "|"
+                + VALUE_CELL.format(value="plan"),
             ],
             "scope": "unit",
+            # A wrong default claim anywhere vetoes this fact. An enum cell
+            # with several values, or a cell under an options header, makes
+            # no default claim. A bare value cell still claims a default.
             "reject": [
-                "default\\w*\\s*[ `\"\\']*(?:is|to|:|=)?\\s*[ "
-                "`\"\\']*(?:codex|claude-code)\\b",
-                "\\|[^|]*\\b(?:codex|none)\\b[^|]*\\|",
+                DEFAULT_CLAIM.format(value=WRONG_DEFAULT),
+                rf"^(?=.*{KEY}).*?{VALUE_CELL.format(value=WRONG_DEFAULT)}",
             ],
             "default_column": True,
+            "default_claims": True,
         },
     },
     "forbidden_claims": {"old_default": ["default [ `]*(?:codex|claude-code)"]},

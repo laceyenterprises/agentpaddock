@@ -17,6 +17,7 @@ from threading import Lock, Thread
 from typing import Any, BinaryIO, Protocol
 
 from gym import outcomes
+from gym.doc_checks import _fact_units, rejects_default_claim
 
 JUDGE_PROMPT_VERSION = 1
 CACHE_NAME = "fact-judgments.jsonl"
@@ -255,6 +256,20 @@ def eligible_judges(judges: Sequence[FactJudge]) -> bool:
     )
 
 
+def _rejected_evidence(spec, document, verdicts, quotes):
+    if spec.get("default_claims"):
+        # A quote may omit the header that identifies a cell as an option.
+        return rejects_default_claim(
+            spec, _fact_units(document.split("\n"), default_claims=True)
+        )
+    return any(
+        re.search(pattern, quote, re.IGNORECASE | re.MULTILINE)
+        for pattern in spec.get("reject", ())
+        for verdict, normalized in zip(verdicts, quotes)
+        for quote in (verdict.quote, normalized)
+    )
+
+
 def appeal_missing_facts(
     *,
     task_id: str,
@@ -290,12 +305,7 @@ def appeal_missing_facts(
         accepted = (
             quotes_verified
             and all(verdict.holds for verdict in verdicts)
-            and not any(
-                re.search(pattern, quote, re.IGNORECASE | re.MULTILINE)
-                for pattern in spec.get("reject", ())
-                for verdict, normalized in zip(verdicts, quotes)
-                for quote in (verdict.quote, normalized)
-            )
+            and not _rejected_evidence(spec, document, verdicts, quotes)
         )
         if accepted:
             upgraded.add(fact)

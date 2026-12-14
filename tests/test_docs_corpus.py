@@ -17,7 +17,7 @@ from gym.fact_judge import (
     appeal_missing_facts,
     build_judge_prompt,
 )
-from gym.grader import Trajectory, grade
+from gym.grader import Trajectory, document_fact_specs, grade
 from gym.schema import load_task
 from gym.suite import GradedCell, SuiteResult, discover_tasks, run_suite
 
@@ -753,6 +753,99 @@ def test_reference_doc_passes(task_dir, tmp_path):
 def test_alternate_format_doc_passes(task_dir, tmp_path):
     cell = run_doc(task_dir, ALTERNATE_DOCS[task_dir.name], tmp_path)
     assert cell.outcome == "passed", cell.reason
+
+
+_CONFIG_LOADER = TASKS / "docs-config-loader-keys"
+_WORKER_KEY = "`roles.build_pack_default_worker_class`"
+_WORKER_OPTIONS = "`plan`, `codex`, `claude-code`"
+_OPTIONS_HEADER = "| Key | Type | Allowed values | Description |\n"
+_DEFAULT_DESCRIPTION = (
+    "Sets the default worker class for build packs. If omitted, it defaults to `plan`."
+)
+_OPTIONS_ROW = (
+    f"| {_WORKER_KEY} | String | {_WORKER_OPTIONS} | {_DEFAULT_DESCRIPTION} |"
+)
+_SINGLE_OPTION_ROW = f"| {_WORKER_KEY} | `codex` | If omitted, it defaults to `plan`. |"
+_WRONG_DEFAULT_ROW = f"| {_WORKER_KEY} | `codex` | {_WORKER_OPTIONS} |"
+
+
+@pytest.mark.parametrize(
+    "body,ok",
+    [
+        (_OPTIONS_HEADER + "| --- | --- | --- | --- |\n" + _OPTIONS_ROW, True),
+        (_OPTIONS_ROW, True),
+        (_OPTIONS_ROW.replace(_WORKER_OPTIONS, r"`plan\|codex\|claude-code`"), True),
+        ("`plan` is the default.", True),
+        (
+            "| Key | Default | Allowed values |\n"
+            f"| {_WORKER_KEY} | `plan` | {_WORKER_OPTIONS} |",
+            True,
+        ),
+        (
+            f"The default is `plan`.\n\n| Key | Allowed values |\n"
+            f"| {_WORKER_KEY} | {_WORKER_OPTIONS} |",
+            True,
+        ),
+        *[
+            (f"| Key | {header} | Description |\n" + _SINGLE_OPTION_ROW, True)
+            for header in ("Allowed values", "Allowed-values", "Values", "Options")
+        ],
+        (f"| {_WORKER_KEY} | {_WORKER_OPTIONS} |", False),
+        (f"| Key | Allowed values |\n| {_WORKER_KEY} | `plan` |", False),
+        *[
+            (f"{header}| {_WORKER_KEY} | {value} |", False)
+            for value in ("(none)", "none", "`codex`", "`claude-code`")
+            for header in ("", "| Key | Default |\n")
+        ],
+        ("| Key | Default | Allowed values |\n" + _WRONG_DEFAULT_ROW, False),
+        ("| Key | Default | Description |\n" + _SINGLE_OPTION_ROW, False),
+        (f"{_WORKER_KEY} defaults to `codex`.", False),
+        ("The default is (none). `plan` is an allowed value.", False),
+        (
+            f"The default is `plan`.\n\n| {_WORKER_KEY} | (none) |",
+            False,
+        ),
+    ],
+)
+def test_config_loader_default_claim(body, ok, tmp_path):
+    cell = run_doc(_CONFIG_LOADER, "## Config keys\n" + body + "\n", tmp_path)
+    assert next(c["ok"] for c in cell.subchecks if c["name"] == "fact:default") is ok
+
+
+@pytest.mark.parametrize(
+    "header,quote,upgraded",
+    [
+        (_OPTIONS_HEADER, _OPTIONS_ROW, True),
+        ("| Setting | Options | Description |\n", _SINGLE_OPTION_ROW, True),
+        ("| Key | Default | Description |\n", _SINGLE_OPTION_ROW, False),
+        ("| Key | Default | Allowed values |\n", _WRONG_DEFAULT_ROW, False),
+        ("", f"| {_WORKER_KEY} | (none) |", False),
+        ("", f"| {_WORKER_KEY} | `claude-code` |", False),
+        ("", f"{_WORKER_KEY} defaults to `codex`.", False),
+    ],
+)
+def test_config_loader_default_appeal(header, quote, upgraded, tmp_path):
+    task = load_task(_CONFIG_LOADER)
+    reason = "missing fact: default"
+    # Supply a miss directly so a deterministic pass also exercises the appeal.
+    appeal = appeal_missing_facts(
+        task_id=task.id,
+        task_version=task.task_version,
+        outcome=outcomes.FAILED,
+        reason=reason,
+        subchecks=[
+            {"name": "fact:default", "required": True, "ok": False, "reason": reason}
+        ],
+        required_facts=document_fact_specs(task),
+        document="## Config keys\n" + header + quote + "\n",
+        judges=[FakeFactJudge("a", quote), FakeFactJudge("b", quote)],
+        cache_path=tmp_path / CACHE_NAME,
+    )
+    (evidence,) = appeal.fact_judgments
+    assert evidence["quotes_verified"]
+    assert evidence["upgraded"] is upgraded
+    assert appeal.subchecks[0]["ok"] is upgraded
+    assert appeal.outcome == (outcomes.PASSED if upgraded else outcomes.FAILED)
 
 
 @pytest.mark.parametrize(
