@@ -453,8 +453,8 @@
       "date": "2026-12-13",
       "kind": "grading",
       "excludes": null,
-      "summary": "The unredirected check now judges the agent's own command, so steering wrappers and redacted host paths no longer make correct runs fail.",
-      "boundary": "The change applies to coding-toc-large-output version 4."
+      "summary": "The unredirected check now judges the agent's own command. Angle brackets in redacted steering-wrapper paths previously made valid commands fail.",
+      "boundary": "Version 4 was the regrade target for saved version 3 submissions, including the five TOCVERSIONPIN-01 attempts. The published version 3 rows stay unscored while the benchmark counts version 2."
     },
     {
       "id": "DOCSCELL-01",
@@ -495,6 +495,14 @@
       "excludes": null,
       "summary": "When the two fact judges disagree, each judge is asked twice more and its majority answer counts. When they agree, nothing changes. A split that previously refused an appeal can now accept it. An appeal that would have been accepted still passes. Each of the six docs tasks advances one version.",
       "boundary": "Scores compare only within the same task version. Published results retain their recorded versions."
+    },
+    {
+      "id": "GRADING-FINDINGS-02",
+      "date": "2026-12-14",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "coding-toc-large-output version 5 reads the same executed command throughout the unredirected check and unwraps redacted shell argv. docs-config-loader-keys version 7 scopes prose defaults to their subject and prefers the Default column. docs-cache-config version 8 keeps abbreviations within the same appeal sentence and keeps standalone list claims separate. docs-gym-run-flags version 8 and docs-snapshot-new-command version 10 distinguish indented code from prose rejection claims.",
+      "boundary": "Scores compare only within the same task version. Published results retain their recorded versions. A benchmark pin targeting the current large-output grader should use version 5 with version 5 grades for saved attempts, including the five held attempts. Failed docs cells with an incomplete appeal have no numeric score."
     }
   ],
   "schema": "paddock-changelog/v1"

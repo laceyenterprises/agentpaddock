@@ -189,7 +189,7 @@ def test_reference_wrong_and_test_edit_verification():
 )
 def test_failure_marker_accepts_token_or_diagnostic_line(marker):
     task = load_task(TASK)
-    assert task.task_version == 4
+    assert task.task_version == 5
     result = {
         "status": "fixed",
         "regressing_commit_subject": "banner: select compact transport variant",

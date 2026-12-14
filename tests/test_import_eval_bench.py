@@ -683,8 +683,19 @@ def test_per_attempt_exclusions_survive(v2_import):
     assert _v2_record(document, 7)["excludedBecause"] == "pre-CCMODEL-01"
 
 
-def test_december_export_distinguishes_pending_version_pin_from_marker_bug(tmp_path):
+@pytest.mark.parametrize(
+    "filename,date,expected",
+    [
+        ("REPORT-eval-bench-2026-12-13.raw.json.gz", "2026-12-13", "pre-TOCVERSIONPIN-01"),
+        ("renamed-archive.json.gz", "2026-12-13", "pre-TOCVERSIONPIN-01"),
+        ("REPORT-eval-bench-2026-12-13.raw.json.gz", "2026-12-12", "pre-TOCMARKER-01"),
+    ],
+)
+def test_december_export_distinguishes_pending_version_pin_from_marker_bug(
+    tmp_path, filename, date, expected
+):
     raw = json.loads(V2_SAMPLE.read_text())
+    raw["generatedAt"] = date
     row = dict(
         next(row for row in raw["rows"] if row["verdict"] == "passed"),
         task="coding-toc-large-output",
@@ -695,13 +706,13 @@ def test_december_export_distinguishes_pending_version_pin_from_marker_bug(tmp_p
         dict(row, taskVersion=3, runId=_synthetic_id(31)),
         dict(row, taskVersion=3, runId=_synthetic_id(32), excludedBecause=None),
     ]
-    path = tmp_path / "REPORT-eval-bench-2026-12-13.raw.json.gz"
+    path = tmp_path / filename
     with gzip.open(path, "wt", encoding="utf-8") as stream:
         json.dump(raw, stream)
     table = lb.load_results().price_tables["2026-10-18"]
     document, _, _ = import_eval_bench.import_eval_bench(path, table, set())
     assert _v2_record(document, 30)["excludedBecause"] == "pre-TOCMARKER-01"
-    assert _v2_record(document, 31)["excludedBecause"] == "pre-TOCVERSIONPIN-01"
+    assert _v2_record(document, 31)["excludedBecause"] == expected
     assert lb.included(_v2_record(document, 32))
     assert not import_eval_bench.grading_mismatches(path, {"result": document})
 

@@ -849,7 +849,11 @@ def _grade(
         )
     score = (
         sum(c["ok"] for c in verdict.subchecks) / len(verdict.subchecks)
-        if verdict.subchecks and verdict.outcome != outcomes.ERROR
+        if verdict.subchecks
+        and verdict.outcome != outcomes.ERROR
+        and all(
+            judgment.get("complete") is not False for judgment in verdict.fact_judgments
+        )
         else None
     )
     return Cell(

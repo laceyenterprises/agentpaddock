@@ -9,7 +9,7 @@ from pathlib import Path
 from threading import Event, current_thread
 
 import pytest
-from gym import host_services, outcomes
+from gym import fact_judge, host_services, outcomes
 from gym.doc_checks import MAX_FACT_UNIT, _KEY, checks
 from gym.fact_judge import (
     APPEAL_RULE_VERSION,
@@ -183,6 +183,7 @@ class ScriptedFactJudge(FakeFactJudge):
 def configure_fact_judges(monkeypatch, tmp_path):
     host = host_services.current()
     monkeypatch.setattr(host, "data_dir", lambda: tmp_path / "judge-data")
+    monkeypatch.setattr(fact_judge, "sleep", lambda seconds: None)
 
     def configure(judges):
         monkeypatch.setattr(host, "fact_judges", lambda: judges)
@@ -592,6 +593,9 @@ def test_fact_judge_split_selects_first_verified_holding_quote(tmp_path, failure
     [
         ("- `cache.ttl_seconds`: `60` seconds\n\nA TTL of `0` disables caching.", True),
         ("- `cache.ttl_seconds`: `60` seconds. A TTL of `0` disables caching.", True),
+        ("The default `cache.ttl_seconds` is `60`.\n- A TTL of `0` disables caching.", True),
+        ("Set `cache.ttl_seconds` to `60`, i.e. caching is disabled.", False),
+        ("Set `cache.ttl_seconds` to `60`, e.g. when caching is disabled.", False),
         (
             "- `cache.ttl_seconds`: `60` seconds.\n  A TTL of `0` disables caching.",
             True,
@@ -645,6 +649,9 @@ def test_fact_judge_split_selects_first_verified_holding_quote(tmp_path, failure
     ids=[
         "list",
         "list-sentences",
+        "tight-list-after-key-sentence",
+        "prose-ie",
+        "prose-eg",
         "wrapped-list-sentences",
         "sentences",
         "table",
@@ -884,6 +891,7 @@ def test_docs_multiple_misses_can_partly_upgrade(tmp_path, configure_fact_judges
     cell = _grade_doc(task, text, tmp_path)
     assert cell.outcome == outcomes.FAILED
     assert cell.reason == "missing fact: limit"
+    assert cell.score == sum(c["ok"] for c in cell.subchecks) / len(cell.subchecks)
     assert _misses(cell) == ["fact:limit"]
     assert {item["fact"]: item["upgraded"] for item in cell.fact_judgments} == {
         fact: True,
@@ -950,6 +958,7 @@ def test_docs_incomplete_appeal_depends_on_other_required_facts(
         assert len(cache.read_bytes().splitlines()) == 1
     if limit == "refused":
         assert cell.outcome == outcomes.FAILED
+        assert cell.score is None
         assert set(_misses(cell)) == {f"fact:{fact}", "fact:limit"}
         assert not by_fact["limit"]["upgraded"]
     else:
@@ -959,6 +968,34 @@ def test_docs_incomplete_appeal_depends_on_other_required_facts(
         assert cell.score is None
         if limit == "appealed":
             assert by_fact["limit"]["upgraded"]
+
+
+@pytest.mark.parametrize("failure", ["exception", "invalid", "busy", "timeout"])
+def test_fact_judge_backs_off_only_after_adapter_exception(monkeypatch, failure):
+    events = []
+    response = {
+        "exception": f"{fact_judge._JUDGE_ERROR} (RuntimeError): retry later",
+        "invalid": fact_judge._INVALID_VERDICT,
+        "busy": fact_judge._JUDGE_BUSY,
+        "timeout": fact_judge._JUDGE_TIMEOUT,
+    }[failure]
+    judge = FakeFactJudge("a")
+    request = FactJudgeRequest("docs-example", 1, "fact", "Statement.", "Text.")
+    verdict = FactJudgeVerdict(judge.judge_id, judge.vendor, True, "Quote.", "")
+
+    def ask(*args):
+        events.append("ask")
+        return verdict if events.count("ask") == 2 else response
+
+    monkeypatch.setattr(fact_judge, "_ask", ask)
+    monkeypatch.setattr(fact_judge, "sleep", events.append)
+    assert fact_judge._ask_with_retry(judge, request) is verdict
+    if failure == "exception":
+        first, delay, last = events
+        assert (first, last) == ("ask", "ask")
+        assert 0 < delay <= 1
+    else:
+        assert events == ["ask", "ask"]
 
 
 def test_fact_judge_prompt_marks_document_as_untrusted_with_fresh_delimiters():
@@ -1375,6 +1412,17 @@ _WRONG_DEFAULT_ROW = f"| {_WORKER_KEY} | `codex` | {_WORKER_OPTIONS} |"
         (_OPTIONS_ROW.replace(_WORKER_OPTIONS, r"`plan\|codex\|claude-code`"), True),
         ("`plan` is the default.", True),
         (
+            f"### {_WORKER_KEY}\n\n"
+            "`plan`, `codex`, and `claude-code` are allowed. The default is `plan`.",
+            True,
+        ),
+        (
+            f"### {_WORKER_KEY}\n\n"
+            "Sets the `worker_class` for `build_pack` runs. The default is `plan`.",
+            True,
+        ),
+        (f"In `config-loader.mjs`, {_WORKER_KEY} has default `plan`.", True),
+        (
             "| Key | Default | Allowed values |\n"
             f"| {_WORKER_KEY} | `plan` | {_WORKER_OPTIONS} |",
             True,
@@ -1534,6 +1582,33 @@ _DEFAULT_TABLE = "| Key | Default | Allowed values |\n" + _CORRECT_DEFAULT_ROW +
             f"| {_WORKER_KEY} | `plan` | Defaults to `codex`. |",
             False,
         ),
+        (
+            "\n| Key | Default | Description |\n"
+            f"| {_WORKER_KEY} | `plan` | Unlike `workers.review`, which defaults to `codex`. |",
+            True,
+        ),
+        (
+            "\n| Key | Default | Description |\n"
+            f"| {_WORKER_KEY} | `plan` | `workers.review` defaults to `plan`, "
+            f"but {_WORKER_KEY} defaults to `codex`. |",
+            False,
+        ),
+        (
+            "\n| Key | Default | Default source |\n"
+            f"| {_WORKER_KEY} | `codex` | config-loader |",
+            False,
+        ),
+        (
+            f"\n### {_WORKER_KEY}\n\n"
+            "`plan` is an allowed value. The default is `codex`.",
+            False,
+        ),
+        (
+            f"\n### {_WORKER_KEY}\n\n"
+            "Loaded by `config-loader.mjs`. The default is `codex`.",
+            False,
+        ),
+        (f"\nIn `config-loader.mjs`, {_WORKER_KEY} has default `codex`.", False),
         ('\n```toml\n[roles]\nbuild_pack_default_worker_class = "codex"\n```', True),
         ("\n~~~yaml\nroles.build_pack_default_worker_class: claude-code\n~~~", True),
         ("\nFor an override, use `build_pack_default_worker_class = codex`.", True),

@@ -93,7 +93,10 @@ _SEGMENT_RE = re.compile(r"\.stream\.(\d+)\.ndjson$")
 
 # Match executable basenames, not a fixed installation path. Keep command
 # bodies intact so quoted separators and shell writes retain their meaning.
-_WRAPPER = re.compile(r"^(?:\S*/)?(?:bash|sh|zsh)\s+(?:(?:-[li]\s+)*-(?:[li]*c))\s+")
+_WRAPPER = re.compile(
+    r"""^(?P<quote>['"]?)(?:[^\s'"]*/)?(?:bash|sh|zsh)(?P=quote)"""
+    r"\s+(?:(?:-[li]\s+)*-(?:[li]*c))\s+"
+)
 # An assignment value is a shell word: quoted and escaped chunks may contain
 # whitespace, and quoted/unquoted chunks may be concatenated. Leave the
 # remaining command's quoting intact rather than decoding/rejoining it.
@@ -493,12 +496,13 @@ def single_unredirected_command(call: dict[str, Any]) -> str | None:
     """Return the sole normalized command if its original body has no shell operators.
 
     Peel the same wrappers as ``normalized_commands`` while checking each layer.
-    Redacted path prefixes are word text. Redirections or other operators that
-    act on the wrapper invocation itself also disqualify the call.
+    Legacy evidence supplies no provenance for redacted path prefixes, so
+    literal occurrences of the same placeholder are also treated as word
+    text. Other operators, including on wrapper invocations, disqualify the call.
     """
     parts = normalized_commands(call)
     if len(parts) == 1 and all(
-        _is_unredirected(raw) for raw in _command_values(call.get("arguments"))
+        _is_unredirected(raw) for raw in _call_command_values(call)
     ):
         return parts[0]
     return None

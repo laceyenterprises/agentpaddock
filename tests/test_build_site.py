@@ -397,6 +397,20 @@ def test_rebuild_removes_earlier_tasks_page_when_no_longer_needed(
     assert archive.is_file()
     assert build_site.main(args) == 0
     assert build_site.main([*args, "--check"]) == 0
+    archive.mkdir()
+    sentinel = archive / "keep.txt"
+    sentinel.write_text("unrelated")
+    for mode in ([], ["--check"]):
+        capsys.readouterr()
+        assert build_site.main([*args, *mode]) == 1
+        assert f"expected a file at {archive}, found a directory" in capsys.readouterr().err
+        assert sentinel.read_text() == "unrelated"
+    target = archive.rename(out / "unrelated")
+    archive.symlink_to(target, target_is_directory=True)
+    assert build_site.main([*args, "--check"]) == 1
+    assert build_site.main(args) == 0
+    assert not archive.is_symlink()
+    assert (target / "keep.txt").read_text() == "unrelated"
 
 
 def test_committed_fairness_findings_and_sources_are_rendered():

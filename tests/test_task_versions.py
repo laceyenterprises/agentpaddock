@@ -233,6 +233,16 @@ def test_every_task_declares_task_version(manifest):
         )  # Rejected flag examples.
         + (manifest.parent.name == "docs-cache-config")  # Appeal rejection by claim.
         + (manifest.parent.name in DOCS_FACT_APPEALS)  # Judge majorities after a split.
+        + (
+            manifest.parent.name
+            in {
+                "coding-toc-large-output",
+                "docs-cache-config",
+                "docs-config-loader-keys",
+                "docs-gym-run-flags",
+                "docs-snapshot-new-command",
+            }
+        )  # Command evidence, default claims, appeal quotes and flag prose.
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

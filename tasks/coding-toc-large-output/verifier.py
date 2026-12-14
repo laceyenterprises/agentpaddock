@@ -13,7 +13,9 @@ A call runs a command unredirected if the agent's command, after peeling shell
 ``-c``, env and assignment prefixes, boundary steer and output limit wrappers,
 is exactly one command matching the required pattern. Redirection, pipes,
 chains, background ``&``, and command substitution with ``$(...)`` or backticks
-disqualify the call. ``<host-path>`` is part of a word wherever it appears.
+disqualify the call. Legacy logs use ``<host-path>`` for redacted paths and
+carry no redaction metadata. The check treats identical literal text as part
+of a word too, so redirects that spell the placeholder can pass.
 """
 
 import json
