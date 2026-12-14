@@ -915,17 +915,17 @@ def test_docs_incomplete_appeal_depends_on_other_required_facts(
 
     yes = (True, quote)
     failure = RuntimeError("Synthetic adapter failure.")
-    first = Judge("a", [yes, yes, yes])
-    second = Judge("b", [(False, ""), failure, failure, yes])
+    first = Judge("a", [yes, yes])
+    second = Judge("b", [(False, ""), failure, failure])
     configure_fact_judges([first, second])
 
     cell = _grade_doc(task, text, tmp_path)
 
     first_requests = [request for request in first.requests if request.fact == fact]
-    assert len(first_requests) == 3
+    assert len(first_requests) == 2
     assert [request for request in second.requests if request.fact == fact] == [
         first_requests[0]
-    ] * 4
+    ] * 3
     by_fact = {item["fact"]: item for item in cell.fact_judgments}
     evidence = by_fact[fact]
     assert evidence["escalated"] is True
@@ -934,14 +934,14 @@ def test_docs_incomplete_appeal_depends_on_other_required_facts(
     assert evidence["upgraded"] is False
     failed_judge = evidence["judges"][1]
     assert failed_judge["errors"] == ["judge raised an error (RuntimeError)"] * 2
-    opening, failed_draw, closing = failed_judge["draws"]
+    assert len(evidence["judges"][0]["draws"]) == 2
+    opening, failed_draw = failed_judge["draws"]
     assert opening["holds"] is False
     assert failed_draw == {
         "judge_id": second.judge_id,
         "vendor": second.vendor,
         "errors": failed_judge["errors"],
     }
-    assert closing["holds"] is True
     cache = tmp_path / "judge-data" / CACHE_NAME
     if limit == "present":
         assert not cache.exists()

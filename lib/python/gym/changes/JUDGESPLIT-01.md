@@ -7,7 +7,8 @@ quotes for rejected evidence.
 Each `fact_judgments` entry has `appeal_rule_version` and `escalated` fields.
 For escalated appeals, the existing judge records include `draws` in ask order.
 Each failed ask gets one retry. A judge still missing a verdict has an error
-record, and the appeal is incomplete.
+record, and the appeal is incomplete. The grader finishes the current round
+and skips any remaining round. The evidence retains every draw made.
 
 The `fact-judgments.jsonl` cache key includes the appeal rule version. Each
 complete record stores the verdicts in round order, with one verdict per judge

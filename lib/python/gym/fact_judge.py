@@ -266,6 +266,8 @@ def _judgments(
         rounds.extend(
             [_ask_with_retry(judge, request) for judge in judges]
             for _ in range(SPLIT_EXTRA_ASKS)
+            # extend appends each round before asking for the next one.
+            if not any(isinstance(draw, _JudgeFailure) for draw in rounds[-1])
         )
     if any(isinstance(draw, _JudgeFailure) for draws in rounds for draw in draws):
         return rounds
