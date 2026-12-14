@@ -485,34 +485,79 @@ def test_docs_fact_appeal_requires_eligible_quotes(
     ],
 )
 def test_cache_disabled_appeal_scopes_rejection(
+    quote, upgraded, tmp_path, cache_fact_specs
+):
+    task, facts = cache_fact_specs
+    text = _cache_disabled_appeal_document(task, quote)
+    subchecks = checks(text, **contract_for(task.task_dir))
+    assert [check["name"] for check in subchecks if not check["ok"]] == [
+        "fact:disabled"
+    ]
+    appeal = appeal_missing_facts(
+        task_id=task.id,
+        task_version=task.task_version,
+        outcome=outcomes.FAILED,
+        reason="missing fact: disabled",
+        subchecks=subchecks,
+        required_facts=facts,
+        document=text,
+        judges=[FakeFactJudge("a", quote), FakeFactJudge("b", quote)],
+        cache_path=tmp_path / CACHE_NAME,
+    )
+
+    _assert_cache_disabled_appeal(appeal, upgraded)
+
+
+@pytest.fixture(scope="module")
+def cache_fact_specs():
+    task = load_task(TASKS / "docs-cache-config")
+    return task, document_fact_specs(task)
+
+
+def _cache_disabled_appeal_document(task, quote):
+    return (task.task_dir / "expected/reference.md").read_text().replace(
+        "cache.ttl_seconds=0 disables caching; negative values are invalid (exit 2).",
+        f"{quote}\n\nNegative TTL values are invalid (exit 2).",
+    )
+
+
+def _assert_cache_disabled_appeal(result, upgraded):
+    (evidence,) = result.fact_judgments
+    assert evidence["quotes_verified"] is True
+    assert evidence["upgraded"] is upgraded
+    assert _misses(result) == ([] if upgraded else ["fact:disabled"])
+    assert result.outcome == (outcomes.PASSED if upgraded else outcomes.FAILED)
+
+
+@pytest.mark.parametrize(
+    "quote,upgraded",
+    [
+        ("- `cache.ttl_seconds`: `60` seconds. A TTL of `0` disables caching.", True),
+        (
+            "The cache uses LRU.\n\n## `cache.ttl_seconds: 60` disables caching",
+            False,
+        ),
+    ],
+    ids=["accepted-list", "rejected-heading"],
+)
+def test_cache_disabled_appeal_through_grader(
     quote, upgraded, tmp_path, configure_fact_judges
 ):
-    task, fact, text, quote = _appeal_case(
-        (
-            "docs-cache-config",
-            "disabled",
-            "cache.ttl_seconds=0 disables caching; negative values are invalid (exit 2).",
-            f"{quote}\n\nNegative TTL values are invalid (exit 2).",
-            quote,
-        )
-    )
-    assert _misses(run_doc(task.task_dir, text, tmp_path)) == [f"fact:{fact}"]
+    task = load_task(TASKS / "docs-cache-config")
+    text = _cache_disabled_appeal_document(task, quote)
     configure_fact_judges([FakeFactJudge("a", quote), FakeFactJudge("b", quote)])
 
     cell = _grade_doc(task, text, tmp_path)
 
-    (evidence,) = cell.fact_judgments
-    assert evidence["quotes_verified"] is True
-    assert evidence["upgraded"] is upgraded
-    assert _misses(cell) == ([] if upgraded else [f"fact:{fact}"])
-    assert cell.outcome == (outcomes.PASSED if upgraded else outcomes.FAILED)
+    _assert_cache_disabled_appeal(cell, upgraded)
 
 
 @pytest.mark.parametrize("requires", [r"\(", [1], None])
-def test_fact_appeal_rejects_malformed_unit_requirements(requires, tmp_path):
-    task = load_task(TASKS / "docs-cache-config")
-    facts = document_fact_specs(task)
-    facts["disabled"]["reject_unit_requires"] = requires
+def test_fact_appeal_rejects_malformed_unit_requirements(
+    requires, tmp_path, cache_fact_specs
+):
+    task, facts = cache_fact_specs
+    malformed = {**facts["disabled"], "reject_unit_requires": requires}
     quote = "Set `cache.ttl_seconds` to `60` to disable caching."
     reason = "missing fact: disabled"
     judges = [FakeFactJudge("a", quote), FakeFactJudge("b", quote)]
@@ -531,7 +576,7 @@ def test_fact_appeal_rejects_malformed_unit_requirements(requires, tmp_path):
                     "reason": reason,
                 }
             ],
-            required_facts=facts,
+            required_facts={"disabled": malformed},
             document=quote,
             judges=judges,
             cache_path=tmp_path / CACHE_NAME,
