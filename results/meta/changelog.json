@@ -487,6 +487,14 @@
       "excludes": null,
       "summary": "docs-cache-config moves to task version 6. A judge quote that includes the true TTL default next to a claim about disabling caching no longer blocks the appeal.",
       "boundary": "Scores compare only within the same task version. Published results retain their recorded versions."
+    },
+    {
+      "id": "JUDGESPLIT-01",
+      "date": "2026-12-14",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "When the two fact judges disagree, each judge is asked twice more and its majority answer counts. When they agree, nothing changes. A split that previously refused an appeal can now accept it. An appeal that would have been accepted still passes. Each of the six docs tasks advances one version.",
+      "boundary": "Scores compare only within the same task version. Published results retain their recorded versions."
     }
   ],
   "schema": "paddock-changelog/v1"

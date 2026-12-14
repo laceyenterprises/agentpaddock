@@ -25,10 +25,12 @@ from gym import outcomes
 from gym.doc_checks import _fact_units, rejects_default_claim
 
 JUDGE_PROMPT_VERSION = 2
+APPEAL_RULE_VERSION = 2
+SPLIT_EXTRA_ASKS = 2
 MAX_QUOTE_LENGTH = 600
 _MIN_QUOTE_LENGTH = 12
 CACHE_NAME = "fact-judgments.jsonl"
-_CACHE_RECORD_VERSION = 2
+_CACHE_RECORD_VERSION = 3
 _JUDGE_ERROR = "judge raised an error"
 _INVALID_VERDICT = "judge returned an invalid verdict"
 _JUDGE_TIMEOUT = "judge call timed out"
@@ -61,6 +63,9 @@ class _JudgeFailure:
     judge_id: str
     vendor: str
     errors: list[str]
+
+
+_Draw = FactJudgeVerdict | _JudgeFailure
 
 
 class FactJudge(Protocol):
@@ -179,6 +184,24 @@ def _ask(judge: FactJudge, request: FactJudgeRequest) -> FactJudgeVerdict | str:
     return _JUDGE_TIMEOUT
 
 
+def _ask_with_retry(judge: FactJudge, request: FactJudgeRequest) -> _Draw:
+    response = _ask(judge, request)
+    if not isinstance(response, str):
+        return response
+    retry = _ask(judge, request)
+    if not isinstance(retry, str):
+        return retry
+    return _JudgeFailure(judge.judge_id, judge.vendor, [response, retry])
+
+
+def _split(first_round: Sequence[_Draw]) -> bool:
+    decisions = {
+        draw.holds if isinstance(draw, FactJudgeVerdict) else None
+        for draw in first_round
+    }
+    return decisions == {True, False}
+
+
 def _cache_key(request: FactJudgeRequest, judges: Sequence[FactJudge]) -> str:
     material = (
         request.task_id,
@@ -187,6 +210,7 @@ def _cache_key(request: FactJudgeRequest, judges: Sequence[FactJudge]) -> str:
         request.statement,
         request.document,
         JUDGE_PROMPT_VERSION,
+        APPEAL_RULE_VERSION,
         sorted(judge.judge_id for judge in judges),
     )
     return hashlib.sha256(
@@ -196,29 +220,30 @@ def _cache_key(request: FactJudgeRequest, judges: Sequence[FactJudge]) -> str:
 
 def _cached(
     stream: BinaryIO, key: str, judges: Sequence[FactJudge]
-) -> list[FactJudgeVerdict] | None:
+) -> list[list[FactJudgeVerdict]] | None:
     for line in stream:
         try:
             record = json.loads(line)
             if not isinstance(record, dict) or record.get("key") != key:
                 continue
-            version = record.get("version", 1)
-            if version not in (1, _CACHE_RECORD_VERSION):
+            if record.get("version") != _CACHE_RECORD_VERSION:
                 continue
-            verdicts = [FactJudgeVerdict(**item) for item in record["verdicts"]]
-            # Legacy records could contain synthesized refusals after a call failure.
-            if version == 1 and any(
-                verdict.holds is False
-                and verdict.quote == ""
-                and verdict.rationale in (_JUDGE_ERROR, _INVALID_VERDICT)
-                for verdict in verdicts
+            rounds = [
+                [FactJudgeVerdict(**item) for item in draws]
+                for draws in record["rounds"]
+            ]
+            if not rounds or not all(
+                len(draws) == len(judges)
+                and all(
+                    _valid_verdict(verdict, judge)
+                    for verdict, judge in zip(draws, judges)
+                )
+                for draws in rounds
             ):
                 continue
-            if len(verdicts) == len(judges) and all(
-                _valid_verdict(verdict, judge)
-                for verdict, judge in zip(verdicts, judges)
-            ):
-                return verdicts
+            expected_rounds = 1 + SPLIT_EXTRA_ASKS if _split(rounds[0]) else 1
+            if len(rounds) == expected_rounds:
+                return rounds
         except (ValueError, KeyError, TypeError, RecursionError):
             continue
     return None
@@ -226,7 +251,7 @@ def _cached(
 
 def _judgments(
     request: FactJudgeRequest, judges: Sequence[FactJudge], cache_path: Path
-) -> Sequence[FactJudgeVerdict | _JudgeFailure]:
+) -> Sequence[Sequence[_Draw]]:
     key = _cache_key(request, judges)
     try:
         with cache_path.open("rb") as stream:
@@ -236,20 +261,14 @@ def _judgments(
     except OSError:
         pass
 
-    judgments: list[FactJudgeVerdict | _JudgeFailure] = []
-    for judge in judges:
-        response = _ask(judge, request)
-        if not isinstance(response, str):
-            judgments.append(response)
-            continue
-        retry = _ask(judge, request)
-        judgments.append(
-            _JudgeFailure(judge.judge_id, judge.vendor, [response, retry])
-            if isinstance(retry, str)
-            else retry
+    rounds = [[_ask_with_retry(judge, request) for judge in judges]]
+    if _split(rounds[0]):
+        rounds.extend(
+            [_ask_with_retry(judge, request) for judge in judges]
+            for _ in range(SPLIT_EXTRA_ASKS)
         )
-    if any(isinstance(judgment, _JudgeFailure) for judgment in judgments):
-        return judgments
+    if any(isinstance(draw, _JudgeFailure) for draws in rounds for draw in draws):
+        return rounds
     try:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(cache_path, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600)
@@ -268,12 +287,12 @@ def _judgments(
             record = {
                 "version": _CACHE_RECORD_VERSION,
                 "key": key,
-                "verdicts": [asdict(verdict) for verdict in judgments],
+                "rounds": [[asdict(draw) for draw in draws] for draws in rounds],
             }
             stream.write(json.dumps(record).encode() + b"\n")
     except OSError:
         pass
-    return judgments
+    return rounds
 
 
 def eligible_judges(judges: Sequence[FactJudge]) -> bool:
@@ -343,6 +362,22 @@ def _quote_rejection(quote: str, normalized_document: str) -> str | None:
     return None
 
 
+def _select_verdict(
+    draws: Sequence[FactJudgeVerdict], normalized_document: str
+) -> tuple[FactJudgeVerdict, str, str | None]:
+    holds = sum(draw.holds for draw in draws) > len(draws) // 2
+    majority = (draw for draw in draws if draw.holds == holds)
+    first = next(majority)
+    quote = " ".join(first.quote.split())
+    rejection = _quote_rejection(quote, normalized_document)
+    if holds and rejection is not None:
+        for draw in majority:
+            candidate_quote = " ".join(draw.quote.split())
+            if _quote_rejection(candidate_quote, normalized_document) is None:
+                return draw, candidate_quote, None
+    return first, quote, rejection
+
+
 def appeal_missing_facts(
     *,
     task_id: str,
@@ -355,7 +390,7 @@ def appeal_missing_facts(
     judges: Sequence[FactJudge],
     cache_path: Path,
 ) -> FactAppeal:
-    """Upgrade misses only with unanimous, quote-backed agreement across vendors."""
+    """Upgrade misses with quote-backed agreement, counting majorities after a split."""
     misses = missing_facts(outcome, subchecks)
     unchanged = FactAppeal(outcome, reason, subchecks, [])
     if not misses or not eligible_judges(judges):
@@ -381,26 +416,35 @@ def appeal_missing_facts(
                     f"{fact}: reject_unit_requires must be a sequence of regex strings"
                 )
         request = FactJudgeRequest(task_id, task_version, fact, statement, document)
-        judgments = _judgments(request, judges, cache_path)
+        rounds = _judgments(request, judges, cache_path)
+        escalated = len(rounds) > 1
         verdicts = []
         quotes = []
         records = []
         quotes_verified = True
-        for judgment in judgments:
-            record = asdict(judgment)
-            records.append(record)
-            if isinstance(judgment, _JudgeFailure):
+        for draws in zip(*rounds):
+            failure = next(
+                (draw for draw in draws if isinstance(draw, _JudgeFailure)), None
+            )
+            if failure is not None:
                 incomplete.add(fact)
                 quotes_verified = False
-                continue
-            verdicts.append(judgment)
-            quote = " ".join(judgment.quote.split())
-            quotes.append(quote)
-            rejection = _quote_rejection(quote, normalized_document)
-            if rejection is not None:
-                quotes_verified = False
-                if judgment.holds or quote:
-                    record["quote_rejection"] = rejection
+                record = asdict(failure)
+            else:
+                judgment, quote, rejection = _select_verdict(
+                    [draw for draw in draws if isinstance(draw, FactJudgeVerdict)],
+                    normalized_document,
+                )
+                verdicts.append(judgment)
+                quotes.append(quote)
+                record = asdict(judgment)
+                if rejection is not None:
+                    quotes_verified = False
+                    if judgment.holds or quote:
+                        record["quote_rejection"] = rejection
+            if escalated:
+                record["draws"] = [asdict(draw) for draw in draws]
+            records.append(record)
         accepted = (
             quotes_verified
             and all(verdict.holds for verdict in verdicts)
@@ -413,6 +457,8 @@ def appeal_missing_facts(
                 "fact": fact,
                 "statement": statement,
                 "prompt_version": JUDGE_PROMPT_VERSION,
+                "appeal_rule_version": APPEAL_RULE_VERSION,
+                "escalated": escalated,
                 "judges": records,
                 "complete": fact not in incomplete,
                 "quotes_verified": quotes_verified,

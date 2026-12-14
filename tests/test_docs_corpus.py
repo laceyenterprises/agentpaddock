@@ -1,8 +1,10 @@
 """Exercise captured docs through the real isolated verifier, without dispatch."""
 
 import ast
+import hashlib
 import json
 import subprocess
+from dataclasses import asdict
 from pathlib import Path
 from threading import Event, current_thread
 
@@ -10,6 +12,7 @@ import pytest
 from gym import host_services, outcomes
 from gym.doc_checks import MAX_FACT_UNIT, _KEY, checks
 from gym.fact_judge import (
+    APPEAL_RULE_VERSION,
     CACHE_NAME,
     JUDGE_PROMPT_VERSION,
     MAX_QUOTE_LENGTH,
@@ -160,6 +163,22 @@ class FakeFactJudge:
         )
 
 
+class ScriptedFactJudge(FakeFactJudge):
+    def __init__(self, label, answers):
+        super().__init__(label)
+        self.answers = iter(answers)
+
+    def judge(self, request):
+        self.requests.append(request)
+        answer = next(self.answers)
+        if isinstance(answer, Exception):
+            raise answer
+        holds, quote = answer
+        return FactJudgeVerdict(
+            self.judge_id, self.vendor, holds, quote, f"Answer {len(self.requests)}."
+        )
+
+
 @pytest.fixture
 def configure_fact_judges(monkeypatch, tmp_path):
     host = host_services.current()
@@ -240,6 +259,8 @@ def test_docs_fact_appeal_agreement(case, tmp_path, configure_fact_judges):
             "fact": fact,
             "statement": statement,
             "prompt_version": JUDGE_PROMPT_VERSION,
+            "appeal_rule_version": APPEAL_RULE_VERSION,
+            "escalated": False,
             "judges": [
                 {
                     "judge_id": judge.judge_id,
@@ -262,6 +283,109 @@ def test_docs_fact_appeal_agreement(case, tmp_path, configure_fact_judges):
         ]
         == cell.fact_judgments
     )
+
+
+def test_docs_fact_appeal_unanimous_refusal(tmp_path, configure_fact_judges):
+    task, fact, text, _ = _appeal_case(_APPEAL_CASES[0])
+    judges = [ScriptedFactJudge(label, [(False, "")]) for label in ("a", "b")]
+    configure_fact_judges(judges)
+
+    cell = _grade_doc(task, text, tmp_path)
+
+    assert cell.outcome == outcomes.FAILED
+    assert cell.reason == f"missing fact: {fact}"
+    assert all(len(judge.requests) == 1 for judge in judges)
+    (evidence,) = cell.fact_judgments
+    assert evidence["complete"] is True
+    assert evidence["escalated"] is False
+    assert evidence["upgraded"] is False
+    assert all(
+        record["holds"] is False and "draws" not in record
+        for record in evidence["judges"]
+    )
+
+
+@pytest.mark.parametrize(
+    "retry", [False, True], ids=["three-draws", "successful-retry"]
+)
+def test_docs_fact_appeal_split_majorities_replay(
+    tmp_path, configure_fact_judges, retry
+):
+    task, fact, text, quote = _appeal_case(_APPEAL_CASES[0])
+    yes, no = (True, quote), (False, "")
+    shorter_quote = "leaves the input rows untouched."
+    # B's first holding draw follows a refusal and precedes another valid quote.
+    b_retry = [RuntimeError("Synthetic adapter failure.")] if retry else []
+    first = ScriptedFactJudge("a", [yes, yes, no])
+    second = ScriptedFactJudge("b", [no, *b_retry, yes, (True, shorter_quote)])
+    configure_fact_judges([first, second])
+
+    cell = _grade_doc(task, text, tmp_path)
+
+    assert cell.outcome == outcomes.PASSED
+    request = FactJudgeRequest(
+        task.id,
+        task.task_version,
+        fact,
+        document_fact_specs(task)[fact]["statement"],
+        text,
+    )
+    assert first.requests == [request] * 3
+    assert second.requests == [request] * (3 + retry)
+    (evidence,) = cell.fact_judgments
+    assert evidence["escalated"] is True
+    assert evidence["appeal_rule_version"] == 2
+    assert evidence["complete"] is True
+    assert evidence["quotes_verified"] is True
+    assert evidence["upgraded"] is True
+    for judge, record, answers, indices, chosen in [
+        (first, evidence["judges"][0], [yes, yes, no], [1, 2, 3], 0),
+        (
+            second,
+            evidence["judges"][1],
+            [no, yes, (True, shorter_quote)],
+            [1, 2 + retry, 3 + retry],
+            1,
+        ),
+    ]:
+        draws = [
+            asdict(
+                FactJudgeVerdict(
+                    judge.judge_id, judge.vendor, holds, passage, f"Answer {index}."
+                )
+            )
+            for (holds, passage), index in zip(answers, indices)
+        ]
+        assert record == {**draws[chosen], "draws": draws}
+    assert cell.to_dict()["fact_judgments"] == cell.fact_judgments
+
+    replay = [ScriptedFactJudge(label, []) for label in ("b", "a")]
+    configure_fact_judges(replay)
+    assert _grade_doc(task, text, tmp_path).to_dict() == cell.to_dict()
+    assert all(not judge.requests for judge in replay)
+
+
+def test_docs_fact_appeal_split_with_refusing_majority(tmp_path, configure_fact_judges):
+    task, fact, text, quote = _appeal_case(_APPEAL_CASES[0])
+    yes, no = (True, quote), (False, "")
+    configure_fact_judges(
+        [ScriptedFactJudge("a", [yes, yes, yes]), ScriptedFactJudge("b", [no, no, yes])]
+    )
+
+    cell = _grade_doc(task, text, tmp_path)
+
+    assert cell.outcome == outcomes.FAILED
+    assert cell.reason == f"missing fact: {fact}"
+    (evidence,) = cell.fact_judgments
+    assert evidence["escalated"] is True
+    assert evidence["complete"] is True
+    assert evidence["upgraded"] is False
+    first, second = evidence["judges"]
+    assert first["holds"] is True
+    assert second["holds"] is False
+    assert second["quote"] == ""
+    assert second["rationale"] == "Answer 1."
+    assert [draw["holds"] for draw in second["draws"]] == [False, False, True]
 
 
 def test_docs_judge_provenance_without_appeal(tmp_path, configure_fact_judges):
@@ -373,9 +497,10 @@ def test_docs_fact_appeal_requires_unanimous_distinct_vendors(
     assert cell.outcome == outcomes.FAILED
     assert cell.reason == f"missing fact: {fact}"
     if failure == "dissent":
-        assert all(len(judge.requests) == 1 for judge in judges)
+        assert all(len(judge.requests) == 3 for judge in judges)
         (evidence,) = cell.fact_judgments
         assert evidence["complete"] is True
+        assert evidence["escalated"] is True
         assert evidence["judges"][1]["holds"] is False
         assert evidence["upgraded"] is False
     else:
@@ -407,6 +532,59 @@ def test_docs_fact_appeal_requires_eligible_quotes(
     (evidence,) = cell.fact_judgments
     assert evidence["quotes_verified"] == (failure == "reject")
     assert evidence["upgraded"] is False
+
+
+@pytest.mark.parametrize("failure", [None, "unverified", "rejected"])
+def test_fact_judge_split_selects_first_verified_holding_quote(tmp_path, failure):
+    quote = "The switch defaults to enabled."
+    rejected_quote = f"{quote} The switch defaults to disabled."
+    missing_quote = "The switch starts in its enabled position."
+    document = f"{rejected_quote}\nThe switch remains enabled on restart."
+    second_quote = {
+        None: quote,
+        "unverified": "Short",
+        "rejected": rejected_quote,
+    }[failure]
+    no = (False, "")
+    other_draw = (True, quote) if failure == "rejected" else no
+    reason = "missing fact: enabled"
+    appeal = appeal_missing_facts(
+        task_id="docs-example",
+        task_version=1,
+        outcome=outcomes.FAILED,
+        reason=reason,
+        subchecks=[
+            {"name": "fact:enabled", "ok": False, "required": True, "reason": reason}
+        ],
+        required_facts={
+            "enabled": {"statement": quote, "reject": ["defaults to disabled"]}
+        },
+        document=document,
+        judges=[
+            ScriptedFactJudge(
+                "a", [(True, missing_quote), (True, second_quote), other_draw]
+            ),
+            ScriptedFactJudge("b", [no, (True, quote), (True, quote)]),
+        ],
+        cache_path=tmp_path / CACHE_NAME,
+    )
+
+    (evidence,) = appeal.fact_judgments
+    assert evidence["escalated"] is True
+    assert evidence["complete"] is True
+    assert evidence["quotes_verified"] is (failure != "unverified")
+    assert evidence["upgraded"] is (failure is None)
+    assert appeal.outcome == (outcomes.PASSED if failure is None else outcomes.FAILED)
+    first = evidence["judges"][0]
+    assert first["holds"] is True
+    if failure == "unverified":
+        assert first["quote"] == missing_quote
+        assert first["rationale"] == "Answer 1."
+        assert first["quote_rejection"] == "quote is not present in the document"
+    else:
+        assert first["quote"] == second_quote
+        assert first["rationale"] == "Answer 2."
+        assert "quote_rejection" not in first
 
 
 @pytest.mark.parametrize(
@@ -713,35 +891,64 @@ def test_docs_multiple_misses_can_partly_upgrade(tmp_path, configure_fact_judges
     }
 
 
-@pytest.mark.parametrize("refuse_limit", [False, True])
+@pytest.mark.parametrize("limit", ["present", "appealed", "refused"])
 def test_docs_incomplete_appeal_depends_on_other_required_facts(
-    refuse_limit, tmp_path, configure_fact_judges
+    limit, tmp_path, configure_fact_judges
 ):
     task, fact, text, quote = _appeal_case(_APPEAL_CASES[0])
     limit_quote = "Without a row limit, snapshot inspection shows twenty rows."
-    text = text.replace("hq snapshot inspect --limit defaults to 20.", limit_quote)
+    if limit != "present":
+        text = text.replace("hq snapshot inspect --limit defaults to 20.", limit_quote)
 
-    class Judge(FakeFactJudge):
+    class Judge(ScriptedFactJudge):
         def judge(self, request):
-            self.requests.append(request)
             if request.fact == fact:
-                if self.judge_id == "fake-b":
-                    raise RuntimeError("Synthetic adapter failure.")
-                return FactJudgeVerdict(self.judge_id, self.vendor, True, quote, "")
+                return super().judge(request)
+            self.requests.append(request)
             return FactJudgeVerdict(
                 self.judge_id,
                 self.vendor,
-                not refuse_limit,
-                "" if refuse_limit else limit_quote,
+                limit == "appealed",
+                limit_quote if limit == "appealed" else "",
                 "",
             )
 
-    configure_fact_judges([Judge("a"), Judge("b")])
+    yes = (True, quote)
+    failure = RuntimeError("Synthetic adapter failure.")
+    first = Judge("a", [yes, yes, yes])
+    second = Judge("b", [(False, ""), failure, failure, yes])
+    configure_fact_judges([first, second])
+
     cell = _grade_doc(task, text, tmp_path)
+
+    first_requests = [request for request in first.requests if request.fact == fact]
+    assert len(first_requests) == 3
+    assert [request for request in second.requests if request.fact == fact] == [
+        first_requests[0]
+    ] * 4
     by_fact = {item["fact"]: item for item in cell.fact_judgments}
-    assert by_fact[fact]["complete"] is False
-    assert by_fact["limit"]["complete"] is True
-    if refuse_limit:
+    evidence = by_fact[fact]
+    assert evidence["escalated"] is True
+    assert evidence["complete"] is False
+    assert evidence["quotes_verified"] is False
+    assert evidence["upgraded"] is False
+    failed_judge = evidence["judges"][1]
+    assert failed_judge["errors"] == ["judge raised an error (RuntimeError)"] * 2
+    opening, failed_draw, closing = failed_judge["draws"]
+    assert opening["holds"] is False
+    assert failed_draw == {
+        "judge_id": second.judge_id,
+        "vendor": second.vendor,
+        "errors": failed_judge["errors"],
+    }
+    assert closing["holds"] is True
+    cache = tmp_path / "judge-data" / CACHE_NAME
+    if limit == "present":
+        assert not cache.exists()
+    else:
+        assert by_fact["limit"]["complete"] is True
+        assert len(cache.read_bytes().splitlines()) == 1
+    if limit == "refused":
         assert cell.outcome == outcomes.FAILED
         assert set(_misses(cell)) == {f"fact:{fact}", "fact:limit"}
         assert not by_fact["limit"]["upgraded"]
@@ -749,7 +956,9 @@ def test_docs_incomplete_appeal_depends_on_other_required_facts(
         assert cell.outcome == outcomes.ERROR
         assert cell.reason == f"incomplete fact appeals: {fact}"
         assert _misses(cell) == [f"fact:{fact}"]
-        assert by_fact["limit"]["upgraded"]
+        assert cell.score is None
+        if limit == "appealed":
+            assert by_fact["limit"]["upgraded"]
 
 
 def test_fact_judge_prompt_marks_document_as_untrusted_with_fresh_delimiters():
@@ -810,22 +1019,15 @@ def test_fact_judge_cache_uses_document_and_statement_and_skips_corruption(tmp_p
 
     first = appeal(text, spec["statement"], judges)
     assert first.outcome == outcomes.PASSED
-    # Keep using genuine verdicts from an older cache.
     record = json.loads(cache.read_bytes().splitlines()[-1])
-    del record["version"]
-    legacy_failure = {
+    (first_round,) = record["rounds"]
+    missing_extra_rounds = {
         **record,
-        "verdicts": [
-            {
-                **record["verdicts"][0],
-                "holds": False,
-                "quote": "",
-                "rationale": "judge raised an error",
-            },
-            record["verdicts"][1],
-        ],
+        "rounds": [[{**first_round[0], "holds": False}, first_round[1]]],
     }
-    cache.write_text(json.dumps(legacy_failure) + "\n" + json.dumps(record) + "\n")
+    cache.write_text(
+        json.dumps(missing_extra_rounds) + "\n" + json.dumps(record) + "\n"
+    )
     assert appeal(text, spec["statement"], judges[::-1]) == first
     assert all(len(judge.requests) == 1 for judge in judges)
     assert (
@@ -836,6 +1038,49 @@ def test_fact_judge_cache_uses_document_and_statement_and_skips_corruption(tmp_p
     changed = "Snapshot inspection does not modify the supplied rows."
     assert appeal(text, changed, judges).outcome == outcomes.PASSED
     assert all(len(judge.requests) == 3 for judge in judges)
+
+
+def test_fact_judge_does_not_reuse_previous_appeal_cache(
+    tmp_path, configure_fact_judges
+):
+    task, fact, text, quote = _appeal_case(_APPEAL_CASES[0])
+    judges = [ScriptedFactJudge(label, [(False, "")]) for label in ("a", "b")]
+    configure_fact_judges(judges)
+    previous_material = (
+        task.id,
+        task.task_version,
+        fact,
+        document_fact_specs(task)[fact]["statement"],
+        text,
+        JUDGE_PROMPT_VERSION,
+        sorted(judge.judge_id for judge in judges),
+    )
+    previous_key = hashlib.sha256(
+        json.dumps(previous_material, separators=(",", ":")).encode()
+    ).hexdigest()
+    previous_record = {
+        "version": 2,
+        "key": previous_key,
+        "verdicts": [
+            asdict(
+                FactJudgeVerdict(
+                    judge.judge_id, judge.vendor, True, quote, "Old answer."
+                )
+            )
+            for judge in judges
+        ],
+    }
+    cache = tmp_path / "judge-data" / CACHE_NAME
+    cache.parent.mkdir()
+    cache.write_text(json.dumps(previous_record) + "\n")
+
+    cell = _grade_doc(task, text, tmp_path)
+
+    assert cell.outcome == outcomes.FAILED
+    assert all(len(judge.requests) == 1 for judge in judges)
+    previous, current = [json.loads(line) for line in cache.read_text().splitlines()]
+    assert previous == previous_record
+    assert current["key"] != previous_key
 
 
 def test_regrade_saved_document_uses_shared_appeal_and_cache(
