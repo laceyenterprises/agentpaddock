@@ -1501,14 +1501,22 @@ def test_config_loader_default_claim(body, ok, tmp_path):
         ("", f"{_WORKER_KEY} defaults to `codex`.", False),
     ],
 )
-def test_config_loader_default_appeal(header, quote, upgraded, tmp_path):
+def test_config_loader_default_appeal(
+    header, quote, upgraded, tmp_path, config_loader_appeal_spec
+):
     assert_config_loader_default_appeal(
-        header + quote + "\n", quote, upgraded, tmp_path
+        header + quote + "\n", quote, upgraded, tmp_path, config_loader_appeal_spec
     )
 
 
-def assert_config_loader_default_appeal(body, quote, upgraded, tmp_path):
+@pytest.fixture(scope="module")
+def config_loader_appeal_spec():
     task = load_task(_CONFIG_LOADER)
+    return task, document_fact_specs(task)
+
+
+def assert_config_loader_default_appeal(body, quote, upgraded, tmp_path, appeal_spec):
+    task, required_facts = appeal_spec
     reason = "missing fact: default"
     # Supply a miss directly so a deterministic pass also exercises the appeal.
     appeal = appeal_missing_facts(
@@ -1519,7 +1527,7 @@ def assert_config_loader_default_appeal(body, quote, upgraded, tmp_path):
         subchecks=[
             {"name": "fact:default", "required": True, "ok": False, "reason": reason}
         ],
-        required_facts=document_fact_specs(task),
+        required_facts=required_facts,
         document="## Config keys\n" + body,
         judges=[FakeFactJudge("a", quote), FakeFactJudge("b", quote)],
         cache_path=tmp_path / CACHE_NAME,
@@ -1652,12 +1660,16 @@ _DEFAULT_TABLE = "| Key | Default | Allowed values |\n" + _CORRECT_DEFAULT_ROW +
         (f"| {_WORKER_KEY} | `codex` | " + "x" * 1985 + " |", False),
     ],
 )
-def test_config_loader_document_wide_default_claim(extra, ok, tmp_path):
+def test_config_loader_document_wide_default_claim(
+    extra, ok, tmp_path, config_loader_appeal_spec
+):
     body = _DEFAULT_TABLE + extra + "\n"
     cell = run_doc(_CONFIG_LOADER, "## Config keys\n" + body, tmp_path)
     assert next(c["ok"] for c in cell.subchecks if c["name"] == "fact:default") is ok
     assert (cell.outcome == outcomes.PASSED) is ok
-    assert_config_loader_default_appeal(body, _CORRECT_DEFAULT_ROW, ok, tmp_path)
+    assert_config_loader_default_appeal(
+        body, _CORRECT_DEFAULT_ROW, ok, tmp_path, config_loader_appeal_spec
+    )
 
 
 @pytest.mark.parametrize(
