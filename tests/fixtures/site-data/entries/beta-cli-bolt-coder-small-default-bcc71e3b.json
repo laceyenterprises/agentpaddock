@@ -12,7 +12,7 @@
       "2026-01-05-bench"
     ],
     "races": "each task at its version in the newest trusted results with a counted run",
-    "calendar": "Races need at least 10 counted runs to join the calendar. Once entries are established, the calendar keeps only races run by at least three quarters of established entries. An established entry has 40 or more counted first runs on races with at least 10 counted runs.",
+    "calendar": "Races need at least 10 counted runs to join the calendar. Once entries are established, the calendar keeps only races run by at least 75% of established entries. An established entry has 40 or more counted first runs on races with at least 10 counted runs.",
     "calendarRaces": 2
   },
   "id": "beta-cli-bolt-coder-small-default-bcc71e3b",

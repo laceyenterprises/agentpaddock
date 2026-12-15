@@ -190,9 +190,11 @@ and the page says so. Each race uses the task version in the newest trusted
 results with a counted run. Races with at least ten counted runs qualify for
 the calendar. Once entries are established with at least 40 counted first runs
 on qualifying races, the calendar keeps only races run by at least three
-quarters of those entries. Standings place the entries with a first result on
-every calendar race and list the rest as `partial`. Checkpoints appear only as
-the race's track card discloses them.
+quarters of those entries. If established entries exist and no race reaches
+that share, the calendar is empty and standings assign no places. Standings
+place the entries with a first result on every calendar race and list the
+rest as `partial` if they have raced on the calendar. Checkpoints appear only
+as the race's track card discloses them.
 
 ## Races (PDW-06)
 
