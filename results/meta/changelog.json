@@ -510,7 +510,7 @@
       "kind": "infrastructure",
       "excludes": null,
       "summary": "Standings now place entries over the races at least three quarters of established entries have run. Newer races join when most of the field has run them. All runs stay in the results.",
-      "boundary": "This rule applies to every results document from this change on. Pass rates on each race are unchanged."
+      "boundary": "Each site build recomputes the standings calendar under this rule using all trusted results documents, including those published before this change. Pass rates on each race are unchanged."
     }
   ],
   "schema": "paddock-changelog/v1"

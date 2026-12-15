@@ -2234,7 +2234,7 @@ def test_common_calendar_places_entries_over_the_same_races(tmp_path):
     assert races["challenges"][0]["n"] == 10 * len(calendar)
 
     rule = standings["basis"]["calendar"]
-    assert "three quarters of established entries" in rule
+    assert "75% of established entries" in rule
     assert "40 or more counted first runs" in rule
     grid = files["races/index.html"]
     assert html.escape(rule) in grid
@@ -2242,7 +2242,41 @@ def test_common_calendar_places_entries_over_the_same_races(tmp_path):
     assert "Newer races not yet run by most of the field" in grid
     assert "2 of 4 established entries" in grid
     assert 'href="coding-newer/index.html"' in grid
-    assert "10 of 10 runs finished" in files["races/coding-newer/index.html"]
+    newer_page = files["races/coding-newer/index.html"]
+    assert "10 of 10 runs finished" in newer_page
+    assert '<a href="../index.html">Back to races</a>' in newer_page
+    assert "This race is off the standings calendar." in newer_page
+    assert "Each entry's first run of this race. Rank finishers" in newer_page
+
+
+def test_disjoint_established_entries_leave_the_calendar_empty(tmp_path):
+    loaded = lb.load_results(_site_tree(tmp_path))
+    document = loaded.documents[BENCH]
+    templates = {
+        site_data.identity(row): row
+        for row in document["records"]
+        if row["verdict"] == lb.PASSED and lb.included(row)
+    }
+    document["records"] = [
+        dict(
+            template,
+            run_id=f"split-{cohort}-{race}-{attempt}",
+            suite="coding",
+            task=f"coding-split-{cohort}-{race:02}",
+            task_version=1,
+            attempt=attempt,
+        )
+        for cohort, template in enumerate(list(templates.values())[:2])
+        for race in range(site_data.ESTABLISHED_MIN_RUNS)
+        for attempt in range(1, lb.DIFFICULTY_MIN_RUNS + 1)
+    ]
+    loaded.records = [row for doc in loaded.documents.values() for row in doc["records"]]
+    data = site_data.model(loaded, tmp_path / "tasks")
+    assert len(data.left_off) == 2 * site_data.ESTABLISHED_MIN_RUNS
+    assert set(data.left_off.values()) == {(1, 2)}
+    assert data.calendar == []
+    standings = site_data.standings(data)
+    assert standings["entries"] == standings["partial"] == []
 
 
 def test_site_data_entry_lists_every_first_result(tmp_path):

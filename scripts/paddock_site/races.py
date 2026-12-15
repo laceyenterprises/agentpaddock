@@ -767,11 +767,12 @@ def _result(race: Mapping[str, Any]) -> str:
         if finishers
         else "Nobody finished on a first run."
     )
+    standings_scope = ", as the standings count it" if race["calendar"] else ""
     body = [
         '<section class="rc-section rc-result" id="result">',
         _kicker("flag-checkered", "The result · every entry's first run"),
         f'<h2 class="rc-h2">{esc(heading)}</h2>',
-        '<p class="rc-copy">Each entry\'s first run of this race, as the standings count it. '
+        f'<p class="rc-copy">Each entry\'s first run of this race{standings_scope}. '
         "Rank finishers by lap time or by fuel.</p>",
     ]
     if finishers:
@@ -928,8 +929,11 @@ def _header(race: Mapping[str, Any], calendar_size: int) -> str:
         )
     label = challenge_label(race["challenge"])
     lede = (race["title"] or "").removeprefix(race["shortName"] + ": ").strip()
+    back_label = (
+        f"All {plural(calendar_size, 'race')}" if race["calendar"] else "Back to races"
+    )
     return (
-        f'<p class="rc-back"><a href="../index.html">All {plural(calendar_size, "race")}</a></p>'
+        f'<p class="rc-back"><a href="../index.html">{back_label}</a></p>'
         '<section class="rc-head">'
         '<div class="rc-head-id">'
         '<div class="rc-type">'

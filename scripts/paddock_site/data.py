@@ -85,8 +85,9 @@ COMMON_SHARE = 0.75
 CALENDAR_RULE = (
     f"Races need at least {lb.DIFFICULTY_MIN_RUNS} counted runs to join the calendar. "
     "Once entries are established, the calendar keeps only races run by at least "
-    f"three quarters of established entries. An established entry has {ESTABLISHED_MIN_RUNS} "
-    f"or more counted first runs on races with at least {lb.DIFFICULTY_MIN_RUNS} counted runs."
+    f"{COMMON_SHARE * 100:g}% of established entries. An established entry has "
+    f"{ESTABLISHED_MIN_RUNS} or more counted first runs on races with at least "
+    f"{lb.DIFFICULTY_MIN_RUNS} counted runs."
 )
 #: The challenge the engine-map ladders compare on.
 LADDER_CHALLENGE = "hard-review"
