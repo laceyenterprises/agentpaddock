@@ -883,7 +883,7 @@ def changelog_page(results: lb.Results) -> str:
         )
     body = (
         "<h2>Grading changelog</h2>"
-        '<p class="note">Every change to grading, tasks, harness capture or pricing that '
+        '<p class="note">Every change to standings, grading, tasks, harness capture or pricing that '
         "affects what a result means, with the comparability boundary it draws. Rows on the "
         "wrong side of a boundary keep their data and carry the tag shown; they are not "
         "scored.</p>"
@@ -1274,7 +1274,7 @@ def build(
                 if route.builder
                 else placeholder.page(route, ROUTES)
             )
-    # One page per calendar race (PDW-06) and per standings entry (PDW-07).
+    # One results page per calendar candidate (PDW-06) and per standings entry (PDW-07).
     files.update(race_pages.race_pages(site, ROUTES))
     files.update(standings_pages.entry_pages(inputs))
     files.update(

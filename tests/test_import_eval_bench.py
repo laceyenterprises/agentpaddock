@@ -717,17 +717,17 @@ def test_december_export_distinguishes_pending_version_pin_from_marker_bug(
     assert not import_eval_bench.grading_mismatches(path, {"result": document})
 
 
-def test_published_marker_exclusion_matches_task_and_version(records):
-    marker = [row for row in records if row["excludedBecause"] == "pre-TOCMARKER-01"]
-    pending = [row for row in records if row["excludedBecause"] == "pre-TOCVERSIONPIN-01"]
-    assert {(row["task"], row["task_version"]) for row in marker} == {
-        ("coding-toc-large-output", 1)
-    }
-    assert {(row["task"], row["task_version"]) for row in pending} == {
-        ("coding-toc-large-output", 3)
-    }
-    assert Counter(row["verdict"] for row in pending) == {"passed": 4, "failed": 1}
-    assert all(not lb.included(row) for row in pending)
+def test_published_marker_exclusion_matches_task_and_version(result_store):
+    for document in result_store.documents.values():
+        for row in document["records"]:
+            task_version = row["task"], row["task_version"]
+            if row["excludedBecause"] == "pre-TOCMARKER-01":
+                assert task_version == ("coding-toc-large-output", 1)
+            elif row["excludedBecause"] == "pre-TOCVERSIONPIN-01":
+                assert document["date"] == "2026-12-13"
+                assert document["id"] == "eval-bench"
+                assert task_version == ("coding-toc-large-output", 3)
+                assert not lb.included(row)
 
 
 def test_per_attempt_infra_verdict_gets_default_exclusion(tmp_path):

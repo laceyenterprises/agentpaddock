@@ -300,12 +300,18 @@ def _scope(root: str, standings: Mapping[str, Any], races: Mapping[str, Any]) ->
         )
     )
     total = len(calendar)
+    newer = (
+        f' <a href="{root}races/index.html#newer-races">See the newer races.</a>'
+        if any("establishedCoverage" in race for race in races["races"])
+        else ""
+    )
     return (
         '<section class="st-scope">'
         f'<p class="st-scope-head">{glyphs.icon("race-calendar", "st-panel-glyph")}'
         f"<span>An entry's score is how many of all {total} races it passed, "
-        "counting its first run of each.</span></p>"
-        f'<ul class="st-chips" aria-label="Races per challenge">{chips}</ul></section>'
+        "using its first counted result on each.</span></p>"
+        f'<ul class="st-chips" aria-label="Races per challenge">{chips}</ul>'
+        f"<p>{esc(standings['basis']['calendar'])}{newer}</p></section>"
     )
 
 
@@ -756,8 +762,8 @@ def season(entry: Mapping[str, Any], races: Mapping[str, Any]) -> str:
         )
     if off:
         notes.append(
-            f"It also ran {plural(off, 'race')} not on the calendar yet; "
-            f"{'it does' if off == 1 else 'they do'} not count."
+            f"It also ran {plural(off, 'race')} outside the calendar. "
+            "Only calendar races count toward placement."
         )
     return (
         '<section class="en-season">'

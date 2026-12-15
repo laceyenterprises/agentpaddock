@@ -20,10 +20,12 @@ Each race uses the task version in the newest trusted results with a counted
 run for that task. If all runs are excluded, the newest reported version
 remains visible off the calendar. Local task files supply public race details
 when their version matches.
-The calendar is the races with at least :data:`leaderboard.DIFFICULTY_MIN_RUNS`
-counted runs: the runs it takes to give a race a difficulty band. Standings
-place the entries with a first result on every calendar race, so every placed
-entry is measured on the same races; the others are listed as ``partial``.
+Races with at least :data:`leaderboard.DIFFICULTY_MIN_RUNS` counted runs are
+calendar candidates. Established entries have a first result on at least
+:data:`ESTABLISHED_MIN_RUNS` candidates. The calendar keeps the candidates that
+at least :data:`COMMON_SHARE` of those entries have raced, or all candidates
+if no entry is established. Standings place the entries with a first result
+on every calendar race; the others are listed as ``partial``.
 Every entry with a counted result on a calendar race gets an entry file.
 
 Checkpoints come only from record ``checks``. A race's track card controls
@@ -78,6 +80,14 @@ from . import names
 
 LIVE = "live"
 AWAITING = "awaiting-trust-sign-off"
+ESTABLISHED_MIN_RUNS = 40
+COMMON_SHARE = 0.75
+CALENDAR_RULE = (
+    f"Races need at least {lb.DIFFICULTY_MIN_RUNS} counted runs to join the calendar. "
+    "Once entries are established, the calendar keeps only races run by at least "
+    f"three quarters of established entries. An established entry has {ESTABLISHED_MIN_RUNS} "
+    f"or more counted first runs on races with at least {lb.DIFFICULTY_MIN_RUNS} counted runs."
+)
 #: The challenge the engine-map ladders compare on.
 LADDER_CHALLENGE = "hard-review"
 CHECKPOINT_GLOSSARY = lb.MODULE_ROOT / "results" / "meta" / "checkpoints.toml"
@@ -336,6 +346,8 @@ class SiteData:
     #: The first counted trusted result per identity at each published version.
     firsts: dict[tuple[str, str, int], list[Mapping[str, Any]]]
     calendar: list[Race]
+    #: Candidates outside the calendar, with (established entries that ran, total).
+    left_off: dict[tuple[str, str, int], tuple[int, int]]
     #: Resolved document trust by globally unique run id.
     record_trust: dict[str, str]
     #: Entry ids for every identity in every document, trusted or not, so an
@@ -439,11 +451,23 @@ def model(results: lb.Results, tasks_dir: Path) -> SiteData:
     for record in lb.first_results(trusted):
         if race_key(record) in races:
             firsts[race_key(record)].append(record)
-    calendar = [
-        races[key]
+    candidates = {
+        key: {identity(record) for record in firsts[key]}
         for key in sorted(runs, key=lambda key: key[1])
         if len(runs[key]) >= lb.DIFFICULTY_MIN_RUNS
-    ]
+    }
+    starts: dict[tuple, int] = defaultdict(int)
+    for entries in candidates.values():
+        for entry in entries:
+            starts[entry] += 1
+    established = {entry for entry, n in starts.items() if n >= ESTABLISHED_MIN_RUNS}
+    total = len(established)
+    left_off = {}
+    for key, entries in candidates.items():
+        covered = len(entries & established)
+        if covered < COMMON_SHARE * total:
+            left_off[key] = (covered, total)
+    calendar = [races[key] for key in candidates if key not in left_off]
     ids = entry_ids(identity(record) for record in results.records)
     return SiteData(
         results,
@@ -453,6 +477,7 @@ def model(results: lb.Results, tasks_dir: Path) -> SiteData:
         dict(runs),
         dict(firsts),
         calendar,
+        left_off,
         record_trust,
         ids,
     )
@@ -465,7 +490,7 @@ def _basis(data: SiteData, counts: str) -> dict[str, Any]:
         "documents": sorted(document_id(data.trusted[name]) for name in data.trusted),
         "races": "each task at its version in the newest trusted results with a counted run",
         "calendar": (
-            f"races with at least {lb.DIFFICULTY_MIN_RUNS} counted runs"
+            CALENDAR_RULE
             if data.trusted
             else "none until a results document is trusted"
         ),
@@ -602,7 +627,7 @@ def _race_summary(data: SiteData, race: Race) -> dict[str, Any]:
     runs = data.runs.get(race.key, [])
     summary = lb.summarize(runs)
     priced = [_usd(run) for run in runs]
-    return {
+    result = {
         "id": race.id,
         "name": race.name,
         "shortName": race.short_name,
@@ -623,6 +648,10 @@ def _race_summary(data: SiteData, race: Race) -> dict[str, Any]:
         "difficulty": lb.difficulty(summary["passed"], summary["n"]),
         "stages": _stages(race, runs),
     }
+    if race.key in data.left_off:
+        covered, total = data.left_off[race.key]
+        result["establishedCoverage"] = {"k": covered, "n": total}
+    return result
 
 
 def _raced(data: SiteData) -> list[Race]:
@@ -888,7 +917,11 @@ def race(data: SiteData, race: Race, ids: Mapping[tuple, str]) -> dict[str, Any]
         },
         "pitch": race.pitch,
         **({"about": dict(race.about)} if race.about else {}),
-        **{key: summary[key] for key in ("calendar", "n", "k", "rate", "lo", "hi")},
+        **{
+            key: summary[key]
+            for key in ("calendar", "n", "k", "rate", "lo", "hi", "establishedCoverage")
+            if key in summary
+        },
         "difficulty": summary["difficulty"],
         "checkpoints": [label for _, label in _stations(race)] if checked else None,
         "checkpointRates": checkpoint_rates if checked else None,

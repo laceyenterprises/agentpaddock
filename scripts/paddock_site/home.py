@@ -614,8 +614,7 @@ def hardest_card(races: Mapping[str, Any]) -> str:
             '<a class="home-card home-card-dark" href="races/index.html">'
             '<span class="home-kicker">The hardest race</span>'
             '<span class="home-card-title">Not decided yet</span>'
-            '<span class="home-card-line">A race joins the calendar once it has enough '
-            "counted runs to rank its difficulty.</span></a>"
+            '<span class="home-card-line">See which races qualify for the calendar.</span></a>'
         )
     return (
         '<a class="home-card home-card-dark" href="races/index.html">'

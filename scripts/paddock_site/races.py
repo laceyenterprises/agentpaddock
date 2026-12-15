@@ -1,9 +1,10 @@
-"""The races grid and one page per calendar race (PDW-06).
+"""The races grid and the result pages for calendar candidates (PDW-06).
 
 ``/races/`` rebuilds ``design/web/Races.dc.html``: one card per calendar race,
 challenge chips with counts and roundels, hardest first (by avg pass rate) or
-A to Z, the first 12 cards and then "Show all". ``/races/<race-id>/`` rebuilds
-``design/web/Race.dc.html`` for every calendar race: the header roundel and
+A to Z, the first 12 cards and then "Show all". Newer races outside the calendar
+are listed with their coverage and link to the same result pages.
+``/races/<race-id>/`` rebuilds ``design/web/Race.dc.html``: the header roundel and
 stats, the lap funnel (All runs, By car, By driver; drivers with
 :data:`DRIVER_MIN_RUNS` or more runs) with playback that follows the running
 step down the page and holds each step as long as its words take to read
@@ -251,6 +252,26 @@ def race_card(race: Mapping[str, Any], href: str) -> str:
     )
 
 
+def _newer_races(races: Sequence[Mapping[str, Any]]) -> str:
+    items = []
+    for race in races:
+        coverage = race.get("establishedCoverage")
+        if coverage is not None:
+            items.append(
+                f'<li><a href="{esc(race["id"])}/index.html">{esc(race["shortName"])}</a> '
+                f"(version {race['version']}) · {coverage['k']} of {coverage['n']} "
+                "established entries</li>"
+            )
+    if not items:
+        return ""
+    return (
+        '<section class="rc-section" id="newer-races">'
+        "<h2>Newer races not yet run by most of the field</h2>"
+        "<p>Each race counts toward placement once it joins the calendar.</p>"
+        "<ul>" + "".join(items) + "</ul></section>"
+    )
+
+
 def grid_page(build: Build) -> str:
     files = build.data
     head = files["data/races.json"]
@@ -266,7 +287,7 @@ def grid_page(build: Build) -> str:
     elif not count:
         title, lede = (
             "No race is on the calendar yet.",
-            f"A race joins the calendar at {lb.DIFFICULTY_MIN_RUNS} counted runs.",
+            head["basis"]["calendar"],
         )
     else:
         challenges = _challenges(calendar)
@@ -310,19 +331,13 @@ def grid_page(build: Build) -> str:
             '<p class="rc-more-wrap"><button type="button" class="btn ghost rc-more" '
             "data-races-more hidden>Show all races</button></p>"
         )
-        off = len(head["races"]) - count
         body.append(
             '<p class="rc-note">Every counted run of each race at its current version, '
             "infrastructure faults left out. A stage's percentage is the share of runs "
-            "that cleared it; lap and fuel are the median run."
-            + (
-                f" {plural(off, 'more race joins', 'more races join')} the calendar once "
-                f"{'it has' if off == 1 else 'they have'} {lb.DIFFICULTY_MIN_RUNS} counted runs."
-                if off
-                else ""
-            )
-            + "</p>"
+            "that cleared it. Lap and fuel are the median run.</p>"
+            f'<p class="rc-note">{esc(head["basis"]["calendar"])}</p>'
         )
+    body.append(_newer_races(head["races"]))
     return layout.page(
         routes=build.routes,
         current=GRID_FILE,
@@ -960,8 +975,15 @@ def race_page(
     calendar_size: int,
     routes: Sequence[Route],
 ) -> str:
+    calendar_note = (
+        '<p class="rc-note">This race is off the standings calendar. '
+        '<a href="../index.html#newer-races">See how much of the field has run it.</a></p>'
+        if "establishedCoverage" in race
+        else ""
+    )
     body = (
         _header(race, calendar_size)
+        + calendar_note
         + _about(race)
         + _lap(race)
         + _checkpoint_guide(race)
@@ -988,15 +1010,14 @@ def race_page(
 
 
 def race_pages(built: site_data.Site, routes: Sequence[Route]) -> dict[str, str]:
-    """``{output file: page}`` for every calendar race."""
-    calendar = _calendar(built.files)
-    by_id = {race.id: race for race in built.data.calendar}
+    """``{output file: page}`` for calendar races and those waiting for coverage."""
+    calendar = built.data.calendar
+    races = [*calendar, *(built.data.races[key] for key in built.data.left_off)]
     pages = {}
-    for summary in calendar:
-        race = built.files[f"data/races/{summary['id']}.json"]
-        pages[race_file(summary["id"])] = race_page(
-            race,
-            site_data.briefing(by_id[summary["id"]]),
+    for race in races:
+        pages[race_file(race.id)] = race_page(
+            built.files[f"data/races/{race.id}.json"],
+            site_data.briefing(race),
             len(calendar),
             routes,
         )

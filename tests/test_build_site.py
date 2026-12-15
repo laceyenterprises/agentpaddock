@@ -2113,6 +2113,138 @@ def test_site_data_ranges_places_and_ties_equal_leaderboard(tmp_path):
     ] == [("acme/coder-large", "high", ["alpha-cli", "beta-cli"])]
 
 
+def test_calendar_keeps_every_candidate_when_no_entry_is_established(tmp_path):
+    results = lb.load_results(_site_tree(tmp_path))
+    data = site_data.model(results, tmp_path / "tasks")
+    candidates = {
+        key for key, runs in data.runs.items() if len(runs) >= lb.DIFFICULTY_MIN_RUNS
+    }
+    assert candidates == {
+        ("hard-review", "hard-review-alpha", 2),
+        ("docs", "docs-beta", 1),
+    }
+    assert {race.key for race in data.calendar} == candidates
+    assert data.left_off == {}
+
+
+def test_common_calendar_places_entries_over_the_same_races(tmp_path):
+    results = _site_tree(tmp_path)
+    loaded = lb.load_results(results)
+    document = loaded.documents[BENCH]
+    template = next(row for row in document["records"] if row["task"] == "docs-beta")
+    config = template["harness"]["config_hash"]
+    document["harness_configs"] = {config: document["harness_configs"][config]}
+    table = loaded.price_tables[document["price_table"]]
+    records = []
+
+    def add(task, who, attempt=1, *, version=1, **changes):
+        provider = f"acme/{who}"
+        records.append(
+            {
+                **template,
+                "run_id": f"synthetic-calendar-{len(records)}",
+                "suite": "coding",
+                "task": task,
+                "task_version": version,
+                "attempt": attempt,
+                "model": {**template["model"], "provider_id": provider},
+                "cost": lb.price_cost(template["tokens"], provider, table),
+                **changes,
+            }
+        )
+
+    core = [f"coding-common-{index:02}" for index in range(38)]
+    established = ("alpha", "beta", "gamma", "delta")
+    coverage = dict.fromkeys(core, (*established, "rookie-full", "rookie-partial"))
+    coverage.update(
+        {
+            "coding-boundary": ("alpha", "beta", "gamma", "rookie-full"),
+            "coding-newer": ("alpha", "beta", "rookie-partial"),
+            "coding-sparse": ("gamma", "delta"),
+            "coding-recent": ("alpha", "delta"),
+        }
+    )
+    for task, entries in coverage.items():
+        version = 2 if task == "coding-newer" else 1
+        for index in range(10):
+            add(
+                task,
+                entries[index % len(entries)],
+                index // len(entries) + 1,
+                version=version,
+            )
+    # The older version had full coverage. The new version joins on its own runs.
+    for who in established:
+        add("coding-newer", who)
+    # This entry has 39 candidate first runs. Retrying and running a race below
+    # the ten-run minimum can't establish it, and an excluded attempt can't place it.
+    for attempt in range(1, 10):
+        add("coding-trial", "rookie-partial", attempt)
+    add(
+        "coding-boundary",
+        "rookie-partial",
+        verdict="error",
+        excludedBecause="infra:error",
+    )
+    document["records"] = records
+    lb.write_document(results / BENCH, document)
+
+    files = build_site.build(results)
+    races = _site_json(files, "races.json")
+    calendar = {(task, 1) for task in [*core, "coding-boundary"]}
+    assert {
+        (r["id"], r["version"]) for r in races["races"] if r["calendar"]
+    } == calendar
+    assert {
+        r["id"]: r["establishedCoverage"]
+        for r in races["races"]
+        if "establishedCoverage" in r
+    } == {
+        "coding-newer": {"k": 2, "n": 4},
+        "coding-sparse": {"k": 2, "n": 4},
+        "coding-recent": {"k": 2, "n": 4},
+    }
+
+    standings = _site_json(files, "standings.json")
+    placed = {row["driver"]: row for row in standings["entries"]}
+    assert set(placed) == {"acme/alpha", "acme/beta", "acme/gamma", "acme/rookie-full"}
+    assert {row["driver"]: row["place"] for row in standings["partial"]} == {
+        "acme/delta": None,
+        "acme/rookie-partial": None,
+    }
+    for row in placed.values():
+        entry = _site_json(files, f"entries/{row['id']}.json")
+        assert row["n"] == entry["totals"]["n"] == len(calendar)
+        assert {
+            (race["race"], race["version"])
+            for race in entry["races"]
+            if race["calendar"]
+        } == calendar
+        page = files[f"entries/{row['id']}/index.html"]
+        assert set(re.findall(r'data-race="([^"]+)"', page)) == {
+            task for task, _ in calendar
+        }
+    alpha = _site_json(files, f"entries/{placed['acme/alpha']['id']}.json")
+    assert ("coding-newer", 2, False) in {
+        (race["race"], race["version"], race["calendar"]) for race in alpha["races"]
+    }
+    newer = _site_json(files, "races/coding-newer.json")
+    assert (newer["n"], newer["k"], newer["rate"]) == (10, 10, 1.0)
+    assert newer["classification"]["starters"] == 3
+    assert races["challenges"][0]["n"] == 10 * len(calendar)
+
+    rule = standings["basis"]["calendar"]
+    assert "three quarters of established entries" in rule
+    assert "40 or more counted first runs" in rule
+    grid = files["races/index.html"]
+    assert html.escape(rule) in grid
+    assert html.escape(rule) in files["standings/index.html"]
+    assert "Newer races not yet run by most of the field" in grid
+    assert "2 of 4 established entries" in grid
+    assert 'href="coding-newer/index.html"' in grid
+    assert "10 of 10 runs finished" in files["races/coding-newer/index.html"]
+
+
 def test_site_data_entry_lists_every_first_result(tmp_path):
     files = _site_files(_site_tree(tmp_path))
     standings = _site_json(files, "standings.json")
@@ -5272,6 +5404,7 @@ def test_the_built_learn_page_embeds_the_view_of_its_own_drivers_json(
     assert learn.CSS in files["paddock.css"]
     # The committed results build too, with real ladders and cars.
     real, _ = committed_pages
+    assert json.loads(real["data/standings.json"])["entries"]
     view = _embedded_view(real["learn/index.html"])
     # Ladders compare hard-review runs at the versions in the results.
     assert view == learn.view(json.loads(real["data/drivers.json"]))
