@@ -186,19 +186,24 @@ Each file carries `schema`, `generatedAt` (the newest results document's date),
 `state` and `basis`. Standings, race, entry and driver files count only results
 documents at `reproduced` or `paddock-run` (CONTRIBUTING.md "Trust levels").
 When none qualifies, `state` is `awaiting-trust-sign-off`, the lists are empty,
-and the page says so. A race is a local task at its `task.toml` version. The
-calendar is the races with at least ten counted runs. Standings place the
-entries with a first result on every calendar race and list the rest as
-`partial`. Checkpoints appear only as the race's track card discloses them.
+and the page says so. Each race uses the task version in the newest trusted
+results with a counted run. Races with at least ten counted runs qualify for
+the calendar. Once entries are established with at least 40 counted first runs
+on qualifying races, the calendar keeps only races run by at least three
+quarters of those entries. Standings place the entries with a first result on
+every calendar race and list the rest as `partial`. Checkpoints appear only as
+the race's track card discloses them.
 
 ## Races (PDW-06)
 
-`scripts/paddock_site/races.py` builds `/races/` and one page per calendar
+`scripts/paddock_site/races.py` builds `/races/` and one page per qualifying
 race at `/races/<race-id>/`, reading only `data/races.json` and
 `data/races/<race-id>.json`. `/races/` is a route builder registered in
 `scripts/build_site.py` that takes a `routes.Build` like the standings pages.
 The race pages are built from the same computed site data, which also carries
 each race's briefing prompt.
+Races waiting for wider coverage have `establishedCoverage` in their race data
+and appear with that count below the calendar.
 
 - **The grid**: one card per calendar race in hardest-first order (avg pass
   rate, lowest first; red under 50%), with challenge chips (counts and
