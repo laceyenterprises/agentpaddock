@@ -2250,13 +2250,14 @@ def test_common_calendar_places_entries_over_the_same_races(tmp_path):
 
 
 def test_disjoint_established_entries_leave_the_calendar_empty(tmp_path):
-    loaded = lb.load_results(_site_tree(tmp_path))
-    document = loaded.documents[BENCH]
+    results = _site_tree(tmp_path)
+    document = lb.load_results(results).documents[BENCH]
     templates = {
         site_data.identity(row): row
         for row in document["records"]
         if row["verdict"] == lb.PASSED and lb.included(row)
     }
+    cohorts = list(templates.values())[:2]
     document["records"] = [
         dict(
             template,
@@ -2266,17 +2267,36 @@ def test_disjoint_established_entries_leave_the_calendar_empty(tmp_path):
             task_version=1,
             attempt=attempt,
         )
-        for cohort, template in enumerate(list(templates.values())[:2])
+        for cohort, template in enumerate(cohorts)
         for race in range(site_data.ESTABLISHED_MIN_RUNS)
         for attempt in range(1, lb.DIFFICULTY_MIN_RUNS + 1)
     ]
-    loaded.records = [row for doc in loaded.documents.values() for row in doc["records"]]
-    data = site_data.model(loaded, tmp_path / "tasks")
-    assert len(data.left_off) == 2 * site_data.ESTABLISHED_MIN_RUNS
-    assert set(data.left_off.values()) == {(1, 2)}
-    assert data.calendar == []
-    standings = site_data.standings(data)
+    configs = document["harness_configs"]
+    used = {row["harness"]["config_hash"] for row in cohorts}
+    document["harness_configs"] = {key: configs[key] for key in used}
+    lb.write_document(results / BENCH, document)
+
+    files = build_site.build(results)
+    standings = _site_json(files, "standings.json")
+    assert standings["basis"]["calendarRaces"] == 0
     assert standings["entries"] == standings["partial"] == []
+    races = _site_json(files, "races.json")["races"]
+    assert len(races) == 2 * site_data.ESTABLISHED_MIN_RUNS
+    assert all(
+        not race["calendar"] and race["establishedCoverage"] == {"k": 1, "n": 2}
+        for race in races
+    )
+
+    assert "No entry has raced the whole calendar yet" in files["standings/index.html"]
+    grid = files["races/index.html"]
+    assert "No race is on the calendar yet." in grid
+    assert "1 of 2 established entries" in grid
+    for race in races:
+        path = f'{race["id"]}/index.html'
+        assert f'href="{path}"' in grid
+        page = files[f"races/{path}"]
+        assert "This race is off the standings calendar." in page
+        assert '<a href="../index.html">Back to races</a>' in page
 
 
 def test_site_data_entry_lists_every_first_result(tmp_path):
