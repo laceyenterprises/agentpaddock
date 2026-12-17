@@ -719,7 +719,7 @@ def test_december_export_distinguishes_pending_version_pin_from_marker_bug(
 
 def test_published_marker_exclusion_matches_task_and_version(result_store):
     found_marker_exclusion = False
-    found_version_pin_exclusion = False
+    version_pin_exclusion_count = 0
     for document in result_store.documents.values():
         for row in document["records"]:
             task_version = row["task"], row["task_version"]
@@ -728,13 +728,15 @@ def test_published_marker_exclusion_matches_task_and_version(result_store):
                 assert task_version == ("coding-toc-large-output", 1)
                 assert not lb.included(row)
             elif row["excludedBecause"] == "pre-TOCVERSIONPIN-01":
-                found_version_pin_exclusion = True
+                version_pin_exclusion_count += 1
                 assert document["date"] == "2026-12-13"
                 assert document["id"] == "eval-bench"
                 assert task_version == ("coding-toc-large-output", 3)
                 assert not lb.included(row)
     assert found_marker_exclusion, "Missing historical pre-TOCMARKER-01 exclusions"
-    assert found_version_pin_exclusion, "Missing historical pre-TOCVERSIONPIN-01 exclusions"
+    assert version_pin_exclusion_count == 5, (
+        "Expected five historical pre-TOCVERSIONPIN-01 exclusions"
+    )
 
 
 def test_per_attempt_infra_verdict_gets_default_exclusion(tmp_path):
