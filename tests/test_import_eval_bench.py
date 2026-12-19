@@ -718,13 +718,13 @@ def test_december_export_distinguishes_pending_version_pin_from_marker_bug(
 
 
 def test_published_marker_exclusion_matches_task_and_version(result_store):
-    found_marker_exclusion = False
+    marker_exclusion_count = 0
     version_pin_exclusion_count = 0
     for document in result_store.documents.values():
         for row in document["records"]:
             task_version = row["task"], row["task_version"]
             if row["excludedBecause"] == "pre-TOCMARKER-01":
-                found_marker_exclusion = True
+                marker_exclusion_count += 1
                 assert task_version == ("coding-toc-large-output", 1)
                 assert not lb.included(row)
             elif row["excludedBecause"] == "pre-TOCVERSIONPIN-01":
@@ -733,7 +733,9 @@ def test_published_marker_exclusion_matches_task_and_version(result_store):
                 assert document["id"] == "eval-bench"
                 assert task_version == ("coding-toc-large-output", 3)
                 assert not lb.included(row)
-    assert found_marker_exclusion, "Missing historical pre-TOCMARKER-01 exclusions"
+    assert marker_exclusion_count == 109, (
+        "Expected 109 historical pre-TOCMARKER-01 exclusions"
+    )
     assert version_pin_exclusion_count == 5, (
         "Expected five historical pre-TOCVERSIONPIN-01 exclusions"
     )
