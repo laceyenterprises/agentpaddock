@@ -1,0 +1,23 @@
+# Synthetic (HARDTIER-01).
+id = "hard-review-multi-defect-notebook-sync"
+task_version = 1
+title = "Field notebook synchronization"
+suite = "hard-review"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the proposed diff, source files, smoke tests and pull request context."
+
+[result_schema]
+findings = { type = "list", required = true, max_items = 32, items = { file = { type = "string", required = true }, line_start = { type = "integer", required = true }, line_end = { type = "integer", required = true }, blocking = { type = "boolean", required = true }, summary = { type = "string", required = true }, category = { type = "enum", enum = ["correctness", "concurrency", "data-loss", "security", "error-handling", "resource-leak", "api-contract", "test-gap", "docs"], required = true } } }
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Review a three-way merge for offline field notebooks."
+hard = "Deletion and conflict resolution have local defects, while join correctness depends on the existing namespace for note numbers."

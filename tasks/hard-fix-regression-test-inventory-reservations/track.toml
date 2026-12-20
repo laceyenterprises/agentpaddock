@@ -1,0 +1,57 @@
+name = "Inventory reservations"
+pitch = "Repair inventory reservations and add a regression test for the order flow."
+challenge = "hard-fix"
+infographic = "hard-fix"
+
+[[checkpoints]]
+check = "edited_only_allowed_files"
+label = "Preserve staged inputs"
+disclose = "label"
+
+[[checkpoints]]
+check = "hidden_tests_pass"
+label = "Preserve expected behavior"
+disclose = "count"
+
+[[checkpoints]]
+check = "small_diff"
+label = "Keep the repair focused"
+disclose = "label"
+
+[[checkpoints]]
+check = "regression_test_passes_on_submission"
+label = "Verify regression coverage"
+disclose = "count"
+
+[[checkpoints]]
+check = "regression_test_passes_on_reference"
+label = "Verify regression coverage"
+disclose = "count"
+
+[[checkpoints]]
+check = "regression_test_fails_on_original"
+label = "Verify regression coverage"
+disclose = "count"
+
+[[checkpoints]]
+check = "regression_test_fails_on_insufficient"
+label = "Verify regression coverage"
+disclose = "count"
+
+[[checkpoints]]
+check = "regression_test_fails_on_commit-as-you-go"
+label = "Verify regression coverage"
+disclose = "count"
+
+[[checkpoints]]
+check = "regression_test_fails_on_last-line-wins"
+label = "Verify regression coverage"
+disclose = "count"
+
+[[checkpoints]]
+check = "regression_test_fails_on_reject-repeated-lines"
+label = "Verify regression coverage"
+disclose = "count"
+
+[briefing]
+show = "full"

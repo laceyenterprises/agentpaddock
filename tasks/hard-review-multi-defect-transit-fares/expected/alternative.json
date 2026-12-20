@@ -1,0 +1,28 @@
+{
+  "findings": [
+    {
+      "file": "fares.py",
+      "line_start": 39,
+      "line_end": 39,
+      "category": "api-contract",
+      "blocking": true,
+      "summary": "The transfer policy consumes tariff products and this call hands it the independent line identifiers."
+    },
+    {
+      "file": "statement.py",
+      "line_start": 52,
+      "line_end": 52,
+      "category": "data-loss",
+      "blocking": true,
+      "summary": "Only repeated identifiers within one card are duplicates, but this set spans all cards."
+    },
+    {
+      "file": "fares.py",
+      "line_start": 48,
+      "line_end": 48,
+      "category": "correctness",
+      "blocking": true,
+      "summary": "The payable amount must use the cap minus the money already charged that day."
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+- **Denied rendering attempts keep the queue full**
+  - **File:** `window.py`
+  - **Problem:** A limit of one over ten ticks admits the request at tick 0 and denies the request at tick 5, but then incorrectly denies a request at tick 11.
+  - **Recommended fix:** Check capacity before appending a grant and leave the eviction logic as it is.

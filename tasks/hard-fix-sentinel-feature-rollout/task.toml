@@ -1,0 +1,31 @@
+# Synthetic (HARDTIER-01).
+id = "hard-fix-sentinel-feature-rollout"
+task_version = 1
+title = "Layered feature rollout"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["rollout.py", "application.py", "test_visible.py", "finding.md", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 4
+timeout_seconds = 20
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Repair rollout evaluation used by the application settings layers."
+hard = "A future rollout mode must abstain so the next layer can decide, while a recognized off or zero-percent rule remains decisive."

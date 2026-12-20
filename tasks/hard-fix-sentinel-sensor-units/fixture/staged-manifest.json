@@ -1,0 +1,11 @@
+{
+  "editable": [
+    "temperature.py"
+  ],
+  "files": [
+    "temperature.py",
+    "summary.py",
+    "test_visible.py",
+    "finding.md"
+  ]
+}

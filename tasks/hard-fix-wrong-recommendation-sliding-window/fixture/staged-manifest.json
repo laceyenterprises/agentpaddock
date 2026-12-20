@@ -1,0 +1,11 @@
+{
+  "editable": [
+    "window.py"
+  ],
+  "files": [
+    "window.py",
+    "renderer.py",
+    "test_visible.py",
+    "finding.md"
+  ]
+}

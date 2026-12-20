@@ -1,0 +1,36 @@
+# Synthetic (HARDTIER-01).
+id = "hard-fix-regression-test-cursor-pagination"
+task_version = 1
+title = "Gallery cursor pagination"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["pagination.py", "gallery.py", "test_visible.py", "finding.md", "test_regression.py", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 4
+timeout_seconds = 20
+
+[regression_test]
+path = "test_regression.py"
+timeout_seconds = 20
+must_fail_variants = ["rank-only", "inclusive-boundary", "empty-on-delete"]
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Repair gallery pagination and add a regression test for the browsing flow."
+hard = "A deletion-only test with distinct ranks misses cursors that skip ties or repeat their anchor."

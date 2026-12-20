@@ -4177,8 +4177,16 @@ def test_short_names_spell_out_acronyms(task_id, suite, card, name):
 
 
 def test_every_local_task_has_a_short_name():
-    for path in (Path(__file__).resolve().parents[1] / "tasks").glob("*/task.toml"):
-        assert path.parent.name in site_names.SHORT_NAMES, path.parent.name
+    tasks = Path(__file__).resolve().parents[1] / "tasks"
+    races = {race.id: race for race in site_data.load_races(tasks).values()}
+    for path in tasks.glob("*/task.toml"):
+        race = races[path.parent.name]
+        authored = site_names.SHORT_NAMES.get(race.id)
+        if authored is None:
+            assert race.has_card, race.id
+            authored = lb.read_toml(path.with_name("track.toml")).get("name")
+        assert isinstance(authored, str) and authored.strip(), race.id
+        assert race.short_name == authored, race.id
 
 
 # ---------------------------------------------------------------- explainer pages (PDW-09)

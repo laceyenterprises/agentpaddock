@@ -1,0 +1,31 @@
+# Synthetic (HARDTIER-01).
+id = "hard-fix-wrong-recommendation-invoice-rounding"
+task_version = 1
+title = "Invoice rounding"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["invoice.py", "settlement.py", "test_visible.py", "finding.md", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 4
+timeout_seconds = 20
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Repair the invoice calculation that produces the amount sent to settlement."
+hard = "Rounding the invoice once fixes a single-line example but cannot reconcile the individually rounded settlement lines."

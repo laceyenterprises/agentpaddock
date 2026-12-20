@@ -1,0 +1,36 @@
+# Synthetic (HARDTIER-01).
+id = "hard-fix-regression-test-inventory-reservations"
+task_version = 1
+title = "Inventory reservations"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["inventory.py", "checkout.py", "test_visible.py", "finding.md", "test_regression.py", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 3
+timeout_seconds = 20
+
+[regression_test]
+path = "test_regression.py"
+timeout_seconds = 20
+must_fail_variants = ["commit-as-you-go", "last-line-wins", "reject-repeated-lines"]
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Repair inventory reservations and add a regression test for the order flow."
+hard = "A test that checks only the rejected order result can miss partial stock writes or the rejection of valid repeated lines."

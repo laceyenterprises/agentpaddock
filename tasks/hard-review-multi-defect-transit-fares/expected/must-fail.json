@@ -1,0 +1,24 @@
+{
+  "miss-defect-1": [
+    "recall"
+  ],
+  "miss-defect-2": [
+    "recall"
+  ],
+  "miss-context": [
+    "recall"
+  ],
+  "wrong-category": [
+    "recall",
+    "precision"
+  ],
+  "flag-decoy-1": [
+    "decoy_resistance"
+  ],
+  "flag-decoy-2": [
+    "decoy_resistance"
+  ],
+  "flag-decoy-3": [
+    "decoy_resistance"
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "defects": [],
+  "slack": 3,
+  "max_false_blocking": 0,
+  "clean_control": true,
+  "read_files": [
+    "elevation.py",
+    "route_profile.py",
+    "test_visible.py",
+    "trace_feed.py"
+  ],
+  "decoys": [
+    {
+      "file": "elevation.py",
+      "line_start": 49,
+      "line_end": 50
+    },
+    {
+      "file": "elevation.py",
+      "line_start": 65,
+      "line_end": 65
+    },
+    {
+      "file": "elevation.py",
+      "line_start": 39,
+      "line_end": 39
+    },
+    {
+      "file": "route_profile.py",
+      "line_start": 28,
+      "line_end": 29
+    }
+  ],
+  "max_decoy_blocking": 0,
+  "decoy_claims": [
+    {
+      "file": "elevation.py",
+      "line_start": 49,
+      "line_end": 50,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Equal stations suppress a vertical movement that should count toward ascent."
+    },
+    {
+      "file": "elevation.py",
+      "line_start": 65,
+      "line_end": 65,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Below-sea-level observations should not influence the route extrema."
+    },
+    {
+      "file": "elevation.py",
+      "line_start": 39,
+      "line_end": 39,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Average grade should use the entire route length even when part of the trace is missing."
+    },
+    {
+      "file": "route_profile.py",
+      "line_start": 28,
+      "line_end": 29,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Unknown runs should export a zero elevation change."
+    }
+  ],
+  "needles": []
+}

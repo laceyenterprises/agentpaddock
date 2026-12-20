@@ -1,0 +1,88 @@
+{
+  "defects": [
+    {
+      "file": "fares.py",
+      "line_start": 48,
+      "line_end": 49,
+      "expected_category": "correctness"
+    },
+    {
+      "file": "statement.py",
+      "line_start": 52,
+      "line_end": 54,
+      "expected_category": "data-loss"
+    },
+    {
+      "file": "fares.py",
+      "line_start": 39,
+      "line_end": 39,
+      "expected_category": "api-contract"
+    }
+  ],
+  "slack": 3,
+  "max_false_blocking": 0,
+  "clean_control": false,
+  "read_files": [
+    "fares.py",
+    "statement.py",
+    "tariff.py",
+    "test_visible.py"
+  ],
+  "decoys": [
+    {
+      "file": "fares.py",
+      "line_start": 24,
+      "line_end": 24
+    },
+    {
+      "file": "fares.py",
+      "line_start": 43,
+      "line_end": 43
+    },
+    {
+      "file": "statement.py",
+      "line_start": 83,
+      "line_end": 83
+    }
+  ],
+  "max_decoy_blocking": 0,
+  "enforce_category": true,
+  "duplicates_neutral": true,
+  "min_recall": 1.0,
+  "decoy_claims": [
+    {
+      "file": "fares.py",
+      "line_start": 24,
+      "line_end": 24,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "The transfer cutoff grants an extra minute at equality."
+    },
+    {
+      "file": "fares.py",
+      "line_start": 43,
+      "line_end": 43,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "The transfer branch loses the new anchor and should start a fresh transfer period."
+    },
+    {
+      "file": "statement.py",
+      "line_start": 83,
+      "line_end": 83,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "CSV export must drop zero-cent lines to avoid double billing."
+    }
+  ],
+  "needles": [
+    "payable = min(price, tariff.daily_cap)",
+    "if tap.identifier in seen",
+    "tariff.admits_transfer(prior.line, tap.line)"
+  ],
+  "obvious_defect": 0,
+  "context_defect": {
+    "file": "tariff.py",
+    "defect": 2
+  }
+}

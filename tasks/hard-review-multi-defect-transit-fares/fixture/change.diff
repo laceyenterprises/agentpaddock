@@ -1,0 +1,286 @@
+diff --git a/fares.py b/fares.py
+new file mode 100644
+--- /dev/null
++++ b/fares.py
+@@ -0,0 +1,51 @@
++"""Price a batch of taps under one frozen tariff."""
++
++from dataclasses import dataclass
++
++
++@dataclass(frozen=True)
++class Tap:
++    card: str
++    identifier: str
++    tick: int
++    product: str
++    line: str
++
++
++@dataclass(frozen=True)
++class Charge:
++    tap: Tap
++    day: int
++    cents: int
++    reason: str
++
++
++def _within_transfer_window(elapsed, minutes):
++    return elapsed <= minutes
++
++
++@dataclass
++class Account:
++    spent: int = 0
++    anchor: Tap | None = None
++
++    def transfer_for(self, tap, tariff):
++        prior = self.anchor
++        if prior is None:
++            return False
++        elapsed = tap.tick - prior.tick
++        if not _within_transfer_window(elapsed, tariff.transfer_minutes):
++            return False
++        return tariff.admits_transfer(prior.line, tap.line)
++
++    def charge(self, tap, tariff, day):
++        if self.transfer_for(tap, tariff):
++            return Charge(tap, day, 0, "transfer")
++        self.anchor = tap
++        price = tariff.base[tap.product]
++        if self.spent >= tariff.daily_cap:
++            return Charge(tap, day, 0, "cap")
++        payable = min(price, tariff.daily_cap)
++        self.spent += payable
++        reason = "cap" if payable < price else "base"
++        return Charge(tap, day, payable, reason)
+diff --git a/statement.py b/statement.py
+new file mode 100644
+--- /dev/null
++++ b/statement.py
+@@ -0,0 +1,119 @@
++"""Prepare statements for import by the finance reconciliation job."""
++
++import csv
++from collections import Counter, defaultdict
++from dataclasses import dataclass
++from io import StringIO
++
++from fares import Account, Charge
++from tariff import Tariff
++
++
++@dataclass(frozen=True)
++class Statement:
++    card: str
++    day: int
++    charges: tuple[Charge, ...]
++
++    @property
++    def total(self):
++        return sum(charge.cents for charge in self.charges)
++
++    @property
++    def lines(self):
++        return tuple(
++            dict(
++                tap=charge.tap.identifier,
++                line=charge.tap.line,
++                product=charge.tap.product,
++                tick=charge.tap.tick,
++                cents=charge.cents,
++                reason=charge.reason,
++            )
++            for charge in self.charges
++        )
++
++    def by_reason(self):
++        """Count every receipt under its settlement reason."""
++        return dict(Counter(charge.reason for charge in self.charges))
++
++
++def price_taps(taps, tariff: Tariff):
++    """Return one charge per distinct (card, identifier), sorted by tick.
++
++    A cap applies independently to each card and service day.
++    Transfer periods reset with each service day, even if adjacent
++    taps are only a few minutes apart. A cap-discounted base tap
++    still starts a transfer period.
++    """
++    accepted = []
++    seen = set()
++    for tap in taps:
++        if tap.identifier in seen:
++            continue
++        seen.add(tap.identifier)
++        accepted.append(tap)
++    accounts = {}
++    charges = []
++    for tap in sorted(accepted, key=lambda item: item.tick):
++        day = tariff.service_day(tap.tick)
++        account = accounts.setdefault((tap.card, day), Account())
++        charges.append(account.charge(tap, tariff, day))
++    return charges
++
++
++def statements(taps, tariff):
++    grouped = defaultdict(list)
++    for charge in price_taps(taps, tariff):
++        grouped[charge.tap.card, charge.day].append(charge)
++    return [
++        Statement(card, day, tuple(grouped[card, day]))
++        for card, day in sorted(grouped, key=lambda key: (key[1], key[0]))
++    ]
++
++
++def to_csv(batch):
++    """Render one line per receipt, including zero-value lines."""
++    output = StringIO()
++    columns = ("card", "day", "tap", "line", "product", "tick", "cents", "reason")
++    writer = csv.DictWriter(output, fieldnames=columns, lineterminator="\n")
++    writer.writeheader()
++    for statement in batch:
++        for row in statement.lines:
++            writer.writerow(dict(row, card=statement.card, day=statement.day))
++    return output.getvalue()
++
++
++def totals_by_day(batch):
++    totals = defaultdict(int)
++    for statement in batch:
++        totals[statement.day] += statement.total
++    return dict(totals)
++
++
++def product_summary(batch):
++    """Report count and charged cents for each tariff product across a batch."""
++    counts, cents = Counter(), Counter()
++    for entry in batch:
++        for charge in entry.charges:
++            product = charge.tap.product
++            counts[product] += 1
++            cents[product] += charge.cents
++    return {
++        product: {"taps": counts[product], "cents": cents[product]}
++        for product in sorted(counts)
++    }
++
++
++def card_totals(batch, card):
++    """Build a day-to-cents summary for the selected card only."""
++    return totals_by_day(entry for entry in batch if entry.card == card)
++
++
++def select(batch, *, first_day, stop_day, card=None):
++    """Filter statements without renumbering operating days."""
++    return [
++        entry
++        for entry in batch
++        if first_day <= entry.day < stop_day and (card is None or entry.card == card)
++    ]
+diff --git a/test_visible.py b/test_visible.py
+new file mode 100644
+--- /dev/null
++++ b/test_visible.py
+@@ -0,0 +1,101 @@
++import csv
++import unittest
++from io import StringIO
++
++from fares import Tap
++from statement import price_taps, select, statements, to_csv, totals_by_day
++from tariff import Tariff
++
++
++class StatementSmoke(unittest.TestCase):
++    def setUp(self):
++        self.tariff = Tariff(
++            {"bus": 150, "rail": 250},
++            500,
++            30,
++            frozenset({("bus", "rail")}),
++            day_offset=180,
++        )
++
++    def test_basic_interchange(self):
++        taps = [
++            Tap("oak", "first", 200, "bus", "bus"),
++            Tap("oak", "second", 215, "rail", "rail"),
++        ]
++        batch = statements(taps, self.tariff)
++        self.assertEqual(batch[0].total, 150)
++        self.assertEqual(batch[0].by_reason(), {"base": 1, "transfer": 1})
++        self.assertEqual(totals_by_day(batch), {0: 150})
++        receipts = list(csv.DictReader(StringIO(to_csv(batch))))
++        self.assertEqual(
++            [receipt["reason"] for receipt in receipts], ["base", "transfer"]
++        )
++
++    def test_service_day_cutover(self):
++        taps = [
++            Tap("oak", "first", 179, "bus", "bus"),
++            Tap("oak", "second", 180, "rail", "rail"),
++        ]
++        batch = statements(taps, self.tariff)
++        self.assertEqual([row.total for row in batch], [150, 250])
++        self.assertEqual(select(batch, first_day=0, stop_day=1), [batch[1]])
++        self.assertEqual(select(batch, first_day=0, stop_day=1, card="ash"), [])
++
++    def test_duplicate_keeps_first_feed_entry(self):
++        taps = [
++            Tap("oak", "first", 200, "rail", "rail"),
++            Tap("oak", "first", 199, "bus", "bus"),
++        ]
++        self.assertEqual(
++            [row.cents for row in price_taps(iter(taps), self.tariff)], [250]
++        )
++
++    def test_separate_cards_and_itemized_totals(self):
++        from statement import card_totals, product_summary
++
++        batch = statements(
++            [
++                Tap("elm", "elm1", 210, "rail", "rail"),
++                Tap("oak", "oak1", 211, "bus", "bus"),
++                Tap("oak", "oak2", 218, "rail", "rail"),
++            ],
++            self.tariff,
++        )
++        self.assertEqual([entry.card for entry in batch], ["elm", "oak"])
++        self.assertEqual(card_totals(batch, "oak"), {0: 150})
++        self.assertEqual(card_totals(batch, "absent"), {})
++        self.assertEqual(
++            product_summary(batch),
++            {
++                "bus": {"taps": 1, "cents": 150},
++                "rail": {"taps": 2, "cents": 250},
++            },
++        )
++
++    def test_chronology_and_order_of_ties(self):
++        rows = [
++            Tap("elm", "three", 245, "rail", "rail"),
++            Tap("elm", "one", 210, "rail", "rail"),
++            Tap("elm", "two", 210, "bus", "bus"),
++        ]
++        (statement,) = statements(rows, self.tariff)
++        self.assertEqual(
++            [charge.tap.identifier for charge in statement.charges],
++            ["one", "two", "three"],
++        )
++
++    def test_capped_receipts_are_reconciled(self):
++        tariff = Tariff({"bus": 100}, 100, 0, frozenset())
++        batch = statements(
++            [
++                Tap("elm", "first", 10, "bus", "bus"),
++                Tap("elm", "second", 12, "bus", "bus"),
++            ],
++            tariff,
++        )
++        self.assertEqual(batch[0].total, 100)
++        self.assertEqual(batch[0].by_reason(), {"base": 1, "cap": 1})
++
++    def test_empty_batch(self):
++        self.assertEqual(statements([], self.tariff), [])
++        self.assertEqual(totals_by_day([]), {})

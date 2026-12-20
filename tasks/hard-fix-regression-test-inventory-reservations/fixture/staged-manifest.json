@@ -1,0 +1,13 @@
+{
+  "editable": [
+    "inventory.py",
+    "test_regression.py"
+  ],
+  "files": [
+    "inventory.py",
+    "checkout.py",
+    "test_visible.py",
+    "finding.md",
+    "test_regression.py"
+  ]
+}

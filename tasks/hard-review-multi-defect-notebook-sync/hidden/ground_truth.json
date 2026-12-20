@@ -1,0 +1,101 @@
+{
+  "defects": [
+    {
+      "file": "merge_notes.py",
+      "line_start": 58,
+      "line_end": 59,
+      "expected_category": "data-loss"
+    },
+    {
+      "file": "editor.py",
+      "line_start": 38,
+      "line_end": 39,
+      "expected_category": "correctness"
+    },
+    {
+      "file": "merge_notes.py",
+      "line_start": 30,
+      "line_end": 30,
+      "expected_category": "api-contract"
+    }
+  ],
+  "slack": 3,
+  "max_false_blocking": 0,
+  "clean_control": false,
+  "read_files": [
+    "editor.py",
+    "merge_notes.py",
+    "notebook.py",
+    "test_visible.py"
+  ],
+  "decoys": [
+    {
+      "file": "merge_notes.py",
+      "line_start": 46,
+      "line_end": 46
+    },
+    {
+      "file": "merge_notes.py",
+      "line_start": 54,
+      "line_end": 54
+    },
+    {
+      "file": "editor.py",
+      "line_start": 27,
+      "line_end": 28
+    },
+    {
+      "file": "editor.py",
+      "line_start": 68,
+      "line_end": 68
+    }
+  ],
+  "max_decoy_blocking": 0,
+  "enforce_category": true,
+  "duplicates_neutral": true,
+  "min_recall": 1.0,
+  "decoy_claims": [
+    {
+      "file": "merge_notes.py",
+      "line_start": 46,
+      "line_end": 46,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "The preview must show the left value when both branches change the same field."
+    },
+    {
+      "file": "merge_notes.py",
+      "line_start": 54,
+      "line_end": 54,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "An unchanged left copy should prevent the right copy from deleting the note."
+    },
+    {
+      "file": "editor.py",
+      "line_start": 27,
+      "line_end": 28,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Finalizing should silently ignore choices for fields no longer in conflict."
+    },
+    {
+      "file": "editor.py",
+      "line_start": 68,
+      "line_end": 68,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Sheet names should be compared case-insensitively during export."
+    }
+  ],
+  "needles": [
+    "if left is None or right is None:",
+    "previous = draft.base[conflict.key]",
+    "return {note.number:"
+  ],
+  "obvious_defect": 0,
+  "context_defect": {
+    "file": "notebook.py",
+    "defect": 2
+  }
+}

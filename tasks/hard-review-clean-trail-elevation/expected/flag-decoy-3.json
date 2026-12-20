@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "file": "elevation.py",
+      "line_start": 39,
+      "line_end": 39,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Average grade should use the entire route length even when part of the trace is missing."
+    }
+  ]
+}

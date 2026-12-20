@@ -1,0 +1,4 @@
+- **Imported greenhouse data distorts the daily average**
+  - **File:** `temperature.py`
+  - **Problem:** A logger using a newer unit mode caused the daily temperatures to jump.
+  - **Recommended fix:** Make the converter accept readings according to the documented summary contract.

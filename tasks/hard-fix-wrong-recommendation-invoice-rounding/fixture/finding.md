@@ -1,0 +1,4 @@
+- **A payable invoice is one minor unit short**
+  - **File:** `invoice.py`
+  - **Problem:** Settlement received 100 minor units for a GLD invoice with one unit priced at `1.006`.
+  - **Recommended fix:** Round the final extended invoice total with `ROUND_HALF_UP` just before converting it to an integer.

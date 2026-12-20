@@ -1,0 +1,32 @@
+[
+  {
+    "call": "from settlement import amount_to_settle\nresult = amount_to_settle(\"GLD\", [(\"1.006\", 1)])\n",
+    "expected": {
+      "ok": 101
+    }
+  },
+  {
+    "call": "from settlement import amount_to_settle\nresult = amount_to_settle(\"GLD\", iter([(\"1.006\", 1), (\"1.006\", 1)]))\n",
+    "expected": {
+      "ok": 202
+    }
+  },
+  {
+    "call": "from settlement import amount_to_settle\nresult = [amount_to_settle(\"SLT\", [(\"2.5\", -1)]), amount_to_settle(\"TIN\", [(\"0.0025\", 1)])]\n",
+    "expected": {
+      "ok": [
+        -3,
+        3
+      ]
+    }
+  },
+  {
+    "call": "from settlement import amount_to_settle\nresult = [amount_to_settle(\"GLD\", [(\"0.005\", 3)]), amount_to_settle(\"TIN\", [])]\n",
+    "expected": {
+      "ok": [
+        2,
+        0
+      ]
+    }
+  }
+]

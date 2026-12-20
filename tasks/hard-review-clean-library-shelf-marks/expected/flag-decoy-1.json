@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "file": "shelving.py",
+      "line_start": 15,
+      "line_end": 15,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Unknown floor codes must be rejected instead of making shelf runs."
+    }
+  ]
+}

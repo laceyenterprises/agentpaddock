@@ -1,0 +1,81 @@
+{
+  "defects": [
+    {
+      "file": "seeding.py",
+      "line_start": 52,
+      "line_end": 55,
+      "expected_category": "api-contract"
+    }
+  ],
+  "slack": 3,
+  "max_false_blocking": 0,
+  "clean_control": false,
+  "read_files": [
+    "bracket.py",
+    "match_feed.py",
+    "seeding.py",
+    "test_visible.py"
+  ],
+  "decoys": [
+    {
+      "file": "seeding.py",
+      "line_start": 32,
+      "line_end": 32
+    },
+    {
+      "file": "seeding.py",
+      "line_start": 46,
+      "line_end": 46
+    },
+    {
+      "file": "bracket.py",
+      "line_start": 18,
+      "line_end": 19
+    },
+    {
+      "file": "bracket.py",
+      "line_start": 70,
+      "line_end": 71
+    }
+  ],
+  "max_decoy_blocking": 0,
+  "enforce_category": true,
+  "duplicates_neutral": true,
+  "decoy_claims": [
+    {
+      "file": "seeding.py",
+      "line_start": 32,
+      "line_end": 32,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "A goalless draw must award no standings points."
+    },
+    {
+      "file": "seeding.py",
+      "line_start": 46,
+      "line_end": 46,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "The tie break should use the alphabetic team code in place of registration order."
+    },
+    {
+      "file": "bracket.py",
+      "line_start": 18,
+      "line_end": 19,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Mirroring makes the bracket unsorted and should be replaced with consecutive seed pairs."
+    },
+    {
+      "file": "bracket.py",
+      "line_start": 70,
+      "line_end": 71,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Showing exhibitions in the operator score feed leaks those rows into the official bracket."
+    }
+  ],
+  "needles": [
+    "if not row.played:"
+  ]
+}

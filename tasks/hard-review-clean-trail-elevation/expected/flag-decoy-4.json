@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "file": "route_profile.py",
+      "line_start": 28,
+      "line_end": 29,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Unknown runs should export a zero elevation change."
+    }
+  ]
+}

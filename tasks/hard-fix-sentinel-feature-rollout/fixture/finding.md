@@ -1,0 +1,4 @@
+- **An unsupported rollout rule wins over the application setting**
+  - **File:** `rollout.py`
+  - **Problem:** After a rules update the preview palette changes for older installations that never opted in.
+  - **Recommended fix:** Make rollout evaluation respect the layer precedence used by the application.
