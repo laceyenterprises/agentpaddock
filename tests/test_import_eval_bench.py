@@ -378,11 +378,13 @@ def test_labels_near_the_pi_proxy_routes_stay_unknown(label):
         import_eval_bench.model_of(label)
 
 
-def test_pi_proxy_route_models_are_priced_unknown_not_zero():
-    # No dated table lists these models yet, so their published rows carry no
-    # cost rather than a zero one.
+def test_pi_proxy_route_models_are_priced_by_the_table_that_lists_them():
+    # The 2026-12-12 table lacked these models, so their 2026-12-13 rows first
+    # published with no cost rather than a zero one. The 2026-12-16 table lists
+    # them and the document is pinned to it (changelog PILOTPRICES-01); a run
+    # whose tokens nobody measured still has no cost.
     name = "REPORT-eval-bench-2026-12-13.raw.json.gz"
-    assert import_eval_bench.EVAL_BENCH_PRICE_TABLES[name] == "2026-12-12"
+    assert import_eval_bench.EVAL_BENCH_PRICE_TABLES[name] == "2026-12-16"
     document = json.loads(
         gzip.decompress(
             (MODULE_ROOT / "results" / "2026-12-13-eval-bench.json.gz").read_bytes()
@@ -391,9 +393,15 @@ def test_pi_proxy_route_models_are_priced_unknown_not_zero():
     models = {"google/gemini-4-hydrogen", "google/gemini-4-neon", "xai/grok-4.7"}
     rows = [r for r in document["records"] if r["model"]["provider_id"] in models]
     assert {r["model"]["provider_id"] for r in rows} == models
-    assert document["price_table"] == "2026-12-12"
+    assert document["price_table"] == "2026-12-16"
     for row in rows:
-        assert row["cost"]["usd"] is None and row["cost"]["source"] == "unknown"
+        cost = row["cost"]
+        if cost["source"] == "unknown":
+            assert cost["usd"] is None and cost["reason"] == "tokens_not_measured"
+        else:
+            assert cost["source"] == "published-rate" and cost["usd"] > 0
+    priced = {r["model"]["provider_id"] for r in rows if r["cost"]["usd"]}
+    assert priced == models
 
 
 V2_SAMPLE = MODULE_ROOT / "tests" / "fixtures" / "eval-bench-v2-sample.raw.json"
@@ -719,20 +727,23 @@ def test_december_export_distinguishes_pending_version_pin_from_marker_bug(
 
 def test_published_marker_exclusion_matches_task_and_version(result_store):
     marker_exclusions_by_document: Counter[tuple[str, str]] = Counter()
-    version_pin_exclusion_count = 0
+    released_version_pin_attempts = []
     for document in result_store.documents.values():
+        released_document = (document["id"], document["date"]) == (
+            "eval-bench",
+            "2026-12-13",
+        )
         for row in document["records"]:
             task_version = row["task"], row["task_version"]
+            # TOCVERSIONPIN-01 released these attempts once the benchmark's
+            # version pin moved; no published record is still held by it.
+            assert row["excludedBecause"] != "pre-TOCVERSIONPIN-01"
             if row["excludedBecause"] == "pre-TOCMARKER-01":
                 marker_exclusions_by_document[(document["id"], document["date"])] += 1
                 assert task_version == ("coding-toc-large-output", 1)
                 assert not lb.included(row)
-            elif row["excludedBecause"] == "pre-TOCVERSIONPIN-01":
-                version_pin_exclusion_count += 1
-                assert document["date"] == "2026-12-13"
-                assert document["id"] == "eval-bench"
-                assert task_version == ("coding-toc-large-output", 3)
-                assert not lb.included(row)
+            elif released_document and task_version == ("coding-toc-large-output", 3):
+                released_version_pin_attempts.append(row)
     # Update these expected counts deliberately when importing more historical reports.
     expected_marker_exclusions = {("eval-bench", "2026-10-29"): 109}
     assert marker_exclusions_by_document == expected_marker_exclusions, (
@@ -740,9 +751,13 @@ def test_published_marker_exclusion_matches_task_and_version(result_store):
         f"{expected_marker_exclusions}, found {marker_exclusions_by_document.total()} total "
         f"with counts {dict(marker_exclusions_by_document)}"
     )
-    assert version_pin_exclusion_count == 5, (
-        "Expected five historical pre-TOCVERSIONPIN-01 exclusions"
+    assert len(released_version_pin_attempts) == 5, (
+        "Expected five coding-toc-large-output version 3 attempts in the "
+        f"2026-12-13 eval bench, found {len(released_version_pin_attempts)}"
     )
+    for row in released_version_pin_attempts:
+        assert row["excludedBecause"] is None
+        assert lb.included(row)
 
 
 def test_per_attempt_infra_verdict_gets_default_exclusion(tmp_path):
@@ -1566,3 +1581,67 @@ def test_checks_companion_score_tolerance_inline_checks_and_sorting(tmp_path):
         "synthetic-0",
         "synthetic-3",
     ]
+
+
+def test_repinned_export_prices_the_models_its_new_table_adds(import_tree, monkeypatch):
+    """Moving a published export to a newer table prices runs the older table lacked."""
+    reports, results = import_tree
+    raw = json.loads(V2_SAMPLE.read_text())
+    first, second = raw["rows"][:2]
+    # gpt-6.2-sol is absent from the fixture table, so its run publishes cost unknown.
+    raw["rows"] = [{**first, "cls": "codex", "model": "gpt-6.2-sol"}, second]
+    (reports / "early.json").write_text(json.dumps(raw))
+    v2 = import_eval_bench.import_eval_bench
+    monkeypatch.setattr(import_eval_bench, "SOURCES", (("early.json", v2),))
+    monkeypatch.setattr(
+        import_eval_bench,
+        "EVAL_BENCH_PRICE_TABLES",
+        {"early.json": FIXTURE_PRICE_TABLE},
+    )
+    args = ["--reports", str(reports), "--results", str(results)]
+    assert import_eval_bench.main(args) == 0
+    name = f"{raw['generatedAt']}-eval-bench.json.gz"
+    before = lb.load_results(results).documents[name]["records"]
+    unpriced = next(
+        r for r in before if r["model"]["provider_id"] == "openai/gpt-6.2-sol"
+    )
+    assert unpriced["cost"] == {
+        "usd": None,
+        "source": "unknown",
+        "reason": "model_not_in_price_table",
+    }
+    # A newer table: every earlier entry unchanged, plus the missing model.
+    newer = json.loads((results / "prices" / f"{FIXTURE_PRICE_TABLE}.json").read_text())
+    newer["date"] = "2026-12-20"
+    rates = {"input": 2.0, "cache": 0.1, "output": 10.0}
+    newer["models"]["openai/gpt-6.2-sol"] = {
+        **rates,
+        "as_of": "2026-12-12",
+        "note": None,
+        "reference": "https://developers.openai.com/api/docs/pricing",
+        "source": "published-rate",
+    }
+    (results / "prices" / "2026-12-20.json").write_text(json.dumps(newer))
+    monkeypatch.setattr(
+        import_eval_bench, "EVAL_BENCH_PRICE_TABLES", {"early.json": "2026-12-20"}
+    )
+    assert import_eval_bench.main(args + ["--check"]) == 1
+    assert import_eval_bench.main(args) == 0
+    document = lb.load_results(results).documents[name]
+    assert document["price_table"] == "2026-12-20"
+    after = {r["run_id"]: r for r in document["records"]}
+    tokens = unpriced["tokens"]
+    expected = sum(tokens[key] * rates[key] for key in rates) / 1_000_000
+    assert after[unpriced["run_id"]] == {
+        **unpriced,
+        "cost": {
+            "usd": pytest.approx(expected),
+            "source": "published-rate",
+            "reason": None,
+        },
+    }
+    # Every other record keeps every field, its cost included.
+    assert [r for r in document["records"] if r["run_id"] != unpriced["run_id"]] == [
+        r for r in before if r["run_id"] != unpriced["run_id"]
+    ]
+    assert import_eval_bench.main(args + ["--check"]) == 0

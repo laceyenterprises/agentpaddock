@@ -661,6 +661,16 @@ def index_page(results: lb.Results) -> str:
     return document("Leaderboard", LEADERBOARD, body)
 
 
+#: Pass-rate shades for matrix cells, as percentages of the cell colour. Each
+#: step is a stylesheet class (``s0`` to ``s24``) rather than an inline style:
+#: the matrix has thousands of cells, and the shorter markup keeps the page
+#: within its cold-load budget.
+SHADE_STEPS = 24
+SHADE_CSS = "".join(
+    f".cell.s{step}{{--shade:{step}%}}" for step in range(SHADE_STEPS + 1)
+)
+
+
 def matrix_page(results: lb.Results) -> str:
     data = lb.matrix(results.records)
     header = "".join(
@@ -679,10 +689,10 @@ def matrix_page(results: lb.Results) -> str:
                 continue
             lines = []
             for (suite, version), summary in by_suite.items():
-                shade = round((summary["rate"] or 0) * 24)
+                shade = round((summary["rate"] or 0) * SHADE_STEPS)
                 label = f"{suite}{'' if version == 1 else f' v{version}'}"
                 lines.append(
-                    f'<span class="cell" style="--shade:{shade}%">{esc(label)}: '
+                    f'<span class="cell s{shade}">{esc(label)}: '
                     f"{summary['passed']}/{summary['n']}</span>"
                 )
             cells.append(f"<td>{'<br>'.join(lines)}</td>")
@@ -801,7 +811,7 @@ def task_tables(tasks: Sequence[Mapping[str, Any]]) -> str:
     rows_by_suite: dict[str, list[str]] = {}
     for task in tasks:
         runs = "; ".join(
-            f"{esc(harness_label(key))} {esc(model_label(key))}: <code>{esc(letters)}</code>"
+            f"{esc(harness_label(key))} {esc(model_label(key))}: {esc(letters)}"
             for key, letters in task["runs"].items()
         )
         rows_by_suite.setdefault(task["suite"], []).append(
@@ -1281,6 +1291,7 @@ def build(
         {
             "paddock.css": layout.stylesheet(
                 STYLE
+                + SHADE_CSS
                 + race_pages.CSS
                 + standings_pages.CSS
                 + kit.CSS
