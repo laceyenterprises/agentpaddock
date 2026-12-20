@@ -8207,15 +8207,21 @@ _COLD_LOAD_RAW_BUDGET = 768 * 1024
 _COLD_LOAD_GZIP_BUDGET = 128 * 1024
 
 
-def _page_cold_load_sizes(files, name, page):
-    blobs = [
-        files[r].encode("utf-8") if isinstance(files[r], str) else files[r]
-        for r in _page_resources(name, page)
-    ]
-    return (
-        sum(map(len, blobs)),
-        sum(len(gzip.compress(b, mtime=0)) for b in blobs),
-    )
+def _page_cold_load_sizes(files):
+    # Charge shared resources on every page, but measure them once per build.
+    resource_sizes = {}
+    for name, page in _html_pages(files).items():
+        raw_size = gzip_size = 0
+        for resource in _page_resources(name, page):
+            if resource not in resource_sizes:
+                blob = files[resource]
+                if isinstance(blob, str):
+                    blob = blob.encode("utf-8")
+                resource_sizes[resource] = len(blob), len(gzip.compress(blob, mtime=0))
+            raw, compressed = resource_sizes[resource]
+            raw_size += raw
+            gzip_size += compressed
+        yield name, raw_size, gzip_size
 
 
 def test_every_page_has_a_bounded_cold_load(acceptance_sites):
@@ -8223,13 +8229,13 @@ def test_every_page_has_a_bounded_cold_load(acceptance_sites):
     # resources: 128 KiB. Fonts and the analytics service are third-party and
     # outside this reproducible first-party budget; the share card is not loaded.
     for files in acceptance_sites:
-        for name, page in _html_pages(files).items():
-            raw_size, gzip_size = _page_cold_load_sizes(files, name, page)
+        for name, raw_size, gzip_size in _page_cold_load_sizes(files):
             assert raw_size <= _COLD_LOAD_RAW_BUDGET, name
             assert gzip_size <= _COLD_LOAD_GZIP_BUDGET, name
 
 
 def test_all_page_links_resources_and_fragments_resolve(acceptance_sites):
+    footer_lines = _readme_footer_lines()
     for files in acceptance_sites:
         pages = _html_pages(files)
         elements = {name: Elements(page).items for name, page in pages.items()}
@@ -8250,7 +8256,7 @@ def test_all_page_links_resources_and_fragments_resolve(acceptance_sites):
                     if link.fragment:
                         assert link.fragment in ids[target], (name, value)
             footer = _between(pages[name], '<footer class="footer">', "</footer>")
-            for line in _readme_footer_lines():
+            for line in footer_lines:
                 assert footer.count(line) == 1, name
             assert "contact/index.html" in _local_links(name, footer), name
 
@@ -8416,8 +8422,7 @@ def test_acceptance_assertions_reject_regressions(acceptance_sites, fault):
         # Keep the other budget satisfied on every page, so either missing
         # assertion makes its corresponding fault pass undetected.
         exceeds_target_budget = False
-        for name, page in _html_pages(files).items():
-            raw_size, gzip_size = _page_cold_load_sizes(files, name, page)
+        for name, raw_size, gzip_size in _page_cold_load_sizes(files):
             if fault == "weight-raw":
                 assert gzip_size <= _COLD_LOAD_GZIP_BUDGET, name
                 exceeds_target_budget |= raw_size > _COLD_LOAD_RAW_BUDGET
