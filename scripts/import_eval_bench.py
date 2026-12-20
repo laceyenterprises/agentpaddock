@@ -49,7 +49,9 @@ EVAL_BENCH_PRICE_TABLES: dict[str, str] = {
     "REPORT-eval-bench-2026-10-29.raw.json.gz": "2026-10-25",
     "REPORT-eval-bench-2026-11-18.raw.json.gz": "2026-11-03",
     "REPORT-eval-bench-2026-11-22.raw.json.gz": "2026-11-03",
-    "REPORT-eval-bench-2026-12-13.raw.json.gz": "2026-12-12",
+    # Re-pinned from 2026-12-12: that table lacked models this document ran (changelog, 2026-12-16).
+    "REPORT-eval-bench-2026-12-13.raw.json.gz": "2026-12-16",
+    "REPORT-eval-bench-2026-12-20.raw.json.gz": "2026-12-16",
 }
 #: The paddock bench runner; its documents are trusted by default (CONTRIBUTING.md).
 RUNNER = leaderboard.PADDOCK_BENCH_RUNNER
@@ -532,6 +534,7 @@ SOURCES = (
     ("REPORT-eval-bench-2026-11-18.raw.json.gz", import_eval_bench),
     ("REPORT-eval-bench-2026-11-22.raw.json.gz", import_eval_bench),
     ("REPORT-eval-bench-2026-12-13.raw.json.gz", import_eval_bench),
+    ("REPORT-eval-bench-2026-12-20.raw.json.gz", import_eval_bench),
 )
 
 
@@ -682,6 +685,16 @@ def _refresh_gradings(
         ):
             current["windowLimited"] = grading.window_limited
         records[run_id] = current
+    # Every cost follows the document's pinned table. Validation already requires a
+    # published cost to equal its table's, so this changes nothing while the pin
+    # stays; a pin moved to a newer table (a changelog pricing entry) prices the
+    # runs that table newly lists.
+    for run_id, record in records.items():
+        cost = leaderboard.price_cost(
+            record["tokens"], record["model"]["provider_id"], table
+        )
+        if record["cost"] != cost:
+            records[run_id] = {**record, "cost": cost}
     configs.update(builder.configs)
     used = {record["harness"]["config_hash"] for record in records.values()}
     draft["harness_configs"] = {key: configs[key] for key in sorted(used)}

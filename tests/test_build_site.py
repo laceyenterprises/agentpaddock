@@ -837,9 +837,29 @@ def test_matrix_shades_each_suite_cell_by_its_pass_rate():
             shade = round((summary["rate"] or 0) * 24)
             label = f"{suite}{'' if version == 1 else f' v{version}'}"
             assert (
-                f'style="--shade:{shade}%">{label}: {summary["passed"]}/{summary["n"]}'
+                f'class="cell s{shade}">{label}: {summary["passed"]}/{summary["n"]}'
                 in page
             )
+
+
+def test_matrix_shade_classes_replace_inline_styles():
+    # A class per shade step keeps the matrix, with thousands of cells, inside
+    # its cold-load budget; the stylesheet defines every step once.
+    files = build_site.build(FIXTURE)
+    page, css = files["matrix.html"], files["paddock.css"]
+    assert "--shade" not in page and "style=" not in page.split("<table", 1)[1]
+    steps = [int(step) for step in re.findall(r'class="cell s(\d+)"', page)]
+    assert steps and all(0 <= step <= build_site.SHADE_STEPS for step in steps)
+    for step in range(build_site.SHADE_STEPS + 1):
+        assert f".cell.s{step}{{--shade:{step}%}}" in css
+    assert "background: color-mix(in srgb, var(--blue) var(--shade)" in css
+
+
+def test_task_runs_list_letters_without_per_run_markup():
+    tasks = build_site.tasks_page(lb.load_results(FIXTURE))
+    runs = re.findall(r'<td class="note">(.*?)</td>', tasks)
+    assert runs and all("<code>" not in cell for cell in runs)
+    assert all(re.search(r": [PF]+(; |$)", cell) for cell in runs)
 
 
 def test_committed_results_overview_size(committed_pages):
