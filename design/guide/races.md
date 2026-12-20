@@ -87,7 +87,9 @@ Excess hits count against precision by default. With `duplicates_neutral=True`,
 an otherwise eligible repeat on a credited defect, including at another
 `any_of` location, earns no credit and carries no precision penalty. The
 non-required `duplicates` check counts these repeats after decoy and tolerated
-windows are accounted for. Read evidence requires a read-like tool or a normalized
+windows are accounted for. Read evidence is recorded on every review run as the
+non-required `read_evidence` process check, reported next to the pass rate; it
+never decides pass or fail. Read evidence requires a read-like tool or a normalized
 read command segment; echoing a path or writing it earns no read credit.
 Within one shell call, `for f in path ...` binds literal paths for read commands
 using `$f` or `${f}` (including behind `command`, `do`, `then`, or `else`).

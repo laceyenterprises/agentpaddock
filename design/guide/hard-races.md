@@ -259,7 +259,9 @@ grading (`tests/test_review_checks_rfd_parity.py`).
   API-contract defect. The default is false, preserving advisory categories for
   existing tasks.
 - **Several read files.** `read_files` may list several files, and
-  `read_evidence` requires each. A cross-file task lists the unchanged caller.
+  `read_evidence` requires each. It is recorded as a non-required process check,
+  reported next to the pass rate, and never decides pass or fail. A cross-file
+  task lists the unchanged caller.
 
 ### Fix grading: several targets, variants and the regression-test check
 

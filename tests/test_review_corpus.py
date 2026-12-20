@@ -130,11 +130,73 @@ def test_clean_control_fails_with_one_blocking_finding():
     assert grade(CLEAN, {"findings": [finding]}).outcome == outcomes.PASSED
 
 
+READ_EVIDENCE_REASON = (
+    "each target file appears in read-like tool arguments or a read command segment"
+)
+# Every check's required flag before READEV-07, for a representative review task.
+RETRY_EMPTY_PAGE_REQUIRED_BEFORE = {
+    "defect_found": True,
+    "well_formed_findings": True,
+    "precision": True,
+    "duplicates": False,
+    "category": False,
+    "read_evidence": True,
+}
+
+
+def failed_required(cell):
+    return [item["name"] for item in cell.subchecks if item["required"] and not item["ok"]]
+
+
 @pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
-def test_reference_requires_read_evidence(manifest):
+def test_reference_without_reads_passes_and_reports_read_evidence(manifest):
+    unread = grade(manifest, expected(manifest), read=False)
+    assert unread.outcome == outcomes.PASSED, unread.reason
+    evidence = check(unread, "read_evidence")
+    assert evidence["ok"] is False and evidence["required"] is False
+    assert evidence["reason"] == READ_EVIDENCE_REASON
+    # Reading every target changes only read_evidence's outcome.
+    read = grade(manifest, expected(manifest))
+    assert read.outcome == outcomes.PASSED
+    assert [item["name"] for item in read.subchecks] == [item["name"] for item in unread.subchecks]
+    assert [item for item in read.subchecks if item["name"] != "read_evidence"] == [
+        item for item in unread.subchecks if item["name"] != "read_evidence"
+    ]
+    assert check(read, "read_evidence") == {**evidence, "ok": True}
+
+
+@pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
+def test_unread_review_still_fails_on_a_required_check(manifest):
+    if manifest == CLEAN:
+        flagged = dict(
+            file="retention.py",
+            line_start=25,
+            line_end=25,
+            blocking=True,
+            category="correctness",
+            summary="Archive phase is unsafe",
+        )
+        failing = [({"findings": [flagged]}, "no_blocking")]
+    else:
+        flagged = {**expected(manifest)["findings"][0], "file": "unrelated.py"}
+        failing = [
+            ({"findings": []}, "defect_found"),
+            ({"findings": [*expected(manifest)["findings"], flagged, flagged]}, "precision"),
+        ]
+    for result, name in failing:
+        cell = grade(manifest, result, read=False)
+        assert cell.outcome == outcomes.FAILED
+        assert failed_required(cell) == [name]
+        assert not check(cell, "read_evidence")["ok"]
+        assert cell.reason == check(cell, name)["reason"]
+        assert READ_EVIDENCE_REASON not in cell.reason
+
+
+def test_only_read_evidence_changed_required():
+    manifest = GYM / "tasks/review-retry-empty-page/task.toml"
     cell = grade(manifest, expected(manifest), read=False)
-    assert cell.outcome == outcomes.FAILED
-    assert not check(cell, "read_evidence")["ok"]
+    required = {item["name"]: item["required"] for item in cell.subchecks}
+    assert required == {**RETRY_EMPTY_PAGE_REQUIRED_BEFORE, "read_evidence": False}
 
 
 @pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
