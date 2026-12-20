@@ -718,13 +718,13 @@ def test_december_export_distinguishes_pending_version_pin_from_marker_bug(
 
 
 def test_published_marker_exclusion_matches_task_and_version(result_store):
-    marker_exclusion_count = 0
+    marker_exclusions_by_document: Counter[tuple[str, str]] = Counter()
     version_pin_exclusion_count = 0
     for document in result_store.documents.values():
         for row in document["records"]:
             task_version = row["task"], row["task_version"]
             if row["excludedBecause"] == "pre-TOCMARKER-01":
-                marker_exclusion_count += 1
+                marker_exclusions_by_document[(document["id"], document["date"])] += 1
                 assert task_version == ("coding-toc-large-output", 1)
                 assert not lb.included(row)
             elif row["excludedBecause"] == "pre-TOCVERSIONPIN-01":
@@ -733,8 +733,12 @@ def test_published_marker_exclusion_matches_task_and_version(result_store):
                 assert document["id"] == "eval-bench"
                 assert task_version == ("coding-toc-large-output", 3)
                 assert not lb.included(row)
-    assert marker_exclusion_count == 109, (
-        "Expected 109 historical pre-TOCMARKER-01 exclusions"
+    # Update these expected counts deliberately when importing more historical reports.
+    expected_marker_exclusions = {("eval-bench", "2026-10-29"): 109}
+    assert marker_exclusions_by_document == expected_marker_exclusions, (
+        "Expected historical pre-TOCMARKER-01 exclusions by (id, date) "
+        f"{expected_marker_exclusions}, found {marker_exclusions_by_document.total()} total "
+        f"with counts {dict(marker_exclusions_by_document)}"
     )
     assert version_pin_exclusion_count == 5, (
         "Expected five historical pre-TOCVERSIONPIN-01 exclusions"
