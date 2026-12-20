@@ -3,6 +3,12 @@
 Every RFD-style call (no HRF parameters) runs through the current checks and
 through the frozen pre-HRF copy in fixtures/review-checks-rfd/; the subchecks
 must be equal on each RFD reference submission and on seeded perturbations of it.
+
+READEV-07 made read_evidence a non-required check. The frozen copy still
+records it as required, so the comparison sets only that one flag to False on
+the frozen side; its name, ok and reason, and every other check, must still
+match exactly. Verdicts must match too, except where the frozen verdict failed
+on read_evidence alone, which now passes.
 """
 
 from __future__ import annotations
@@ -41,6 +47,18 @@ def reference(manifest):
 
 def reads(kwargs):
     return [{"name": "Bash", "arguments": {"cmd": f"cat {path}"}} for path in kwargs["read_files"]]
+
+
+def reported(checks):
+    """The frozen checks with read_evidence's required flag as READEV-07 sets it."""
+    return [
+        {**check, "required": False} if check["name"] == "read_evidence" else check
+        for check in checks
+    ]
+
+
+def failed_required(checks):
+    return [check["name"] for check in checks if check["required"] and not check["ok"]]
 
 
 def perturbations(findings, kwargs, rng):
@@ -84,10 +102,22 @@ def test_fixture_covers_the_six_rfd_review_tasks():
 def test_rfd_style_calls_match_pre_hrf_subchecks(manifest):
     kwargs = task_kwargs(manifest)
     rng = random.Random(manifest.parent.name)
+    read_evidence_only = 0
     for findings, calls in perturbations(reference(manifest), kwargs, rng):
-        assert review_checks.evaluate(findings, calls, **kwargs) == LEGACY.evaluate(
-            findings, calls, **kwargs
-        )
+        current = review_checks.evaluate(findings, calls, **kwargs)
+        frozen = LEGACY.evaluate(findings, calls, **kwargs)
+        assert [c["required"] for c in frozen if c["name"] == "read_evidence"] == [True]
+        assert current == reported(frozen)
+        if failed_required(frozen) == ["read_evidence"]:
+            read_evidence_only += 1
+            assert failed_required(current) == []
+        else:
+            assert failed_required(current) == [
+                name for name in failed_required(frozen) if name != "read_evidence"
+            ]
+            assert bool(failed_required(current)) == bool(failed_required(frozen))
+    # The unread reference submission is always among the perturbations.
+    assert read_evidence_only >= 1
 
 
 @pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
@@ -110,7 +140,7 @@ def test_rfd_reference_record_is_unchanged(manifest):
     current, frozen = Verifier(), Verifier()
     review_checks.record(current, **kwargs)
     LEGACY.record(frozen, **kwargs)
-    assert current.checks == frozen.checks
+    assert current.checks == reported(frozen.checks)
     assert all(check["ok"] for check in current.checks)
     names = [check["name"] for check in current.checks]
     assert not {"recall", "decoy_resistance"} & set(names)

@@ -10,7 +10,8 @@ counted by the non-required duplicates check.
 
 Decoy windows mark correct code that looks wrong. Their blocking hits have
 their own budget. Clean controls require read_files explicitly, since they
-have no defective file to infer evidence from.
+have no defective file to infer evidence from. Read evidence is recorded as
+the non-required read_evidence check: reported, never deciding the verdict.
 """
 
 from __future__ import annotations
@@ -543,6 +544,8 @@ def evaluate(
         return any(pattern.search(s) or suffix.search(s) for s in arguments)
 
     # A target the staged diff shows whole is read when the diff is read.
+    # Read evidence is a recorded, non-required process check (READEV-07): it
+    # is reported with every review run but never decides pass or fail.
     diff_read = bool(whole) and mentioned("change.diff")
     add(
         "read_evidence",
@@ -551,6 +554,7 @@ def evaluate(
             for path in files
         ),
         "each target file appears in read-like tool arguments or a read command segment",
+        required=False,
     )
     return checks
 

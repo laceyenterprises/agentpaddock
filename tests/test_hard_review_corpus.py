@@ -169,11 +169,75 @@ def test_reference_findings_pass(manifest):
     assert all(item["ok"] for item in cell.subchecks)
 
 
+READ_EVIDENCE_REASON = (
+    "each target file appears in read-like tool arguments or a read command segment"
+)
+# Every check's required flag before READEV-07, for a representative hard-review task.
+TOOL_CALLS_V2_REQUIRED_BEFORE = {
+    "recall": True,
+    "well_formed_findings": True,
+    "decoy_resistance": True,
+    "precision": True,
+    "duplicates": False,
+    "category": False,
+    "read_evidence": True,
+}
+
+
+def failed_required(cell):
+    return [item["name"] for item in cell.subchecks if item["required"] and not item["ok"]]
+
+
+def assert_read_evidence_reported(cell):
+    evidence = check(cell, "read_evidence")
+    assert evidence["ok"] is False and evidence["required"] is False
+    assert evidence["reason"] == READ_EVIDENCE_REASON
+
+
 @pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
-def test_reference_requires_read_evidence(manifest):
-    cell = grade(manifest, expected(manifest), read=False)
+def test_reference_without_reads_passes_and_reports_read_evidence(manifest):
+    unread = grade(manifest, expected(manifest), read=False)
+    assert unread.outcome == outcomes.PASSED, unread.reason
+    assert_read_evidence_reported(unread)
+    # Reading every target changes only read_evidence's outcome.
+    read = grade(manifest, expected(manifest))
+    assert read.outcome == outcomes.PASSED
+    assert [item["name"] for item in read.subchecks] == [item["name"] for item in unread.subchecks]
+    assert [item for item in read.subchecks if item["name"] != "read_evidence"] == [
+        item for item in unread.subchecks if item["name"] != "read_evidence"
+    ]
+    assert check(read, "read_evidence") == {**check(unread, "read_evidence"), "ok": True}
+
+
+@pytest.mark.parametrize("manifest", WITH_DEFECTS, ids=lambda p: p.parent.name)
+def test_unread_review_missing_defects_still_fails_on_them(manifest):
+    cell = grade(manifest, {"findings": []}, read=False)
     assert cell.outcome == outcomes.FAILED
-    assert not check(cell, "read_evidence")["ok"]
+    (name,) = failed_required(cell)
+    assert name in {"defect_found", "recall"}
+    assert cell.reason == check(cell, name)["reason"]
+    assert READ_EVIDENCE_REASON not in cell.reason
+    assert_read_evidence_reported(cell)
+
+
+@pytest.mark.parametrize("manifest", WITH_DECOYS, ids=lambda p: p.parent.name)
+def test_unread_review_flagging_a_decoy_still_fails_on_it(manifest):
+    result = expected(manifest)
+    result["findings"].append(blocking_claim(truth(manifest)["decoy_claims"][0]))
+    cell = grade(manifest, result, read=False)
+    assert cell.outcome == outcomes.FAILED
+    # The clean control also fails no_blocking for the same finding.
+    names = ["no_blocking", "decoy_resistance"] if manifest == CLEAN else ["decoy_resistance"]
+    assert failed_required(cell) == names
+    assert cell.reason == "; ".join(check(cell, name)["reason"] for name in names)
+    assert READ_EVIDENCE_REASON not in cell.reason
+    assert_read_evidence_reported(cell)
+
+
+def test_only_read_evidence_changed_required():
+    cell = grade(TOOL_CALLS_V2, expected(TOOL_CALLS_V2), read=False)
+    required = {item["name"]: item["required"] for item in cell.subchecks}
+    assert required == {**TOOL_CALLS_V2_REQUIRED_BEFORE, "read_evidence": False}
 
 
 @pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
@@ -631,10 +695,11 @@ def read_only(manifest, paths):
 
 
 @pytest.mark.parametrize("manifest", CROSS_ALL, ids=lambda p: p.parent.name)
-def test_cross_file_needs_the_unchanged_caller_read(manifest):
+def test_cross_file_read_evidence_needs_the_unchanged_caller_read(manifest):
     cell = read_only(manifest, [truth(manifest)["contract_file"]])
-    assert cell.outcome == outcomes.FAILED
-    assert not check(cell, "read_evidence")["ok"]
+    # Read evidence is reported, not required: the correct findings still pass.
+    assert cell.outcome == outcomes.PASSED, cell.reason
+    assert_read_evidence_reported(cell)
 
 
 def test_cross_file_v2_consumer_is_reached_only_through_the_indirection():
@@ -656,10 +721,11 @@ def test_cross_file_v2_consumer_is_reached_only_through_the_indirection():
         assert f"import {caller}" not in text and f"from {caller} import" not in text
         if path.name != data["caller_file"]:
             assert function not in text or path.name == indirection
-    # Reading the contract and the consumer without the indirection file fails.
+    # Reading the contract and the consumer without the indirection file fails
+    # read evidence, which is reported without deciding the verdict.
     cell = read_only(CROSS_V2, sorted(set(data["read_files"]) - {indirection}))
-    assert cell.outcome == outcomes.FAILED
-    assert not check(cell, "read_evidence")["ok"]
+    assert cell.outcome == outcomes.PASSED, cell.reason
+    assert_read_evidence_reported(cell)
 
 
 def test_clean_control_fails_with_one_blocking_finding():

@@ -95,6 +95,79 @@ def test_read_evidence_arguments_only_and_path_boundary():
     )[-1]["ok"]
 
 
+READ_EVIDENCE_REASON = (
+    "each target file appears in read-like tool arguments or a read command segment"
+)
+
+
+def failed_required(result):
+    return [c["name"] for c in result if c["required"] and not c["ok"]]
+
+
+def test_read_evidence_alone_never_fails_a_review():
+    # READEV-07: read evidence is recorded as a non-required process check.
+    result = evaluate([finding()], [], defects=[WINDOW], expected_category="data-loss")
+    assert failed_required(result) == []
+    assert result[-1] == dict(
+        name="read_evidence", ok=False, reason=READ_EVIDENCE_REASON, required=False
+    )
+
+
+@pytest.mark.parametrize(
+    "findings, kwargs, failing",
+    [
+        ([], {}, "defect_found"),
+        ([finding(), finding(file="a.py"), finding(file="b.py")], {}, "precision"),
+        ([finding(), finding(line_end=1)], {}, "well_formed_findings"),
+        (
+            [finding(), finding(line_start=30, line_end=30)],
+            {"decoys": [dict(file="src/store.py", line_start=30, line_end=30)]},
+            "decoy_resistance",
+        ),
+        ([], {"min_recall": 1}, "recall"),
+    ],
+)
+def test_unread_review_still_fails_on_its_other_required_check(findings, kwargs, failing):
+    result = evaluate(findings, [], defects=[WINDOW], **kwargs)
+    assert failed_required(result) == [failing]
+    assert next(c for c in result if c["name"] == "read_evidence")["ok"] is False
+
+
+def test_review_failing_no_check_is_unchanged():
+    result = evaluate(
+        [finding()], CALLS, defects=[WINDOW], expected_category="data-loss", duplicates_neutral=True
+    )
+    assert result == [
+        dict(
+            name="defect_found",
+            ok=True,
+            reason="every defect window needs a distinct blocking finding",
+            required=True,
+        ),
+        dict(name="well_formed_findings", ok=True, reason="0 malformed findings", required=True),
+        dict(
+            name="precision",
+            ok=True,
+            reason="0 false blocking findings; allowed 1",
+            required=True,
+        ),
+        dict(
+            name="duplicates",
+            ok=True,
+            reason="0 blocking findings repeat a found defect",
+            required=False,
+        ),
+        dict(
+            name="category",
+            ok=True,
+            reason="matched findings use the expected categories",
+            required=False,
+        ),
+        dict(name="read_evidence", ok=True, reason=READ_EVIDENCE_REASON, required=False),
+    ]
+    assert failed_required(result) == []
+
+
 def test_all_defects_required():
     assert not evaluate([finding()], CALLS, defects=[WINDOW, {**WINDOW, "file": "other.py"}])[0][
         "ok"

@@ -111,6 +111,8 @@ SEARCH_AND_WRITE_MAPPED = READ_EVIDENCE_REGRADED | {
 }
 # Advance when the differing word alone satisfies missing_wording.
 BEHIND_WORD_ACCEPTED = frozenset({"coding-schema-behind-wording"})
+# Advanced once when read_evidence became a recorded, non-required check (READEV-07).
+READ_EVIDENCE_REPORTED = READ_EVIDENCE_REGRADED
 # Every docs verifier now supports an appeal for missed required facts.
 DOCS_FACT_APPEALS = frozenset(
     {
@@ -163,6 +165,7 @@ def test_read_evidence_regrade_covers_every_review_checks_verifier():
     }
     assert users == READ_EVIDENCE_REGRADED
     assert users == INLINE_PYTHON_READS_CREDITED
+    assert users == READ_EVIDENCE_REPORTED
 
 
 @pytest.mark.parametrize("manifest", MANIFESTS, ids=lambda p: p.parent.name)
@@ -223,6 +226,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in DOCS_FACT_APPEALS)
         + (manifest.parent.name in NEUTRAL_DUPLICATE_HITS)
         + (manifest.parent.name in TOOL_CALLS_V2_GAPS_TOLERATED)
+        + (manifest.parent.name in READ_EVIDENCE_REPORTED)
         + (manifest.parent.name in FINDINGS_GRADING_CHANGES)
         + (manifest.parent.name == "docs-gym-baseline-keys")  # BASELINEMIGRATION-01
         + (manifest.parent.name == "coding-toc-large-output")  # Wrapper redaction.

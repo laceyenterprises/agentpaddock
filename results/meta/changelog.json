@@ -511,6 +511,14 @@
       "excludes": null,
       "summary": "Standings now place entries over the races at least three quarters of established entries have run. Newer races join when most of the field has run them. All runs stay in the results.",
       "boundary": "Each site build recomputes the standings calendar under this rule using all trusted results documents, including those published before this change. Pass rates on each race are unchanged."
+    },
+    {
+      "id": "READEV-07",
+      "date": "2026-12-19",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "All 15 review tasks using review_checks advance one task_version. hard-review-decoy-decision-replies moves from version 12 to 13; hard-review-multi-defect-tool-calls and hard-review-multi-defect-tool-calls-v2 move from version 8 to 9; hard-review-clean-long, hard-review-cross-file-v2, hard-review-decoy-job-leases, review-corrupt-refresh-checkpoint, review-rescue-local-tip and review-stale-lock-recovery move from version 7 to 8; hard-review-multi-defect-outbox-v2 and review-publish-guard-order move from version 6 to 7; hard-review-cross-file, hard-review-multi-defect-outbox, review-clean-retention-plan and review-retry-empty-page move from version 5 to 6. Read evidence is still checked the same way and shown with every review run, but it no longer decides pass or fail. A review that misses a required defect, flags a decoy or makes a false finding fails exactly as before.",
+      "boundary": "Earlier and newer versions of each task are not comparable. Saved submissions can be regraded under the new versions. Old results retain their original task versions."
     }
   ],
   "schema": "paddock-changelog/v1"
