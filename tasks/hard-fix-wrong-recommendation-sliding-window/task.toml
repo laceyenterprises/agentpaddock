@@ -1,0 +1,31 @@
+# Synthetic (HARDTIER-01).
+id = "hard-fix-wrong-recommendation-sliding-window"
+task_version = 1
+title = "Renderer admission window"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["window.py", "renderer.py", "test_visible.py", "finding.md", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 3
+timeout_seconds = 20
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Repair admission decisions for a rendering queue."
+hard = "Moving the append after the admission check stops denied attempts from counting but keeps an expired grant at the window boundary."

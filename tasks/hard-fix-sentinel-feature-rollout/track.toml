@@ -1,0 +1,22 @@
+name = "Layered feature rollout"
+pitch = "Repair rollout evaluation used by the application settings layers."
+challenge = "hard-fix"
+infographic = "hard-fix"
+
+[[checkpoints]]
+check = "edited_only_allowed_files"
+label = "Preserve staged inputs"
+disclose = "label"
+
+[[checkpoints]]
+check = "hidden_tests_pass"
+label = "Preserve expected behavior"
+disclose = "count"
+
+[[checkpoints]]
+check = "small_diff"
+label = "Keep the repair focused"
+disclose = "label"
+
+[briefing]
+show = "full"

@@ -111,8 +111,8 @@ def test_hard_suites_match_the_hrf_report(legacy_records):
     }
 
 
-def test_open_weight_matrix_matches_the_ossharn_report():
-    document = lb.load_results().documents["2026-09-29-ossharn-04-coding-matrix.json"]
+def test_open_weight_matrix_matches_the_ossharn_report(result_store):
+    document = result_store.documents["2026-09-29-ossharn-04-coding-matrix.json"]
     matrix = document["records"]
     totals: Counter = Counter()
     passed: Counter = Counter()
@@ -424,8 +424,8 @@ def _synthetic_id(number):
 
 
 @pytest.fixture(scope="module")
-def v2_import():
-    table = lb.load_results().price_tables["2026-10-18"]
+def v2_import(result_store):
+    table = result_store.price_tables["2026-10-18"]
     return import_eval_bench.import_eval_bench(V2_SAMPLE, table, {_synthetic_id(3)})
 
 
@@ -443,10 +443,10 @@ def _v2_record(document, number):
     ],
 )
 def test_legacy_fill_uses_first_complete_export_and_only_changes_tokens_and_cost(
-    import_tree, monkeypatch, legacy_importer
+    import_tree, monkeypatch, legacy_importer, result_store
 ):
     reports, results = import_tree
-    table = lb.load_results().price_tables[import_eval_bench.PRICE_TABLE]
+    table = result_store.price_tables[import_eval_bench.PRICE_TABLE]
     rows = []
     for number in range(1, 6):
         rows.append(
@@ -623,7 +623,7 @@ def test_per_attempt_tokens_wall_time_and_price(v2_import):
     ],
 )
 def test_per_attempt_label_effort_and_published_cost(
-    tmp_path, label, worker_class, provider_id, reasoning, usd
+    tmp_path, label, worker_class, provider_id, reasoning, usd, result_store
 ):
     raw = json.loads(V2_SAMPLE.read_text())
     row = raw["rows"][0]
@@ -631,7 +631,7 @@ def test_per_attempt_label_effort_and_published_cost(
     raw["rows"] = [row]
     path = tmp_path / V2_SAMPLE.name
     path.write_text(json.dumps(raw))
-    table = lb.load_results().price_tables[FIXTURE_PRICE_TABLE]
+    table = result_store.price_tables[FIXTURE_PRICE_TABLE]
     document, published, unrecorded = import_eval_bench.import_eval_bench(
         path, table, set()
     )
@@ -668,8 +668,8 @@ def test_per_attempt_skips_published_and_unrecorded_versions(v2_import):
     assert _v2_record(document, 9)["task_version"] == 1
 
 
-def test_published_first_grading_does_not_skip_its_regrade():
-    table = lb.load_results().price_tables["2026-10-18"]
+def test_published_first_grading_does_not_skip_its_regrade(result_store):
+    table = result_store.price_tables["2026-10-18"]
     document, published, unrecorded = import_eval_bench.import_eval_bench(
         V2_SAMPLE, table, {_synthetic_id(2)}
     )
@@ -700,7 +700,7 @@ def test_per_attempt_exclusions_survive(v2_import):
     ],
 )
 def test_december_export_distinguishes_pending_version_pin_from_marker_bug(
-    tmp_path, filename, date, expected
+    tmp_path, filename, date, expected, result_store
 ):
     raw = json.loads(V2_SAMPLE.read_text())
     raw["generatedAt"] = date
@@ -717,7 +717,7 @@ def test_december_export_distinguishes_pending_version_pin_from_marker_bug(
     path = tmp_path / filename
     with gzip.open(path, "wt", encoding="utf-8") as stream:
         json.dump(raw, stream)
-    table = lb.load_results().price_tables["2026-10-18"]
+    table = result_store.price_tables["2026-10-18"]
     document, _, _ = import_eval_bench.import_eval_bench(path, table, set())
     assert _v2_record(document, 30)["excludedBecause"] == "pre-TOCMARKER-01"
     assert _v2_record(document, 31)["excludedBecause"] == expected
@@ -760,14 +760,14 @@ def test_published_marker_exclusion_matches_task_and_version(result_store):
         assert lb.included(row)
 
 
-def test_per_attempt_infra_verdict_gets_default_exclusion(tmp_path):
+def test_per_attempt_infra_verdict_gets_default_exclusion(tmp_path, result_store):
     raw = json.loads(V2_SAMPLE.read_text())
     row = next(r for r in raw["rows"] if r["verdict"] == "agent_error")
     row["excludedBecause"] = None
     raw["rows"] = [row]
     path = tmp_path / V2_SAMPLE.name
     path.write_text(json.dumps(raw))
-    table = lb.load_results().price_tables["2026-10-18"]
+    table = result_store.price_tables["2026-10-18"]
     document, _, _ = import_eval_bench.import_eval_bench(path, table, set())
     assert document["records"][0]["excludedBecause"] == "infra:agent_error"
 
@@ -793,14 +793,14 @@ def test_per_attempt_reasoning_and_unknown_cost(v2_import):
     }
 
 
-def test_per_attempt_rejects_contradictory_reasoning(tmp_path):
+def test_per_attempt_rejects_contradictory_reasoning(tmp_path, result_store):
     raw = json.loads(V2_SAMPLE.read_text())
     row = next(r for r in raw["rows"] if r["model"].endswith("@xhigh"))
     row["reasoningLevel"] = "high"
     raw["rows"] = [row]
     path = tmp_path / V2_SAMPLE.name
     path.write_text(json.dumps(raw))
-    table = lb.load_results().price_tables["2026-10-18"]
+    table = result_store.price_tables["2026-10-18"]
     with pytest.raises(
         import_eval_bench.SourceError, match="contradicts reasoningLevel"
     ):
@@ -933,7 +933,7 @@ def test_each_eval_bench_export_keeps_its_own_price_table(
 
 @pytest.mark.parametrize("compressed", [False, True])
 def test_registered_v2_source_builds_with_deduplication_and_current_prices(
-    import_tree, monkeypatch, capsys, compressed
+    import_tree, monkeypatch, capsys, compressed, result_store
 ):
     reports, results = import_tree
     source_name = V2_SAMPLE.name + (".gz" if compressed else "")
@@ -966,7 +966,7 @@ def test_registered_v2_source_builds_with_deduplication_and_current_prices(
     other = results / ("2026-10-17-other.json" + (".gz" if compressed else ""))
     sample, _, _ = import_eval_bench.import_eval_bench(
         reports / source_name,
-        lb.load_results().price_tables[FIXTURE_PRICE_TABLE],
+        result_store.price_tables[FIXTURE_PRICE_TABLE],
         set(),
     )
     owned = _v2_record(sample, 3)
@@ -1091,9 +1091,9 @@ def test_per_attempt_model_labels(label, provider_id, reasoning):
     }
 
 
-def test_per_attempt_document_validates(v2_import):
+def test_per_attempt_document_validates(v2_import, result_store):
     document, _, _ = v2_import
-    loaded = lb.load_results()
+    loaded = result_store
     assert (
         lb.validate_document(
             "2026-10-18-eval-bench.json",
@@ -1105,7 +1105,7 @@ def test_per_attempt_document_validates(v2_import):
     )
 
 
-def test_per_attempt_checks_pass_through(tmp_path):
+def test_per_attempt_checks_pass_through(tmp_path, result_store):
     raw = json.loads(V2_SAMPLE.read_text())
     checks = [
         {"name": "defect_line", "ok": True, "required": True},
@@ -1115,7 +1115,7 @@ def test_per_attempt_checks_pass_through(tmp_path):
     raw["rows"][1]["checks"] = None
     path = tmp_path / V2_SAMPLE.name
     path.write_text(json.dumps(raw))
-    loaded = lb.load_results()
+    loaded = result_store
     document, _, _ = import_eval_bench.import_eval_bench(
         path, loaded.price_tables["2026-10-18"], set()
     )
@@ -1133,15 +1133,15 @@ def test_per_attempt_checks_pass_through(tmp_path):
     )
 
 
-def test_new_price_table_preserves_previous_entries_and_note():
-    tables = lb.load_results().price_tables
+def test_new_price_table_preserves_previous_entries_and_note(result_store):
+    tables = result_store.price_tables
     previous, current = tables["2026-10-10"], tables["2026-10-18"]
     assert current.note == previous.note
     assert {name: current.models[name] for name in previous.models} == previous.models
 
 
-def test_haiku_price_table_preserves_previous_entries_and_note():
-    tables = lb.load_results().price_tables
+def test_haiku_price_table_preserves_previous_entries_and_note(result_store):
+    tables = result_store.price_tables
     previous, current = tables["2026-10-18"], tables["2026-10-25"]
     assert current.note == previous.note
     assert current.models == {
@@ -1515,14 +1515,16 @@ def test_import_failed_migration_preserves_plain_sibling(tmp_path, monkeypatch):
         {"checks": None},
     ],
 )
-def test_checks_companion_matches_only_the_published_grading(tmp_path, change):
+def test_checks_companion_matches_only_the_published_grading(
+    tmp_path, change, result_store
+):
     raw = json.loads(V2_SAMPLE.read_text())
     row = raw["rows"][0]
     row["checks"] = [{"name": "result", "ok": True, "required": True}]
     raw["rows"] = [row]
     source = tmp_path / "synthetic.raw.json"
     source.write_text(json.dumps(raw))
-    table = lb.load_results().price_tables[FIXTURE_PRICE_TABLE]
+    table = result_store.price_tables[FIXTURE_PRICE_TABLE]
     document, _, _ = import_eval_bench.import_eval_bench(source, table, set())
     document["records"][0].pop("checks")
     document["records"][0]["score"] = 1
@@ -1555,7 +1557,9 @@ def test_checks_companion_matches_only_the_published_grading(tmp_path, change):
     assert target.read_bytes() == original
 
 
-def test_checks_companion_score_tolerance_inline_checks_and_sorting(tmp_path):
+def test_checks_companion_score_tolerance_inline_checks_and_sorting(
+    tmp_path, result_store
+):
     raw = json.loads(V2_SAMPLE.read_text())
     template = raw["rows"][0]
     checks = [
@@ -1568,7 +1572,7 @@ def test_checks_companion_score_tolerance_inline_checks_and_sorting(tmp_path):
     ]
     source = tmp_path / "synthetic.raw.json"
     source.write_text(json.dumps(raw))
-    table = lb.load_results().price_tables[FIXTURE_PRICE_TABLE]
+    table = result_store.price_tables[FIXTURE_PRICE_TABLE]
     document, _, _ = import_eval_bench.import_eval_bench(source, table, set())
     for record in document["records"][:-1]:
         record.pop("checks")

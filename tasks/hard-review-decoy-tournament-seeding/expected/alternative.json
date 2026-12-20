@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "file": "seeding.py",
+      "line_start": 52,
+      "line_end": 52,
+      "category": "api-contract",
+      "blocking": true,
+      "summary": "The standings read confirmation as qualification and credit exhibition goals and match points to the bracket seeds."
+    }
+  ]
+}

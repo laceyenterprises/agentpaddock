@@ -1,0 +1,28 @@
+{
+  "findings": [
+    {
+      "file": "series.py",
+      "line_start": 80,
+      "line_end": 80,
+      "category": "api-contract",
+      "blocking": true,
+      "summary": "A closure is tested using the UTC date even though Venue.can_host interprets its input on the wall calendar."
+    },
+    {
+      "file": "calendar_book.py",
+      "line_start": 10,
+      "line_end": 10,
+      "category": "correctness",
+      "blocking": true,
+      "summary": "Checking only the candidate start allows a new booking to cover part or all of an existing one."
+    },
+    {
+      "file": "series.py",
+      "line_start": 75,
+      "line_end": 75,
+      "category": "correctness",
+      "blocking": true,
+      "summary": "The calendar counts skipped dates toward the number of sessions to generate."
+    }
+  ]
+}

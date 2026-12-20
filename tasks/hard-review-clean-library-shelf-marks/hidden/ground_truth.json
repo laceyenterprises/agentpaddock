@@ -1,0 +1,70 @@
+{
+  "defects": [],
+  "slack": 3,
+  "max_false_blocking": 0,
+  "clean_control": true,
+  "read_files": [
+    "holding_feed.py",
+    "shelf_signs.py",
+    "shelving.py",
+    "test_visible.py"
+  ],
+  "decoys": [
+    {
+      "file": "shelving.py",
+      "line_start": 15,
+      "line_end": 15
+    },
+    {
+      "file": "shelving.py",
+      "line_start": 22,
+      "line_end": 22
+    },
+    {
+      "file": "shelf_signs.py",
+      "line_start": 35,
+      "line_end": 35
+    },
+    {
+      "file": "shelf_signs.py",
+      "line_start": 44,
+      "line_end": 44
+    }
+  ],
+  "max_decoy_blocking": 0,
+  "decoy_claims": [
+    {
+      "file": "shelving.py",
+      "line_start": 15,
+      "line_end": 15,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Unknown floor codes must be rejected instead of making shelf runs."
+    },
+    {
+      "file": "shelving.py",
+      "line_start": 22,
+      "line_end": 22,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Trailing zeroes in catalog marks make the keys collide and lose one entry."
+    },
+    {
+      "file": "shelf_signs.py",
+      "line_start": 35,
+      "line_end": 35,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Preserving the raw mark makes labels inconsistent and should be normalized."
+    },
+    {
+      "file": "shelf_signs.py",
+      "line_start": 44,
+      "line_end": 44,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Page numbering should continue across floors to prevent duplicate page numbers."
+    }
+  ],
+  "needles": []
+}

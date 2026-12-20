@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "file": "shelf_signs.py",
+      "line_start": 35,
+      "line_end": 35,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Preserving the raw mark makes labels inconsistent and should be normalized."
+    }
+  ]
+}

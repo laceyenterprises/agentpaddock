@@ -1,0 +1,88 @@
+{
+  "defects": [
+    {
+      "file": "series.py",
+      "line_start": 75,
+      "line_end": 76,
+      "expected_category": "correctness"
+    },
+    {
+      "file": "calendar_book.py",
+      "line_start": 10,
+      "line_end": 10,
+      "expected_category": "correctness"
+    },
+    {
+      "file": "series.py",
+      "line_start": 80,
+      "line_end": 80,
+      "expected_category": "api-contract"
+    }
+  ],
+  "slack": 3,
+  "max_false_blocking": 0,
+  "clean_control": false,
+  "read_files": [
+    "calendar_book.py",
+    "series.py",
+    "test_visible.py",
+    "venue.py"
+  ],
+  "decoys": [
+    {
+      "file": "series.py",
+      "line_start": 45,
+      "line_end": 45
+    },
+    {
+      "file": "series.py",
+      "line_start": 57,
+      "line_end": 57
+    },
+    {
+      "file": "calendar_book.py",
+      "line_start": 55,
+      "line_end": 55
+    }
+  ],
+  "max_decoy_blocking": 0,
+  "enforce_category": true,
+  "duplicates_neutral": true,
+  "min_recall": 1.0,
+  "decoy_claims": [
+    {
+      "file": "series.py",
+      "line_start": 45,
+      "line_end": 45,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Choosing fold zero silently moves repeated-clock sessions an hour early."
+    },
+    {
+      "file": "series.py",
+      "line_start": 57,
+      "line_end": 57,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "The date loop forgets a session on the final day of the window."
+    },
+    {
+      "file": "calendar_book.py",
+      "line_start": 55,
+      "line_end": 55,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "The strict comparison hides holds touching the query boundary."
+    }
+  ],
+  "needles": [
+    "if series.limit is not None and position",
+    "return existing.start <=",
+    "venue.can_host(utc.date())"
+  ],
+  "obvious_defect": 0,
+  "context_defect": {
+    "file": "venue.py",
+    "defect": 2
+  }
+}

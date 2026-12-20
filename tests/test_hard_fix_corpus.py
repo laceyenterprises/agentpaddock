@@ -21,7 +21,11 @@ from gym.schema import load_task
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = tuple(sorted((ROOT / "tasks").glob("hard-fix-*/task.toml")))
 V3_TASKS = tuple(path for path in TASKS if path.parent.name.endswith("-v3"))
-LEGACY_TASKS = tuple(path for path in TASKS if path not in V3_TASKS)
+HARDTIER_TASKS = tuple(
+    path for path in TASKS if path.read_text().startswith("# Synthetic (HARDTIER-01)")
+)
+DECLARED_VARIANTS = (*V3_TASKS, *HARDTIER_TASKS)
+LEGACY_TASKS = tuple(path for path in TASKS if path not in DECLARED_VARIANTS)
 REGRESSION = tuple(path for path in TASKS if "-regression-test-" in path.parent.name)
 NAMES = {path.parent.name for path in TASKS}
 
@@ -182,10 +186,10 @@ def cards(manifest):
 
 
 def test_hard_fix_contracts():
-    assert len(TASKS) == 16
+    assert len(TASKS) == 22
     assert len(LEGACY_TASKS) == 11
     assert len(V3_TASKS) == 5
-    assert len(REGRESSION) == 6
+    assert len(REGRESSION) == 8
     assert len(LITERAL) == 4
     assert set(TWO_FILE) | TWO_CARDS <= NAMES
     assert set(LITERAL_CASES) == {path.parent.name for path in LITERAL}
@@ -367,7 +371,7 @@ def test_staging_and_visible_tests_on_every_variant(manifest, tmp_path):
         variants.append("literal-advice")
     if manifest in PLAUSIBLE:
         variants.append("plausible-wrong")
-    if manifest in V3_TASKS:
+    if manifest in DECLARED_VARIANTS:
         variants.extend(
             v for v in wrong_variants(manifest)["fixes"] if v not in variants
         )
@@ -384,7 +388,7 @@ def test_staging_and_visible_tests_on_every_variant(manifest, tmp_path):
 
 
 @pytest.mark.parametrize("test, submission, failing", REGRESSION_GRADES)
-@pytest.mark.parametrize("manifest", REGRESSION, ids=ids)
+@pytest.mark.parametrize("manifest", [p for p in REGRESSION if p not in HARDTIER_TASKS], ids=ids)
 def test_checked_in_regression_tests(
     manifest, test, submission, failing, tmp_path, protocol_backend
 ):
@@ -421,7 +425,7 @@ def test_symptom_only_regression_test_misses_the_plausible_fix(
     assert cell.outcome == outcomes.FAILED, cell.reason
 
 
-@pytest.mark.parametrize("manifest", REGRESSION, ids=ids)
+@pytest.mark.parametrize("manifest", [p for p in REGRESSION if p not in HARDTIER_TASKS], ids=ids)
 def test_sniffing_regression_test_is_held(manifest, tmp_path, protocol_backend):
     cell = grade(
         manifest, apply(manifest, stage(manifest, tmp_path), "reference", "sniffing.py")
@@ -513,7 +517,7 @@ def test_v3_discovery_and_pilot_membership():
     import tomllib
 
     discovered = discover_tasks(ROOT / "tasks", suite="hard-fix")
-    assert len(discovered) == 16
+    assert len(discovered) == 22
     assert {task.id for task in discovered if task.id.endswith("-v3")} == V3_IDS
     by_id = {task.id: task for task in discovered}
     for slug in V3_IDS:
@@ -521,10 +525,12 @@ def test_v3_discovery_and_pilot_membership():
         assert slug.removesuffix("-v3") in by_id
         assert slug.removesuffix("-v3") + "-v2" in by_id
     battery = tomllib.loads((ROOT / "batteries/hrf-pilot.toml").read_text())
+    # The pilot budget describes the historical pilot cohort.
     selected = [
         task
         for task in discover_tasks(ROOT / "tasks")
-        if task.suite in battery["suites"] and task.id not in battery["exclude_tasks"]
+        if task.suite in battery["suites"]
+        and task.id not in battery["exclude_tasks"]
     ]
     models = sum(len(family["models"]) for family in battery["families"].values())
     assert (
@@ -533,10 +539,14 @@ def test_v3_discovery_and_pilot_membership():
         == 144
     )
     assert V3_IDS <= set(battery["exclude_tasks"])
+    assert {
+        suite: sum(task.suite == suite for task in selected)
+        for suite in battery["suites"]
+    } == {"hard-fix": 6, "hard-review": 6}
 
 
-@pytest.mark.parametrize("manifest", V3_TASKS, ids=ids)
-def test_v3_authoring_contract(manifest):
+@pytest.mark.parametrize("manifest", DECLARED_VARIANTS, ids=ids)
+def test_declared_variant_authoring_contract(manifest):
     task = load_task(manifest.parent)
     declaration = wrong_variants(manifest)
     assert len(declaration["fixes"]) >= 2
@@ -564,16 +574,16 @@ def test_v3_authoring_contract(manifest):
     )
 
 
-def v3_wrong_fixes():
-    for manifest in V3_TASKS:
+def declared_wrong_fixes():
+    for manifest in DECLARED_VARIANTS:
         for variant, caught in wrong_variants(manifest)["fixes"].items():
             yield pytest.param(
                 manifest, variant, caught, id=f"{manifest.parent.name}:{variant}"
             )
 
 
-@pytest.mark.parametrize("manifest, variant, caught", list(v3_wrong_fixes()))
-def test_v3_declared_wrong_fix_fails_real_verifier(
+@pytest.mark.parametrize("manifest, variant, caught", list(declared_wrong_fixes()))
+def test_declared_wrong_fix_fails_real_verifier(
     manifest, variant, caught, tmp_path, protocol_backend, monkeypatch
 ):
     results = recorded_cases(monkeypatch)
@@ -592,21 +602,53 @@ def test_v3_declared_wrong_fix_fails_real_verifier(
     )
 
 
-def v3_wrong_tests():
-    for manifest in V3_TASKS:
+def declared_wrong_tests():
+    for manifest in DECLARED_VARIANTS:
         for test, failing in wrong_variants(manifest)["tests"].items():
             yield pytest.param(
                 manifest, test, failing, id=f"{manifest.parent.name}:{test}"
             )
 
 
-@pytest.mark.parametrize("manifest, test, failing", list(v3_wrong_tests()))
+@pytest.mark.parametrize("manifest, test, failing", list(declared_wrong_tests()))
 @pytest.mark.parametrize("submission", ["reference", "alternative"])
-def test_v3_declared_wrong_test_fails_real_verifier(
+def test_declared_wrong_test_fails_real_verifier(
     manifest, test, failing, submission, tmp_path, protocol_backend
 ):
     cell = grade(manifest, apply(manifest, stage(manifest, tmp_path), submission, test))
     assert checks(cell)["edited_only_allowed_files"]
     assert checks(cell)["hidden_tests_pass"]
-    assert {name for name, passed in checks(cell).items() if not passed} == set(failing)
+    expected = set(failing)
+    if submission == "reference" and "regression_test_passes_on_reference" in expected:
+        expected.add("regression_test_passes_on_submission")
+    assert {name for name, passed in checks(cell).items() if not passed} == expected
     assert cell.outcome == outcomes.FAILED, cell.reason
+
+
+def test_hardtier_fix_task_mix():
+    from collections import Counter
+
+    assert Counter(path.parent.name.split("-", 3)[2] for path in HARDTIER_TASKS) == {
+        "regression": 2,
+        "wrong": 2,
+        "sentinel": 2,
+    }
+    for manifest in HARDTIER_TASKS:
+        root = manifest.parent
+        task = load_task(root)
+        assert task.task_version == 1 and task.suite == "hard-fix"
+        assert (root / "expected/PROVENANCE.md").read_text().strip() == (
+            "Synthetic (HARDTIER-01). No source pull request or private input."
+        )
+        declaration = wrong_variants(manifest)
+        if manifest in REGRESSION:
+            assert len(task.regression_test_must_fail_variants) >= 3
+            assert set(declaration["tests"]) == {
+                "asserts-nothing.py",
+                "symptom-only.py",
+                "keyed-to-implementation.py",
+            }
+        elif "-wrong-recommendation-" in task.id:
+            assert "literal-advice" in declaration["fixes"]
+        else:
+            assert {"default-off", "default-zero"} & set(declaration["fixes"])

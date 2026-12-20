@@ -1,0 +1,53 @@
+[
+  {
+    "call": "from gallery import browse\nrows = [{\"rank\": 4, \"id\": \"c\"}, {\"rank\": 5, \"id\": \"a\"}, {\"rank\": 4, \"id\": \"a\"}]\nresult = browse(iter(rows), (4, \"b\"), 1)\n",
+    "expected": {
+      "ok": [
+        [
+          "c"
+        ],
+        [
+          4,
+          "c"
+        ]
+      ]
+    }
+  },
+  {
+    "call": "from gallery import browse\nrows = [{\"rank\": 4, \"id\": \"a\"}, {\"rank\": 4, \"id\": \"b\"}, {\"rank\": 5, \"id\": \"c\"}]\nresult = browse(rows, (4, \"b\"), 2)\n",
+    "expected": {
+      "ok": [
+        [
+          "c"
+        ],
+        null
+      ]
+    }
+  },
+  {
+    "call": "from gallery import browse\nresult = browse([{\"rank\": 4, \"id\": \"z\"}], (5, \"a\"), 2)\n",
+    "expected": {
+      "ok": [
+        [],
+        null
+      ]
+    }
+  },
+  {
+    "call": "from gallery import browse\nresult = [browse([], (9, \"a\"), 1), browse([{\"rank\": 6, \"id\": \"a\"}], limit=1)]\n",
+    "expected": {
+      "ok": [
+        [
+          [],
+          null
+        ],
+        [
+          [
+            "a"
+          ],
+          null
+        ]
+      ]
+    }
+  }
+]

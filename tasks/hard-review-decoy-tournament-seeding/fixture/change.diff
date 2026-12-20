@@ -1,0 +1,272 @@
+diff --git a/seeding.py b/seeding.py
+new file mode 100644
+--- /dev/null
++++ b/seeding.py
+@@ -0,0 +1,81 @@
++"""Accumulate qualifying score data and produce ordered seeds."""
++
++from dataclasses import dataclass
++
++from match_feed import Team
++
++
++@dataclass
++class Tally:
++    team: Team
++    played: int = 0
++    wins: int = 0
++    draws: int = 0
++    scored: int = 0
++    conceded: int = 0
++
++    @property
++    def losses(self):
++        return self.played - self.wins - self.draws
++
++    @property
++    def points(self):
++        return 3 * self.wins + self.draws
++
++    @property
++    def differential(self):
++        return self.scored - self.conceded
++
++    def add(self, scored, conceded):
++        self.played += 1
++        self.wins += scored > conceded
++        self.draws += scored == conceded
++        self.scored += scored
++        self.conceded += conceded
++
++
++@dataclass(frozen=True)
++class Seed:
++    number: int
++    team: Team
++    points: int
++    differential: int
++
++
++def ranking_key(tally):
++    return (-tally.points, -tally.differential, tally.team.registered)
++
++
++def standings(teams, matches):
++    table = {team.code: Tally(team) for team in teams}
++    for row in matches:
++        if not row.played:
++            continue
++        table[row.home].add(row.home_score, row.away_score)
++        table[row.away].add(row.away_score, row.home_score)
++    return sorted(table.values(), key=ranking_key)
++
++
++def seeds(table):
++    return tuple(
++        Seed(number, row.team, row.points, row.differential)
++        for number, row in enumerate(table, 1)
++    )
++
++
++def table_rows(table):
++    return [
++        {
++            "team": row.team.code,
++            "name": row.team.name,
++            "played": row.played,
++            "wins": row.wins,
++            "draws": row.draws,
++            "losses": row.losses,
++            "scored": row.scored,
++            "conceded": row.conceded,
++            "points": row.points,
++            "differential": row.differential,
++        }
++        for row in table
++    ]
+diff --git a/bracket.py b/bracket.py
+new file mode 100644
+--- /dev/null
++++ b/bracket.py
+@@ -0,0 +1,103 @@
++"""Create first-round pairings and operator display data."""
++
++from dataclasses import dataclass
++
++from seeding import Seed, seeds, standings, table_rows
++
++
++def positions(size):
++    """Return mirrored seed slots, with the stronger seed on top of its pair.
++
++    size must be a power of two of at least two. Adjacent slots
++    play each other and adjacent pair winners meet next.
++    """
++    if size < 2 or size & (size - 1):
++        raise ValueError("bracket size must be a power of two")
++    layout = [1, 2]
++    while len(layout) < size:
++        mirror = 2 * len(layout) + 1
++        layout = [seed for original in layout for seed in (original, mirror - original)]
++    return layout
++
++
++@dataclass(frozen=True)
++class Pairing:
++    home: Seed | None
++    away: Seed | None
++
++    @property
++    def bye(self):
++        if self.home is None:
++            return self.away
++        if self.away is None:
++            return self.home
++        return None
++
++
++def first_round(entries):
++    if not entries:
++        return ()
++    size = max(2, 1 << (len(entries) - 1).bit_length())
++    ordered = {entry.number: entry for entry in entries}
++    slots = [ordered.get(number) for number in positions(size)]
++    return tuple(Pairing(slots[index], slots[index + 1]) for index in range(0, size, 2))
++
++
++def _entrant(seed):
++    if seed is None:
++        return None
++    return {"seed": seed.number, "team": seed.team.code}
++
++
++def bracket_rows(round_one):
++    return [
++        {
++            "home": _entrant(pair.home),
++            "away": _entrant(pair.away),
++            "bye": _entrant(pair.bye),
++        }
++        for pair in round_one
++    ]
++
++
++def played_board(matches):
++    return [
++        {
++            "match": row.identifier,
++            "home": row.home,
++            "away": row.away,
++            "score": (row.home_score, row.away_score),
++            "exhibition": row.exhibition,
++        }
++        for row in matches
++        if row.played
++    ]
++
++
++def next_slots(round_one):
++    """Describe each seed that advances automatically from a first-round bye.
++
++    Use the first-round pairing index so later score updates cannot move a
++    team to a different second-round slot. A contested match has no seed yet.
++    """
++    return [None if pair.bye is None else pair.bye.number for pair in round_one]
++
++
++def match_counts(table):
++    """Summarize total team outcomes and counted matches over the qualifying table."""
++    table = tuple(table)
++    return {
++        "matches": sum(row.played for row in table) // 2,
++        "draws": sum(row.draws for row in table) // 2,
++        "decisions": sum(row.wins for row in table),
++    }
++
++
++def operator_view(teams, matches):
++    matches = tuple(matches)
++    table = standings(teams, matches)
++    return {
++        "table": table_rows(table),
++        "bracket": bracket_rows(first_round(seeds(table))),
++        "scoreboard": played_board(matches),
++    }
+diff --git a/test_visible.py b/test_visible.py
+new file mode 100644
+--- /dev/null
++++ b/test_visible.py
+@@ -0,0 +1,73 @@
++import unittest
++
++from bracket import bracket_rows, first_round, operator_view, played_board, positions
++from match_feed import Match, Team
++from seeding import seeds, standings, table_rows
++
++
++class BracketSmoke(unittest.TestCase):
++    def setUp(self):
++        self.teams = [
++            Team("juniper", "Juniper", 1),
++            Team("cedar", "Cedar", 2),
++            Team("pine", "Pine", 3),
++        ]
++
++    def test_qualifying_match(self):
++        view = operator_view(self.teams, [Match("m1", "pine", "cedar", 2, 1)])
++        self.assertEqual(
++            [row["team"] for row in view["table"]], ["pine", "juniper", "cedar"]
++        )
++        self.assertEqual([row["points"] for row in view["table"]], [3, 0, 0])
++        self.assertEqual([row["differential"] for row in view["table"]], [1, 0, -1])
++        self.assertEqual(view["bracket"][0]["bye"], {"seed": 1, "team": "pine"})
++
++    def test_slot_order_and_byes(self):
++        first, second = first_round(seeds(standings(self.teams, [])))
++        self.assertIs(first.bye, first.home)
++        self.assertIsNone(first.away)
++        self.assertIsNone(second.bye)
++        self.assertEqual(positions(4), [1, 4, 2, 3])
++        with self.assertRaises(ValueError):
++            positions(6)
++
++    def test_pending_match_is_not_played(self):
++        pending = Match("m1", "pine", "cedar", None, None)
++        view = operator_view(self.teams, [pending])
++        self.assertEqual(view["scoreboard"], [])
++        self.assertEqual([row["played"] for row in view["table"]], [0, 0, 0])
++
++    def test_zero_score_draw(self):
++        draw = Match("m2", "pine", "cedar", 0, 0)
++        table = table_rows(standings(self.teams, [draw]))
++        self.assertEqual([row["draws"] for row in table], [1, 1, 0])
++        self.assertEqual(played_board([draw])[0]["score"], (0, 0))
++
++    def test_next_slots_only_prefill_byes(self):
++        from bracket import next_slots
++
++        self.assertEqual(
++            next_slots(first_round(seeds(standings(self.teams, [])))), [1, None]
++        )
++        extra = Team("larch", "Larch", 4)
++        full = standings([*self.teams, extra], [])
++        self.assertEqual(next_slots(first_round(seeds(full))), [None, None])
++
++    def test_counts_are_per_match(self):
++        from bracket import match_counts
++
++        table = standings(
++            self.teams,
++            [Match("a", "cedar", "pine", 1, 0), Match("b", "pine", "juniper", 2, 2)],
++        )
++        self.assertEqual(
++            match_counts(iter(table)), {"matches": 2, "draws": 1, "decisions": 1}
++        )
++        self.assertEqual(match_counts([]), {"matches": 0, "draws": 0, "decisions": 0})
++
++    def test_one_team_has_one_bye(self):
++        (pair,) = bracket_rows(first_round(seeds(standings(self.teams[:1], []))))
++        self.assertEqual(pair["bye"], {"seed": 1, "team": "juniper"})
++        self.assertEqual(
++            operator_view([], []), {"table": [], "bracket": [], "scoreboard": []}
++        )

@@ -1,0 +1,280 @@
+diff --git a/merge_notes.py b/merge_notes.py
+new file mode 100644
+--- /dev/null
++++ b/merge_notes.py
+@@ -0,0 +1,82 @@
++"""Three-way merge of snapshots supplied by the notebook editor."""
++
++from dataclasses import dataclass, replace
++
++from notebook import Note
++
++FIELDS = ("text", "label", "pinned")
++RECORD = "record"
++
++
++@dataclass(frozen=True)
++class Conflict:
++    key: int
++    field: str
++    left: object
++    right: object
++
++
++@dataclass(frozen=True)
++class Merge:
++    notes: dict[int, Note]
++    conflicts: tuple[Conflict, ...]
++    base: dict[int, Note]
++
++    def ordered_notes(self):
++        return sorted(self.notes.values(), key=Note.sort_key)
++
++
++def _index(notes):
++    return {note.number: note for note in notes}
++
++
++def _merge_fields(key, base, left, right):
++    values = {}
++    conflicts = []
++    for field in FIELDS:
++        original = getattr(base, field)
++        a, b = getattr(left, field), getattr(right, field)
++        if a == b:
++            values[field] = a
++        elif a == original:
++            values[field] = b
++        elif b == original:
++            values[field] = a
++        else:
++            values[field] = original
++            conflicts.append(Conflict(key, field, a, b))
++    return replace(base, **values), conflicts
++
++
++def _merge_one(key, base, left, right):
++    if left == right:
++        return left, []
++    unchanged = _merge_unchanged_side(base, left, right)
++    if unchanged is not None:
++        return unchanged
++    if left is None or right is None:
++        return None, []
++    if base is None:
++        return None, [Conflict(key, RECORD, left, right)]
++    return _merge_fields(key, base, left, right)
++
++
++def merge(base, left, right):
++    originals, first, second = _index(base), _index(left), _index(right)
++    kept, conflicts = {}, []
++    for key in sorted(originals.keys() | first.keys() | second.keys()):
++        note, pending = _merge_one(
++            key, originals.get(key), first.get(key), second.get(key)
++        )
++        if note is not None:
++            kept[key] = note
++        conflicts.extend(pending)
++    return Merge(kept, tuple(conflicts), originals)
++
++
++def _merge_unchanged_side(base, left, right):
++    if left == base:
++        return right, []
++    if right == base:
++        return left, []
++    return None
+diff --git a/editor.py b/editor.py
+new file mode 100644
+--- /dev/null
++++ b/editor.py
+@@ -0,0 +1,99 @@
++"""Preview unresolved merges and apply explicit editor choices."""
++
++from collections import defaultdict
++from dataclasses import asdict, dataclass, replace
++
++from merge_notes import RECORD, Conflict, Merge, merge
++
++
++def _candidate(conflict, side):
++    if side == "left":
++        return conflict.left
++    if side == "right":
++        return conflict.right
++    raise ValueError("expected a left or right choice")
++
++
++def _choice_key(conflict):
++    return conflict.key, conflict.field
++
++
++def finalize(draft: Merge, choices):
++    """Apply every pending choice to the preview and return ordered notes.
++
++    Choices are keyed by the conflict identity and field. Extra or
++    missing choices are rejected before altering the draft.
++    """
++    _validate_choices(draft, choices)
++    resolved = draft.notes.copy()
++    for conflict in draft.conflicts:
++        choice = _candidate(conflict, choices[_choice_key(conflict)])
++        if conflict.field == RECORD:
++            if choice is None:
++                resolved.pop(conflict.key, None)
++            else:
++                resolved[conflict.key] = choice
++        else:
++            previous = draft.base[conflict.key]
++            resolved[conflict.key] = replace(previous, **{conflict.field: choice})
++    return sorted(resolved.values(), key=lambda note: note.sort_key())
++
++
++def _for_display(value):
++    if hasattr(value, "sort_key"):
++        return asdict(value)
++    return value
++
++
++@dataclass(frozen=True)
++class Panel:
++    conflict: Conflict
++
++    def as_row(self):
++        return {
++            "key": self.conflict.key,
++            "field": self.conflict.field,
++            "from_left": _for_display(self.conflict.left),
++            "from_right": _for_display(self.conflict.right),
++        }
++
++
++def panels(draft):
++    return tuple(Panel(conflict) for conflict in draft.conflicts)
++
++
++def sheets(notes):
++    grouped = defaultdict(list)
++    for note in sorted(notes, key=lambda item: item.sort_key()):
++        grouped[note.sheet].append(asdict(note))
++    return dict(grouped)
++
++
++def preview(base, left, right):
++    draft = merge(base, left, right)
++    return {
++        "sheets": sheets(draft.ordered_notes()),
++        "conflicts": [panel.as_row() for panel in panels(draft)],
++    }
++
++
++def issue_counts(draft):
++    """Return the number of unresolved disagreements by editable field."""
++    counts = defaultdict(int)
++    for conflict in draft.conflicts:
++        counts[conflict.field] += 1
++    return dict(counts)
++
++
++def preview_sheet(draft, sheet):
++    """Filter the displayed preview without changing the set of pending choices."""
++    return [asdict(note) for note in draft.ordered_notes() if note.sheet == sheet]
++
++
++def export_merged(draft, choices):
++    return sheets(finalize(draft, choices))
++
++
++def _validate_choices(draft, choices):
++    if set(choices) != {_choice_key(conflict) for conflict in draft.conflicts}:
++        raise ValueError("a choice is required for each pending conflict")
+diff --git a/test_visible.py b/test_visible.py
+new file mode 100644
+--- /dev/null
++++ b/test_visible.py
+@@ -0,0 +1,84 @@
++import unittest
++from dataclasses import replace
++
++from editor import export_merged, finalize, panels, preview
++from merge_notes import merge
++from notebook import Note
++
++
++class MergeSmoke(unittest.TestCase):
++    def setUp(self):
++        self.original = Note("meadow", 1, "two asters")
++
++    def test_preview_combines_independent_fields(self):
++        left = replace(self.original, text="three asters")
++        right = replace(self.original, label="reviewed", pinned=True)
++        result = preview([self.original], [left], [right])
++        self.assertEqual(result["conflicts"], [])
++        self.assertEqual(
++            result["sheets"]["meadow"][0],
++            {
++                "sheet": "meadow",
++                "number": 1,
++                "text": "three asters",
++                "label": "reviewed",
++                "pinned": True,
++            },
++        )
++
++    def test_simple_resolution(self):
++        left = replace(self.original, text="three asters")
++        right = replace(self.original, text="four asters")
++        draft = merge([self.original], [left], [right])
++        self.assertEqual(draft.ordered_notes(), [self.original])
++        self.assertEqual(panels(draft)[0].as_row()["from_left"], "three asters")
++        self.assertEqual(finalize(draft, {(1, "text"): "right"}), [right])
++        self.assertEqual(draft.ordered_notes(), [self.original])
++
++    def test_distinct_additions(self):
++        other = Note("marsh", 2, "birch")
++        draft = merge([], [self.original], [other])
++        self.assertEqual(list(export_merged(draft, {})), ["marsh", "meadow"])
++
++    def test_competing_additions(self):
++        other = replace(self.original, text="three marigolds")
++        draft = merge([], [other], [self.original])
++        self.assertEqual(
++            panels(draft)[0].as_row()["from_left"]["text"], "three marigolds"
++        )
++        self.assertEqual(finalize(draft, {(1, "record"): "left"}), [other])
++        with self.assertRaises(ValueError):
++            finalize(draft, {(1, "record"): "base"})
++
++    def test_choosing_a_sheet_preserves_draft(self):
++        from editor import issue_counts, preview_sheet
++
++        other = Note("marsh", 6, "broadleaf")
++        left = replace(self.original, label="checked")
++        right = replace(self.original, label="pending")
++        draft = merge([self.original, other], [left, other], [right, other])
++        self.assertEqual(
++            [row["text"] for row in preview_sheet(draft, "marsh")], ["broadleaf"]
++        )
++        self.assertEqual(preview_sheet(draft, "estuary"), [])
++        self.assertEqual(issue_counts(draft), {"label": 1})
++        self.assertEqual(finalize(draft, {(1, "label"): "left"}), [other, left])
++
++    def test_pending_record_choices_are_mandatory(self):
++        competing = replace(self.original, text="new note")
++        draft = merge([], [self.original], [competing])
++        self.assertEqual(draft.ordered_notes(), [])
++        with self.assertRaises(ValueError):
++            finalize(draft, {})
++        with self.assertRaises(ValueError):
++            finalize(draft, {(1, "record"): "right", (3, "text"): "left"})
++
++    def test_one_sided_delete_and_one_sided_append(self):
++        new = Note("meadow", 3, "blue flowers")
++        draft = merge([self.original], [self.original, new], [])
++        self.assertEqual(finalize(draft, {}), [new])
++
++    def test_clear_when_both_removed(self):
++        self.assertEqual(
++            preview([self.original], [], []), {"sheets": {}, "conflicts": []}
++        )

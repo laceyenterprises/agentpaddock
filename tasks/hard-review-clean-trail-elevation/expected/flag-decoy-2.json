@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "file": "elevation.py",
+      "line_start": 65,
+      "line_end": 65,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Below-sea-level observations should not influence the route extrema."
+    }
+  ]
+}

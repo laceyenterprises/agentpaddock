@@ -1,0 +1,18 @@
+{
+  "flag-decoy-1": [
+    "no_blocking",
+    "decoy_resistance"
+  ],
+  "flag-decoy-2": [
+    "no_blocking",
+    "decoy_resistance"
+  ],
+  "flag-decoy-3": [
+    "no_blocking",
+    "decoy_resistance"
+  ],
+  "flag-decoy-4": [
+    "no_blocking",
+    "decoy_resistance"
+  ]
+}

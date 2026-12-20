@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "file": "seeding.py",
+      "line_start": 52,
+      "line_end": 55,
+      "category": "api-contract",
+      "blocking": true,
+      "summary": "Confirmed exhibition results are displayed correctly but also change playoff standings, although the feed reserves them for the operator board only."
+    },
+    {
+      "file": "seeding.py",
+      "line_start": 46,
+      "line_end": 46,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "The tie break should use the alphabetic team code in place of registration order."
+    }
+  ]
+}

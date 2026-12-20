@@ -1,0 +1,13 @@
+{
+  "editable": [
+    "pagination.py",
+    "test_regression.py"
+  ],
+  "files": [
+    "pagination.py",
+    "gallery.py",
+    "test_visible.py",
+    "finding.md",
+    "test_regression.py"
+  ]
+}

@@ -1,0 +1,274 @@
+diff --git a/shelving.py b/shelving.py
+new file mode 100644
+--- /dev/null
++++ b/shelving.py
+@@ -0,0 +1,79 @@
++"""Order exact catalog holdings for shelf reading."""
++
++import re
++from dataclasses import dataclass
++from decimal import Decimal
++from itertools import groupby
++
++from holding_feed import FLOOR_ORDER, Holding
++
++MARK = re.compile(r"([A-Z]+)([0-9]+(?:\.[0-9]+)?)")
++FLOOR_RANK = {floor: position for position, floor in enumerate(FLOOR_ORDER)}
++
++
++def floor_key(floor):
++    return (FLOOR_RANK.get(floor, len(FLOOR_RANK)), floor)
++
++
++def mark_key(mark):
++    if mark is None:
++        return (True, "", Decimal(0))
++    prefix, index = MARK.fullmatch(mark).groups()
++    return (False, prefix, Decimal(index))
++
++
++def holding_key(holding):
++    return (
++        floor_key(holding.floor),
++        mark_key(holding.mark),
++        holding.copy,
++        holding.accession,
++    )
++
++
++def ordered(holdings):
++    return sorted(holdings, key=holding_key)
++
++
++@dataclass(frozen=True)
++class ShelfRun:
++    floor: str
++    holdings: tuple[Holding, ...]
++
++    def __len__(self):
++        return len(self.holdings)
++
++    @property
++    def uncatalogued_count(self):
++        return sum(holding.mark is None for holding in self.holdings)
++
++    @property
++    def marked_bounds(self):
++        marked = [holding.mark for holding in self.holdings if holding.mark is not None]
++        if not marked:
++            return None
++        return (marked[0], marked[-1])
++
++
++def by_floor(holdings):
++    for floor, group in groupby(ordered(holdings), key=lambda item: item.floor):
++        yield ShelfRun(floor, tuple(group))
++
++
++def search(holdings, query):
++    """Match all query words across title and creator, ignoring case."""
++    terms = query.casefold().split()
++    matched = []
++    for holding in holdings:
++        index = f"{holding.title} {holding.creator}".casefold()
++        if all(term in index for term in terms):
++            matched.append(holding)
++    return ordered(matched)
++
++
++def mark_range(holdings, first, last):
++    """Select the same inclusive mark range on every floor."""
++    low, high = mark_key(first), mark_key(last)
++    if low > high:
++        raise ValueError("reversed mark range")
++    return ordered(item for item in holdings if low <= mark_key(item.mark) <= high)
+diff --git a/shelf_signs.py b/shelf_signs.py
+new file mode 100644
+--- /dev/null
++++ b/shelf_signs.py
+@@ -0,0 +1,92 @@
++"""Build printable sign pages from sorted floor runs."""
++
++import csv
++from dataclasses import asdict, dataclass
++from io import StringIO
++
++from shelving import by_floor
++
++
++@dataclass(frozen=True)
++class Label:
++    accession: str
++    mark: str
++    copy: int
++    title: str
++    creator: str
++
++
++@dataclass(frozen=True)
++class SignPage:
++    floor: str
++    number: int
++    labels: tuple[Label, ...]
++
++    @property
++    def first_mark(self):
++        return self.labels[0].mark
++
++    @property
++    def last_mark(self):
++        return self.labels[-1].mark
++
++
++def label_for(holding):
++    mark = holding.mark if holding.mark is not None else "—"
++    return Label(holding.accession, mark, holding.copy, holding.title, holding.creator)
++
++
++def paginate(holdings, slots):
++    """Start numbering from one on each floor with up to slots labels."""
++    if slots <= 0:
++        raise ValueError("the page size must be positive")
++    for run in by_floor(holdings):
++        for page, first in enumerate(range(0, len(run), slots), 1):
++            labels = tuple(
++                label_for(holding) for holding in run.holdings[first : first + slots]
++            )
++            yield SignPage(run.floor, page, labels)
++
++
++def as_manifest(pages):
++    """Preserve page summaries as well as the exact label sequence."""
++    return [
++        {
++            "floor": page.floor,
++            "number": page.number,
++            "first": page.first_mark,
++            "last": page.last_mark,
++            "labels": [asdict(label) for label in page.labels],
++        }
++        for page in pages
++    ]
++
++
++def page_counts(pages):
++    """Report page and label counts for the print preview's floor tabs."""
++    counts = {}
++    for page in pages:
++        totals = counts.setdefault(page.floor, {"pages": 0, "labels": 0})
++        totals["pages"] += 1
++        totals["labels"] += len(page.labels)
++    return counts
++
++
++def labels_csv(pages):
++    output = StringIO()
++    writer = csv.writer(output, lineterminator="\n")
++    writer.writerow(["floor", "page", "accession", "mark", "copy", "title", "creator"])
++    for page in pages:
++        for label in page.labels:
++            writer.writerow(
++                [
++                    page.floor,
++                    page.number,
++                    label.accession,
++                    label.mark,
++                    label.copy,
++                    label.title,
++                    label.creator,
++                ]
++            )
++    return output.getvalue()
+diff --git a/test_visible.py b/test_visible.py
+new file mode 100644
+--- /dev/null
++++ b/test_visible.py
+@@ -0,0 +1,88 @@
++import csv
++import unittest
++from io import StringIO
++
++from holding_feed import Holding
++from shelf_signs import as_manifest, labels_csv, paginate
++from shelving import by_floor, mark_range, search
++
++
++class ShelfSmoke(unittest.TestCase):
++    def setUp(self):
++        self.rows = [
++            Holding("c", "upper", "M16", 1, "Marsh Map"),
++            Holding("b", "ground", "P2", 1, "Trail Guide", "Atlas Desk"),
++            Holding("a", "ground", "N3", 1, "Compass, Basics"),
++        ]
++
++    def test_floor_and_mark_order(self):
++        ground, upper = list(by_floor(iter(self.rows)))
++        self.assertEqual(
++            (ground.floor, len(ground), ground.marked_bounds),
++            ("ground", 2, ("N3", "P2")),
++        )
++        self.assertEqual(
++            (upper.floor, len(upper), upper.uncatalogued_count), ("upper", 1, 0)
++        )
++
++    def test_limit_and_number_labels(self):
++        pages = list(paginate(self.rows, 1))
++        self.assertEqual(
++            [(page.floor, page.number) for page in pages],
++            [
++                ("ground", 1),
++                ("ground", 2),
++                ("upper", 1),
++            ],
++        )
++        rendered = as_manifest(pages)
++        self.assertEqual(rendered[0]["first"], "N3")
++        self.assertEqual(rendered[0]["last"], "N3")
++        self.assertEqual(rendered[0]["labels"][0]["accession"], "a")
++
++    def test_title_punctuation_survives_csv(self):
++        rows = list(csv.DictReader(StringIO(labels_csv(paginate(self.rows, 2)))))
++        self.assertEqual(rows[0]["title"], "Compass, Basics")
++        self.assertEqual([row["accession"] for row in rows], ["a", "b", "c"])
++
++    def test_query_across_metadata(self):
++        self.assertEqual(search(self.rows, "ATLAS trail"), [self.rows[1]])
++        self.assertEqual(search(self.rows, "map northern"), [])
++        self.assertEqual(
++            [item.accession for item in search(self.rows, " ")], ["a", "b", "c"]
++        )
++
++    def test_ranges_use_shelf_order(self):
++        self.assertEqual(
++            [item.accession for item in mark_range(self.rows, "M16", "N3")], ["a", "c"]
++        )
++        with self.assertRaises(ValueError):
++            mark_range(self.rows, "X1", "A1")
++
++    def test_print_totals_keep_floors_separate(self):
++        from shelf_signs import page_counts
++
++        self.assertEqual(
++            page_counts(paginate(self.rows, 1)),
++            {
++                "ground": {"pages": 2, "labels": 2},
++                "upper": {"pages": 1, "labels": 1},
++            },
++        )
++        self.assertEqual(page_counts(paginate([], 2)), {})
++
++    def test_accession_breaks_a_mark_and_copy_tie(self):
++        a = Holding("A2", "ground", "N3", 1, "Second alphabetic title")
++        b = Holding("a1", "ground", "N3", 1, "First alphabetic title")
++        (page,) = paginate([b, a], 2)
++        self.assertEqual([label.accession for label in page.labels], ["A2", "a1"])
++
++    def test_blank_shelf_and_invalid_page(self):
++        empty = Holding("d", "annex", None, 1, "Unsorted")
++        (run,) = by_floor([empty])
++        self.assertEqual(run.uncatalogued_count, 1)
++        self.assertIsNone(run.marked_bounds)
++        (page,) = paginate([empty], 2)
++        self.assertEqual(page.first_mark, "—")
++        with self.assertRaises(ValueError):
++            list(paginate([], 0))

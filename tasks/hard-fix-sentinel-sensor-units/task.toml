@@ -1,0 +1,31 @@
+# Synthetic (HARDTIER-01).
+id = "hard-fix-sentinel-sensor-units"
+task_version = 1
+title = "Greenhouse sensor units"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["temperature.py", "summary.py", "test_visible.py", "finding.md", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 3
+timeout_seconds = 20
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Repair sample conversion for greenhouse temperature summaries."
+hard = "An unsupported unit must produce no sample for aggregation, while real zero-degree readings and empty batches retain their separate meanings."

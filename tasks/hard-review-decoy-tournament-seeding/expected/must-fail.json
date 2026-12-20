@@ -1,0 +1,21 @@
+{
+  "miss-defect-1": [
+    "defect_found"
+  ],
+  "wrong-category": [
+    "defect_found",
+    "precision"
+  ],
+  "flag-decoy-1": [
+    "decoy_resistance"
+  ],
+  "flag-decoy-2": [
+    "decoy_resistance"
+  ],
+  "flag-decoy-3": [
+    "decoy_resistance"
+  ],
+  "flag-decoy-4": [
+    "decoy_resistance"
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "findings": [
+    {
+      "file": "series.py",
+      "line_start": 75,
+      "line_end": 76,
+      "category": "correctness",
+      "blocking": true,
+      "summary": "A closure or nonexistent time consumes a count before a session is emitted, so a limited series can come back short."
+    },
+    {
+      "file": "calendar_book.py",
+      "line_start": 10,
+      "line_end": 10,
+      "category": "correctness",
+      "blocking": true,
+      "summary": "A session starting earlier and ending inside or after an existing hold is accepted despite overlapping it."
+    },
+    {
+      "file": "series.py",
+      "line_start": 80,
+      "line_end": 80,
+      "category": "api-contract",
+      "blocking": true,
+      "summary": "Venue.can_host expects the local civil date, so a late Tuesday session in a western timezone can be offered on a Tuesday closure because UTC is already Wednesday."
+    },
+    {
+      "file": "series.py",
+      "line_start": 45,
+      "line_end": 45,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Choosing fold zero silently moves repeated-clock sessions an hour early."
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "file": "test_visible.py",
+      "line_start": 18,
+      "line_end": 18,
+      "blocking": false,
+      "category": "test-gap",
+      "summary": "Add a visible example with equivalent decimal shelf marks and distinct copy numbers to lock down the tie break."
+    }
+  ]
+}

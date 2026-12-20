@@ -358,8 +358,9 @@ grading (`tests/test_review_checks_rfd_parity.py`).
 
 `batteries/hrf-pilot.toml` selects both suites, codex (`gpt-6.1-sol`,
 `gpt-6-astra`) and claude-code (`claude-opus-5-5`, `claude-sonnet-5-5`) at
-`high`, three repetitions (144 cells). It excludes the `-v2` and `-v3` tasks, which are
-calibrated separately. Set its token budget before a real run.
+`high`, three repetitions (144 cells). It excludes the `-v2` and `-v3` tasks
+and the twelve HARDTIER-01 synthetic tasks to preserve the historical pilot
+cohort. Set its token budget before a real run.
 
 `projects/gym-hard-review-fix/activation/hrf.yaml` holds two PMA probes, run
 after a deploy that touches the pack. RFD's `rfd.yaml` is unchanged and must

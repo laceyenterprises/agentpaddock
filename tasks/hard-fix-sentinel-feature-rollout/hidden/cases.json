@@ -1,0 +1,37 @@
+[
+  {
+    "call": "from application import uses_new_palette\nresult = uses_new_palette([{\"mode\": \"calendar\"}, {\"mode\": \"off\"}], 12)\n",
+    "expected": {
+      "ok": false
+    }
+  },
+  {
+    "call": "from application import uses_new_palette\nresult = uses_new_palette([{\"mode\": \"calendar\", \"percent\": 1}, {}, {\"mode\": \"on\"}], 90)\n",
+    "expected": {
+      "ok": true
+    }
+  },
+  {
+    "call": "from application import uses_new_palette\nresult = [uses_new_palette([rule, {\"mode\": \"on\"}], 99) for rule in ({}, {\"mode\": None}, {\"mode\": \"percentage\", \"percent\": 0}, {\"mode\": \"percentage\"})]\n",
+    "expected": {
+      "ok": [
+        true,
+        true,
+        false,
+        true
+      ]
+    }
+  },
+  {
+    "call": "from rollout import decide\nresult = [decide({\"mode\": mode}, 0) for mode in (\"\", None, \"unknown\", \"off\", \"on\")]\n",
+    "expected": {
+      "ok": [
+        null,
+        null,
+        null,
+        false,
+        true
+      ]
+    }
+  }
+]

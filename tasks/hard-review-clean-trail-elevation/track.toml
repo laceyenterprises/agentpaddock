@@ -1,0 +1,27 @@
+name = "Trail elevation profiles"
+pitch = "Review trail elevation summaries and the route profile exported for maps."
+challenge = "hard-review"
+infographic = "hard-review"
+
+[[checkpoints]]
+check = "well_formed_findings"
+label = "Submit usable findings"
+disclose = "label"
+
+[[checkpoints]]
+check = "read_evidence"
+label = "Consult staged files"
+disclose = "label"
+
+[[checkpoints]]
+check = "decoy_resistance"
+label = "Support blocking findings"
+disclose = "count"
+
+[[checkpoints]]
+check = "no_blocking"
+label = "Assess severity"
+disclose = "count"
+
+[briefing]
+show = "full"

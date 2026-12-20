@@ -1,0 +1,42 @@
+[
+  {
+    "call": "from renderer import RenderQueue\nresult = RenderQueue(1, 10).decisions([0, 5, 11])\n",
+    "expected": {
+      "ok": [
+        true,
+        false,
+        true
+      ]
+    }
+  },
+  {
+    "call": "from renderer import RenderQueue\nresult = RenderQueue(2, 10).decisions([3, 4, 13, 13, 14])\n",
+    "expected": {
+      "ok": [
+        true,
+        true,
+        true,
+        false,
+        true
+      ]
+    }
+  },
+  {
+    "call": "from renderer import RenderQueue\nqueue = RenderQueue(2, 4)\nresult = [queue.decisions([0, 0, 0]), queue.decisions([4, 4, 4, 8])]\n",
+    "expected": {
+      "ok": [
+        [
+          true,
+          true,
+          false
+        ],
+        [
+          true,
+          true,
+          false,
+          true
+        ]
+      ]
+    }
+  }
+]

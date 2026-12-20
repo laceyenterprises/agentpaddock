@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "file": "shelving.py",
+      "line_start": 22,
+      "line_end": 22,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Trailing zeroes in catalog marks make the keys collide and lose one entry."
+    }
+  ]
+}

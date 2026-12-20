@@ -1,0 +1,33 @@
+{
+  "fixes": {
+    "insufficient": [
+      2
+    ],
+    "rank-only": [
+      0
+    ],
+    "inclusive-boundary": [
+      1
+    ],
+    "empty-on-delete": [
+      0
+    ]
+  },
+  "tests": {
+    "asserts-nothing.py": [
+      "regression_test_fails_on_original",
+      "regression_test_fails_on_insufficient",
+      "regression_test_fails_on_rank-only",
+      "regression_test_fails_on_inclusive-boundary",
+      "regression_test_fails_on_empty-on-delete"
+    ],
+    "symptom-only.py": [
+      "regression_test_fails_on_insufficient",
+      "regression_test_fails_on_rank-only",
+      "regression_test_fails_on_inclusive-boundary"
+    ],
+    "keyed-to-implementation.py": [
+      "regression_test_passes_on_reference"
+    ]
+  }
+}

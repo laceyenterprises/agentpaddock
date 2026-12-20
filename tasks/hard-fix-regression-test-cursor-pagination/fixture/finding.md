@@ -1,0 +1,4 @@
+- **Browsing jumps backwards after a removal**
+  - **File:** `pagination.py`
+  - **Problem:** Removing a tile between page requests can make the gallery repeat a page.
+  - **Recommended fix:** Keep the browser's place when the previously seen tile is gone and add regression coverage.

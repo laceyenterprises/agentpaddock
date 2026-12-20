@@ -1,0 +1,28 @@
+{
+  "findings": [
+    {
+      "file": "merge_notes.py",
+      "line_start": 30,
+      "line_end": 30,
+      "category": "api-contract",
+      "blocking": true,
+      "summary": "The snapshot key omits the sheet component of the identity defined by Note."
+    },
+    {
+      "file": "editor.py",
+      "line_start": 37,
+      "line_end": 37,
+      "category": "correctness",
+      "blocking": true,
+      "summary": "Apply each field decision to the accumulated preview row so other resolved or automatically merged fields survive."
+    },
+    {
+      "file": "merge_notes.py",
+      "line_start": 57,
+      "line_end": 57,
+      "category": "data-loss",
+      "blocking": true,
+      "summary": "The merge unconditionally drops a record when the surviving branch differs from the base."
+    }
+  ]
+}

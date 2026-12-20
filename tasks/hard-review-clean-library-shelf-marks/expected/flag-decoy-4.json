@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "file": "shelf_signs.py",
+      "line_start": 44,
+      "line_end": 44,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Page numbering should continue across floors to prevent duplicate page numbers."
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "fixes": {
+    "insufficient": [
+      0
+    ],
+    "commit-as-you-go": [
+      0,
+      2
+    ],
+    "last-line-wins": [
+      0,
+      1
+    ],
+    "reject-repeated-lines": [
+      1
+    ]
+  },
+  "tests": {
+    "asserts-nothing.py": [
+      "regression_test_fails_on_original",
+      "regression_test_fails_on_insufficient",
+      "regression_test_fails_on_commit-as-you-go",
+      "regression_test_fails_on_last-line-wins",
+      "regression_test_fails_on_reject-repeated-lines"
+    ],
+    "symptom-only.py": [
+      "regression_test_fails_on_commit-as-you-go",
+      "regression_test_fails_on_reject-repeated-lines"
+    ],
+    "keyed-to-implementation.py": [
+      "regression_test_passes_on_reference"
+    ]
+  }
+}

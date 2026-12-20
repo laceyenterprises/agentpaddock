@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "file": "series.py",
+      "line_start": 75,
+      "line_end": 76,
+      "category": "correctness",
+      "blocking": true,
+      "summary": "A closure or nonexistent time consumes a count before a session is emitted, so a limited series can come back short."
+    },
+    {
+      "file": "calendar_book.py",
+      "line_start": 10,
+      "line_end": 10,
+      "category": "correctness",
+      "blocking": true,
+      "summary": "A session starting earlier and ending inside or after an existing hold is accepted despite overlapping it."
+    }
+  ]
+}

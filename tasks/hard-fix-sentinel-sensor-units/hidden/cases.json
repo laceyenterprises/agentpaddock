@@ -1,0 +1,24 @@
+[
+  {
+    "call": "from summary import daily_average\nresult = daily_average(iter([{\"unit\": \"K\", \"value\": 300}, {\"unit\": \"F\", \"value\": 50}, {\"unit\": \"C\", \"value\": 0}]))\n",
+    "expected": {
+      "ok": 5.0
+    }
+  },
+  {
+    "call": "from summary import daily_average\nresult = daily_average([{\"value\": 12}, {\"unit\": \"\", \"value\": 4}, {\"unit\": None, \"value\": 1}, {\"unit\": \"C\", \"value\": None}])\n",
+    "expected": {
+      "ok": null
+    }
+  },
+  {
+    "call": "from summary import daily_average\nresult = [daily_average([]), daily_average([{\"unit\": \"F\", \"value\": 32}]), daily_average([{\"unit\": \"K\", \"value\": 0}])]\n",
+    "expected": {
+      "ok": [
+        null,
+        0.0,
+        null
+      ]
+    }
+  }
+]

@@ -1,0 +1,38 @@
+[
+  {
+    "call": "from checkout import place_order\nstock = {\"ochre\": 6, \"brush\": 4}\nresult = [place_order(stock, iter([(\"brush\", 1), (\"ochre\", 4), (\"ochre\", 3)])), stock]\n",
+    "expected": {
+      "ok": [
+        false,
+        {
+          "ochre": 6,
+          "brush": 4
+        }
+      ]
+    }
+  },
+  {
+    "call": "from checkout import place_order\nstock = {\"ochre\": 6, \"brush\": 4}\nresult = [place_order(stock, iter([(\"ochre\", 2), (\"ochre\", 4)])), stock]\n",
+    "expected": {
+      "ok": [
+        true,
+        {
+          "ochre": 0,
+          "brush": 4
+        }
+      ]
+    }
+  },
+  {
+    "call": "from checkout import place_order\nstock = {\"ochre\": 6}\nresult = [place_order(stock, []), place_order(stock, [(\"ochre\", 1), (\"ink\", 1)]), stock]\n",
+    "expected": {
+      "ok": [
+        true,
+        false,
+        {
+          "ochre": 6
+        }
+      ]
+    }
+  }
+]

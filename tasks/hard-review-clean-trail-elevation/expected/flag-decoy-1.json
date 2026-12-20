@@ -1,0 +1,12 @@
+{
+  "findings": [
+    {
+      "file": "elevation.py",
+      "line_start": 49,
+      "line_end": 50,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Equal stations suppress a vertical movement that should count toward ascent."
+    }
+  ]
+}

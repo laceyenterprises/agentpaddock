@@ -1,0 +1,280 @@
+diff --git a/elevation.py b/elevation.py
+new file mode 100644
+--- /dev/null
++++ b/elevation.py
+@@ -0,0 +1,93 @@
++"""Measurements over adjacent points from a validated trace feed."""
++
++from dataclasses import dataclass
++from itertools import pairwise
++
++from trace_feed import Sample
++
++
++@dataclass(frozen=True)
++class Span:
++    first: int
++    distance: int
++    change: int | None
++
++    @property
++    def kind(self):
++        if self.change is None:
++            return "unknown"
++        if self.change > 0:
++            return "climb"
++        if self.change < 0:
++            return "descent"
++        return "flat"
++
++
++@dataclass(frozen=True)
++class Totals:
++    distance: int
++    covered: int
++    ascent: int
++    descent: int
++    low: int | None
++    high: int | None
++
++    @property
++    def grade(self):
++        if self.covered == 0:
++            return None
++        return (self.ascent - self.descent) / self.covered
++
++    @property
++    def coverage(self):
++        return self.covered / self.distance if self.distance else None
++
++
++def spans(points):
++    for first, (a, b) in enumerate(pairwise(points)):
++        distance = b.station - a.station
++        if distance == 0 or a.elevation is None or b.elevation is None:
++            yield Span(first, distance, None)
++        else:
++            yield Span(first, distance, b.elevation - a.elevation)
++
++
++def summarize(points):
++    points = tuple(points)
++    distance = covered = ascent = descent = 0
++    for span in spans(points):
++        distance += span.distance
++        if span.change is None:
++            continue
++        covered += span.distance
++        ascent += max(0, span.change)
++        descent += max(0, -span.change)
++    known = [point.elevation for point in points if point.elevation is not None]
++    return Totals(
++        distance,
++        covered,
++        ascent,
++        descent,
++        min(known, default=None),
++        max(known, default=None),
++    )
++
++
++def relative(points):
++    """Rebase to the first point, preserving repeated stations."""
++    points = iter(points)
++    first = next(points, None)
++    if first is None:
++        return
++    yield Sample(0, first.elevation)
++    for point in points:
++        yield Sample(point.station - first.station, point.elevation)
++
++
++def reverse(points):
++    """Return a new trace travelling from its old end back to its start."""
++    points = list(points)
++    if not points:
++        return []
++    end = points[-1].station
++    return [Sample(end - point.station, point.elevation) for point in reversed(points)]
+diff --git a/route_profile.py b/route_profile.py
+new file mode 100644
+--- /dev/null
++++ b/route_profile.py
+@@ -0,0 +1,81 @@
++"""Convert a selected trace into chart points and contiguous sections."""
++
++from dataclasses import asdict, dataclass
++from itertools import groupby
++
++from elevation import relative, reverse, spans, summarize
++
++
++@dataclass(frozen=True)
++class Section:
++    kind: str
++    first: int
++    last: int
++    distance: int
++    change: int | None
++
++
++def sections(points):
++    grouped = groupby(spans(points), key=lambda span: span.kind)
++    for kind, group in grouped:
++        first_span = next(group)
++        first, last = first_span.first, first_span.first + 1
++        distance = first_span.distance
++        change = first_span.change
++        for span in group:
++            last = span.first + 1
++            distance += span.distance
++            if change is not None:
++                change += span.change
++        yield Section(kind, first, last, distance, change)
++
++
++def choose(points, start=0, stop=None, *, backwards=False):
++    """Select a Python-style point slice, then orient and rebase it."""
++    selected = list(points)[start:stop]
++    return reverse(selected) if backwards else list(relative(selected))
++
++
++def profile(points, start=0, stop=None, *, backwards=False):
++    selected = choose(points, start, stop, backwards=backwards)
++    metrics = summarize(selected)
++    return {
++        "points": [asdict(point) for point in selected],
++        "sections": [asdict(section) for section in sections(selected)],
++        "totals": dict(asdict(metrics), grade=metrics.grade, coverage=metrics.coverage),
++    }
++
++
++def waypoints(points):
++    """Index every sample by its station for the route inspector.
++
++    Repeated stations can have different observations and are
++    returned in traversal order on the map.
++    """
++    points_by_station = {}
++    for position, point in enumerate(points):
++        points_by_station.setdefault(point.station, []).append(position)
++    return points_by_station
++
++
++def kind_totals(chart):
++    """Report horizontal distance and number of spans per displayed section kind."""
++    totals = {}
++    for section in chart["sections"]:
++        entry = totals.setdefault(section["kind"], {"distance": 0, "spans": 0})
++        entry["distance"] += section["distance"]
++        entry["spans"] += section["last"] - section["first"]
++    return totals
++
++
++def section_label(section):
++    distance = section["distance"]
++    change = section["change"]
++    if change is None:
++        return f"{distance} m without elevation data"
++    return f"{distance} m, {change:+d} m elevation change"
++
++
++def section_points(chart, section):
++    """Return the chart points belonging to one exported section."""
++    return chart["points"][section["first"] : section["last"] + 1]
+diff --git a/test_visible.py b/test_visible.py
+new file mode 100644
+--- /dev/null
++++ b/test_visible.py
+@@ -0,0 +1,91 @@
++import unittest
++
++from elevation import summarize
++from route_profile import choose, profile, section_points, waypoints
++from trace_feed import Sample
++
++
++class ProfileSmoke(unittest.TestCase):
++    def setUp(self):
++        self.trace = [Sample(10, 2), Sample(15, 6), Sample(20, 7), Sample(22, 4)]
++
++    def test_totals(self):
++        totals = summarize(iter(self.trace))
++        self.assertEqual((totals.distance, totals.covered), (12, 12))
++        self.assertEqual((totals.ascent, totals.descent), (5, 3))
++        self.assertEqual(totals.coverage, 1)
++        self.assertAlmostEqual(totals.grade, 1 / 6)
++        self.assertEqual((totals.low, totals.high), (2, 7))
++
++    def test_sections_and_shared_endpoint(self):
++        chart = profile(self.trace)
++        climb, down = chart["sections"]
++        self.assertEqual(
++            climb, {"kind": "climb", "first": 0, "last": 2, "distance": 10, "change": 5}
++        )
++        self.assertEqual(
++            down,
++            {"kind": "descent", "first": 2, "last": 3, "distance": 2, "change": -3},
++        )
++        self.assertEqual(
++            section_points(chart, climb)[-1], section_points(chart, down)[0]
++        )
++
++    def test_slice_and_reverse(self):
++        self.assertEqual(choose(self.trace, 1, 3), [Sample(0, 6), Sample(5, 7)])
++        self.assertEqual(
++            choose(self.trace, 1, 3, backwards=True), [Sample(0, 7), Sample(5, 6)]
++        )
++        oriented = profile(self.trace, backwards=True)
++        self.assertEqual(oriented["totals"]["ascent"], 3)
++        self.assertEqual(oriented["totals"]["descent"], 5)
++        self.assertEqual(oriented["points"][-1], {"station": 12, "elevation": 2})
++
++    def test_empty_and_single_point_routes(self):
++        empty = profile([], backwards=True)
++        self.assertEqual(empty["sections"], [])
++        self.assertEqual(empty["points"], [])
++        self.assertIsNone(empty["totals"]["grade"])
++        single = profile([Sample(200, 12)])
++        self.assertEqual(single["points"], [{"station": 0, "elevation": 12}])
++        self.assertEqual(single["totals"]["low"], 12)
++        self.assertIsNone(single["totals"]["coverage"])
++
++    def test_kind_totals_across_separate_sections(self):
++        from route_profile import kind_totals, section_label
++
++        chart = profile(
++            [Sample(0, 2), Sample(2, 2), Sample(5, 4), Sample(6, 4), Sample(7, None)]
++        )
++        self.assertEqual(
++            kind_totals(chart),
++            {
++                "flat": {"distance": 3, "spans": 2},
++                "climb": {"distance": 3, "spans": 1},
++                "unknown": {"distance": 1, "spans": 1},
++            },
++        )
++        self.assertEqual(
++            section_label(chart["sections"][1]), "3 m, +2 m elevation change"
++        )
++        self.assertEqual(
++            section_label(chart["sections"][-1]), "1 m without elevation data"
++        )
++
++    def test_backwards_slice_does_not_resample(self):
++        points = [
++            Sample(6, 10),
++            Sample(7, 9),
++            Sample(8, 7),
++            Sample(8, 8),
++            Sample(10, 11),
++        ]
++        selected = choose(iter(points), 1, -1, backwards=True)
++        self.assertEqual(selected, [Sample(0, 8), Sample(0, 7), Sample(1, 9)])
++        chart = profile(selected)
++        self.assertEqual(chart["totals"]["ascent"], 2)
++        self.assertEqual(chart["totals"]["descent"], 0)
++
++    def test_station_index_is_multivalued(self):
++        points = [Sample(0, 3), Sample(2, 4), Sample(2, 5), Sample(7, 9)]
++        self.assertEqual(waypoints(points), {0: [0], 2: [1, 2], 7: [3]})

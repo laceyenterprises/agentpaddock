@@ -1,0 +1,4 @@
+- **An order can drive stock below zero**
+  - **File:** `inventory.py`
+  - **Problem:** Checkout accepted two lines for the same item even though the shelf had fewer units than the pair required.
+  - **Recommended fix:** Check the order's combined demand before accepting it and test this checkout path.

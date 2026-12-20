@@ -1,0 +1,28 @@
+{
+  "findings": [
+    {
+      "file": "fares.py",
+      "line_start": 52,
+      "line_end": 53,
+      "category": "docs",
+      "blocking": true,
+      "summary": "The next tap can charge more than the remaining daily allowance, making the card total exceed the cap."
+    },
+    {
+      "file": "statement.py",
+      "line_start": 52,
+      "line_end": 54,
+      "category": "data-loss",
+      "blocking": true,
+      "summary": "The batch drops distinct taps on different cards when gate feeds reuse their card-local IDs."
+    },
+    {
+      "file": "fares.py",
+      "line_start": 43,
+      "line_end": 43,
+      "category": "api-contract",
+      "blocking": true,
+      "summary": "Physical line codes are checked against a product-pair table, rejecting covered interchanges such as local bus to rail on differently named lines."
+    }
+  ]
+}
