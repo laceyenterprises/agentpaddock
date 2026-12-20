@@ -2,8 +2,8 @@
   "findings": [
     {
       "file": "fares.py",
-      "line_start": 39,
-      "line_end": 39,
+      "line_start": 43,
+      "line_end": 43,
       "category": "api-contract",
       "blocking": true,
       "summary": "The transfer policy consumes tariff products and this call hands it the independent line identifiers."
@@ -18,8 +18,8 @@
     },
     {
       "file": "fares.py",
-      "line_start": 48,
-      "line_end": 48,
+      "line_start": 52,
+      "line_end": 52,
       "category": "correctness",
       "blocking": true,
       "summary": "The payable amount must use the cap minus the money already charged that day."

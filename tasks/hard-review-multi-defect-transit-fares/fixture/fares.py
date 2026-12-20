@@ -20,6 +20,10 @@ class Charge:
     reason: str
 
 
+def _transfer_charge(tap, day):
+    return Charge(tap, day, 0, "transfer")
+
+
 def _within_transfer_window(elapsed, minutes):
     return elapsed <= minutes
 
@@ -40,7 +44,7 @@ class Account:
 
     def charge(self, tap, tariff, day):
         if self.transfer_for(tap, tariff):
-            return Charge(tap, day, 0, "transfer")
+            return _transfer_charge(tap, day)
         self.anchor = tap
         price = tariff.base[tap.product]
         if self.spent >= tariff.daily_cap:

@@ -158,16 +158,16 @@ def test_every_task_has_public_context(manifest):
 
 
 def test_read_evidence_regrade_covers_existing_review_checks_verifiers():
-    # Tasks authored with the current matcher start at version 1.
+    # Historical regrades must still apply to users of the matcher. New users
+    # can advance their task versions without joining these cohorts.
     users = {
         verifier.parent.name
         for verifier in (ROOT / "tasks").glob("*/verifier.py")
         if "review_checks" in verifier.read_text()
-        and load_task(verifier.parent).task_version > 1
     }
-    assert users == READ_EVIDENCE_REGRADED
-    assert users == INLINE_PYTHON_READS_CREDITED
-    assert users == READ_EVIDENCE_REPORTED
+    assert READ_EVIDENCE_REGRADED <= users
+    assert INLINE_PYTHON_READS_CREDITED <= users
+    assert READ_EVIDENCE_REPORTED <= users
 
 
 @pytest.mark.parametrize("manifest", MANIFESTS, ids=lambda p: p.parent.name)

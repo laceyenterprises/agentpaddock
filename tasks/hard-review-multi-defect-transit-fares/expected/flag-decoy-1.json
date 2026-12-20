@@ -2,8 +2,8 @@
   "findings": [
     {
       "file": "fares.py",
-      "line_start": 48,
-      "line_end": 49,
+      "line_start": 52,
+      "line_end": 53,
       "category": "correctness",
       "blocking": true,
       "summary": "The next tap can charge more than the remaining daily allowance, making the card total exceed the cap."
@@ -18,16 +18,16 @@
     },
     {
       "file": "fares.py",
-      "line_start": 39,
-      "line_end": 39,
+      "line_start": 43,
+      "line_end": 43,
       "category": "api-contract",
       "blocking": true,
       "summary": "Physical line codes are checked against a product-pair table, rejecting covered interchanges such as local bus to rail on differently named lines."
     },
     {
       "file": "fares.py",
-      "line_start": 24,
-      "line_end": 24,
+      "line_start": 28,
+      "line_end": 28,
       "blocking": true,
       "category": "correctness",
       "summary": "The transfer cutoff grants an extra minute at equality."

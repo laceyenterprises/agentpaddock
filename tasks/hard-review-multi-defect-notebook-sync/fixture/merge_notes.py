@@ -51,10 +51,9 @@ def _merge_fields(key, base, left, right):
 def _merge_one(key, base, left, right):
     if left == right:
         return left, []
-    if left == base:
-        return right, []
-    if right == base:
-        return left, []
+    unchanged = _merge_unchanged_side(base, left, right)
+    if unchanged is not None:
+        return unchanged
     if left is None or right is None:
         return None, []
     if base is None:
@@ -73,3 +72,11 @@ def merge(base, left, right):
             kept[key] = note
         conflicts.extend(pending)
     return Merge(kept, tuple(conflicts), originals)
+
+
+def _merge_unchanged_side(base, left, right):
+    if left == base:
+        return right, []
+    if right == base:
+        return left, []
+    return None

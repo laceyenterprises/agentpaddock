@@ -24,8 +24,7 @@ def finalize(draft: Merge, choices):
     Choices are keyed by the conflict identity and field. Extra or
     missing choices are rejected before altering the draft.
     """
-    if set(choices) != {_choice_key(conflict) for conflict in draft.conflicts}:
-        raise ValueError("a choice is required for each pending conflict")
+    _validate_choices(draft, choices)
     resolved = draft.notes.copy()
     for conflict in draft.conflicts:
         choice = _candidate(conflict, choices[_choice_key(conflict)])
@@ -93,3 +92,8 @@ def preview_sheet(draft, sheet):
 
 def export_merged(draft, choices):
     return sheets(finalize(draft, choices))
+
+
+def _validate_choices(draft, choices):
+    if set(choices) != {_choice_key(conflict) for conflict in draft.conflicts}:
+        raise ValueError("a choice is required for each pending conflict")

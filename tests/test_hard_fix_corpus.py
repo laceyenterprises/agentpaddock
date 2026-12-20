@@ -531,9 +531,6 @@ def test_v3_discovery_and_pilot_membership():
         for task in discover_tasks(ROOT / "tasks")
         if task.suite in battery["suites"]
         and task.id not in battery["exclude_tasks"]
-        and not (ROOT / "tasks" / task.id / "task.toml")
-        .read_text()
-        .startswith("# Synthetic (HARDTIER-01)")
     ]
     models = sum(len(family["models"]) for family in battery["families"].values())
     assert (
@@ -542,6 +539,10 @@ def test_v3_discovery_and_pilot_membership():
         == 144
     )
     assert V3_IDS <= set(battery["exclude_tasks"])
+    assert {
+        suite: sum(task.suite == suite for task in selected)
+        for suite in battery["suites"]
+    } == {"hard-fix": 6, "hard-review": 6}
 
 
 @pytest.mark.parametrize("manifest", DECLARED_VARIANTS, ids=ids)

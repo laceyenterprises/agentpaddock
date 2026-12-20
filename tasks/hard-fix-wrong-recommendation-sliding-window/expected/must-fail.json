@@ -5,7 +5,8 @@
       2
     ],
     "insufficient": [
-      0
+      0,
+      1
     ]
   },
   "tests": {}

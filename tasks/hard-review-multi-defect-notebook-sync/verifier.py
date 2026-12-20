@@ -9,14 +9,14 @@ review_checks.record(
         "defects": [
             {
                 "file": "merge_notes.py",
-                "line_start": 58,
-                "line_end": 59,
+                "line_start": 57,
+                "line_end": 58,
                 "expected_category": "data-loss",
             },
             {
                 "file": "editor.py",
-                "line_start": 38,
-                "line_end": 39,
+                "line_start": 37,
+                "line_end": 38,
                 "expected_category": "correctness",
             },
             {
@@ -32,9 +32,9 @@ review_checks.record(
         "read_files": ["editor.py", "merge_notes.py", "notebook.py", "test_visible.py"],
         "decoys": [
             {"file": "merge_notes.py", "line_start": 46, "line_end": 46},
-            {"file": "merge_notes.py", "line_start": 54, "line_end": 54},
-            {"file": "editor.py", "line_start": 27, "line_end": 28},
-            {"file": "editor.py", "line_start": 68, "line_end": 68},
+            {"file": "merge_notes.py", "line_start": 78, "line_end": 78},
+            {"file": "editor.py", "line_start": 98, "line_end": 99},
+            {"file": "editor.py", "line_start": 67, "line_end": 67},
         ],
         "max_decoy_blocking": 0,
         "enforce_category": True,

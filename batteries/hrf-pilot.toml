@@ -2,7 +2,8 @@ id = "hrf-pilot"
 levels = ["high"]
 suites = ["hard-review", "hard-fix"]
 # The pilot stays the six HRF tasks per suite (144 cells); HRX-05 calibrates
-# the reworked -v2 tasks separately. HARDFIX-01 -v3 tasks also require separate calibration.
+# the reworked -v2 tasks separately. Keep the HARDFIX-01 -v3 tasks and the
+# HARDTIER-01 synthetic tasks out of this historical pilot as well.
 exclude_tasks = [
   "hard-fix-cross-file-v3",
   "hard-fix-regression-test-dedupe-v3",
@@ -18,6 +19,19 @@ exclude_tasks = [
   "hard-fix-regression-test-quiet-hours-v2",
   "hard-fix-two-findings-v2",
   "hard-fix-wrong-recommendation-retry-charge-v2",
+
+  "hard-fix-regression-test-cursor-pagination",
+  "hard-fix-regression-test-inventory-reservations",
+  "hard-fix-sentinel-feature-rollout",
+  "hard-fix-sentinel-sensor-units",
+  "hard-fix-wrong-recommendation-invoice-rounding",
+  "hard-fix-wrong-recommendation-sliding-window",
+  "hard-review-clean-library-shelf-marks",
+  "hard-review-clean-trail-elevation",
+  "hard-review-decoy-tournament-seeding",
+  "hard-review-multi-defect-notebook-sync",
+  "hard-review-multi-defect-studio-recurrence",
+  "hard-review-multi-defect-transit-fares",
 ]
 repetitions = 3
 seed = 20261006

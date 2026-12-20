@@ -2,7 +2,7 @@ diff --git a/merge_notes.py b/merge_notes.py
 new file mode 100644
 --- /dev/null
 +++ b/merge_notes.py
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,82 @@
 +"""Three-way merge of snapshots supplied by the notebook editor."""
 +
 +from dataclasses import dataclass, replace
@@ -56,10 +56,9 @@ new file mode 100644
 +def _merge_one(key, base, left, right):
 +    if left == right:
 +        return left, []
-+    if left == base:
-+        return right, []
-+    if right == base:
-+        return left, []
++    unchanged = _merge_unchanged_side(base, left, right)
++    if unchanged is not None:
++        return unchanged
 +    if left is None or right is None:
 +        return None, []
 +    if base is None:
@@ -78,11 +77,19 @@ new file mode 100644
 +            kept[key] = note
 +        conflicts.extend(pending)
 +    return Merge(kept, tuple(conflicts), originals)
++
++
++def _merge_unchanged_side(base, left, right):
++    if left == base:
++        return right, []
++    if right == base:
++        return left, []
++    return None
 diff --git a/editor.py b/editor.py
 new file mode 100644
 --- /dev/null
 +++ b/editor.py
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,99 @@
 +"""Preview unresolved merges and apply explicit editor choices."""
 +
 +from collections import defaultdict
@@ -109,8 +116,7 @@ new file mode 100644
 +    Choices are keyed by the conflict identity and field. Extra or
 +    missing choices are rejected before altering the draft.
 +    """
-+    if set(choices) != {_choice_key(conflict) for conflict in draft.conflicts}:
-+        raise ValueError("a choice is required for each pending conflict")
++    _validate_choices(draft, choices)
 +    resolved = draft.notes.copy()
 +    for conflict in draft.conflicts:
 +        choice = _candidate(conflict, choices[_choice_key(conflict)])
@@ -178,6 +184,11 @@ new file mode 100644
 +
 +def export_merged(draft, choices):
 +    return sheets(finalize(draft, choices))
++
++
++def _validate_choices(draft, choices):
++    if set(choices) != {_choice_key(conflict) for conflict in draft.conflicts}:
++        raise ValueError("a choice is required for each pending conflict")
 diff --git a/test_visible.py b/test_visible.py
 new file mode 100644
 --- /dev/null

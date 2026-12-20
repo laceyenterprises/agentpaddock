@@ -2,8 +2,8 @@
   "findings": [
     {
       "file": "merge_notes.py",
-      "line_start": 58,
-      "line_end": 59,
+      "line_start": 57,
+      "line_end": 58,
       "category": "data-loss",
       "blocking": true,
       "summary": "Deleting an entry on one branch while the other edits it silently discards the edit instead of opening a record conflict."

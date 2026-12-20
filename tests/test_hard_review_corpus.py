@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import fcntl
 import importlib
 import inspect
@@ -878,8 +879,6 @@ NEEDLES = {
 
 @pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
 def test_verifier_matches_ground_truth_and_staged_source(manifest):
-    import ast
-
     data = truth(manifest)
     tree = ast.parse((manifest.parent / "verifier.py").read_text())
     call = next(
@@ -1925,6 +1924,40 @@ def test_hardtier_declared_review_variants(manifest):
         assert failed_required(cell) == failing, name
 
 
+@pytest.mark.parametrize(
+    "task, functions",
+    [
+        ("notebook-sync", {"merge_notes.py": {"_merge_one"}, "editor.py": {"finalize"}}),
+        ("transit-fares", {"fares.py": {"transfer_for", "charge"}}),
+    ],
+)
+def test_hardtier_decoys_allow_function_scoped_defect_findings(task, functions):
+    manifest = GYM / "tasks" / f"hard-review-multi-defect-{task}" / "task.toml"
+    result = expected(manifest)
+    data = truth(manifest)
+    for file, names in functions.items():
+        source = manifest.parent / "fixture" / file
+        tree = ast.parse(source.read_text())
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.FunctionDef) or node.name not in names:
+                continue
+            (finding,) = (
+                finding for finding in result["findings"]
+                if finding["file"] == file
+                and node.lineno <= finding["line_start"] <= node.end_lineno
+            )
+            finding.update(line_start=node.lineno, line_end=node.end_lineno)
+        for defect in data["defects"]:
+            for decoy in data["decoys"]:
+                if defect["file"] == decoy["file"] == file:
+                    gap = max(
+                        defect["line_start"] - decoy["line_end"],
+                        decoy["line_start"] - defect["line_end"],
+                    )
+                    assert gap > 2 * data["slack"], (defect, decoy)
+    assert grade(manifest, result).outcome == outcomes.PASSED
+
+
 @pytest.mark.parametrize("manifest", HARDTIER_TASKS, ids=lambda p: p.parent.name)
 def test_hardtier_review_smoke_and_contract_observations(manifest, tmp_path):
     directory = manifest.parent
@@ -1937,8 +1970,14 @@ def test_hardtier_review_smoke_and_contract_observations(manifest, tmp_path):
         ["-m", "unittest", "test_visible"],
         [
             "-c",
-            "import runpy, sys; ns = runpy.run_path(sys.argv[1]); "
-            "[check() for name, check in ns.items() if name.startswith('test_')]",
+            "import runpy, sys\n"
+            "namespace = runpy.run_path(sys.argv[1])\n"
+            "checks = [check for name, check in namespace.items() "
+            "if name.startswith('test_') and callable(check)]\n"
+            "if not checks:\n"
+            "    sys.exit('No callable test_* checks found in ' + sys.argv[1])\n"
+            "for check in checks:\n"
+            "    check()\n",
             str(directory / "hidden/test_contract.py"),
         ],
     )

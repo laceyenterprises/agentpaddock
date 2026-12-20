@@ -9,8 +9,8 @@ review_checks.record(
         "defects": [
             {
                 "file": "fares.py",
-                "line_start": 48,
-                "line_end": 49,
+                "line_start": 52,
+                "line_end": 53,
                 "expected_category": "correctness",
             },
             {
@@ -21,8 +21,8 @@ review_checks.record(
             },
             {
                 "file": "fares.py",
-                "line_start": 39,
-                "line_end": 39,
+                "line_start": 43,
+                "line_end": 43,
                 "expected_category": "api-contract",
             },
         ],
@@ -31,8 +31,8 @@ review_checks.record(
         "clean_control": False,
         "read_files": ["fares.py", "statement.py", "tariff.py", "test_visible.py"],
         "decoys": [
+            {"file": "fares.py", "line_start": 28, "line_end": 28},
             {"file": "fares.py", "line_start": 24, "line_end": 24},
-            {"file": "fares.py", "line_start": 43, "line_end": 43},
             {"file": "statement.py", "line_start": 83, "line_end": 83},
         ],
         "max_decoy_blocking": 0,
