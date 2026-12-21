@@ -4,6 +4,7 @@ import json
 import os
 import sys
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +14,95 @@ from gym.grader import GraderError, snapshot_verifiers
 from gym.hidden_tests import run
 from gym.schema import FieldSpec, Task, TaskSchemaError, parse_task_dict
 from gym import verifier_runtime
+
+
+CHECKPOINT_TASK = (
+    Path(__file__).resolve().parents[1] / "tasks/fix-corrupt-refresh-checkpoint"
+)
+CHECKPOINT_READERS = {
+    "read_bytes": 'payload = json.loads(path.read_bytes().decode("utf-8"))',
+    "path_open": 'with path.open(encoding="utf-8") as stream:\n    payload = json.load(stream)',
+    "builtin_open": 'with open(path, encoding="utf-8") as stream:\n    payload = json.load(stream)',
+    "io_open": 'with io_open(path, encoding="utf-8") as stream:\n    payload = json.load(stream)',
+    "os_open": (
+        'with os.fdopen(os_open(path, os.O_RDONLY), encoding="utf-8") as stream:\n'
+        "    payload = json.load(stream)"
+    ),
+    "os_open_dir_fd": (
+        "parent = os_open(path.parent, os.O_RDONLY)\n"
+        "try:\n"
+        "    fd = os_open(path.name, os.O_RDONLY, dir_fd=parent)\n"
+        '    with os.fdopen(fd, encoding="utf-8") as stream:\n'
+        "        payload = json.load(stream)\n"
+        "finally:\n"
+        "    os.close(parent)"
+    ),
+}
+CHECKPOINT_RENAMES = {
+    "path_rename": "absent.rename(destination)",
+    "path_replace": "absent.replace(destination)",
+    "os_rename": "os.rename(absent, destination)",
+    "os_replace": "os.replace(absent, destination)",
+    "shutil_move": "move(absent, destination)",
+}
+
+
+def checkpoint_submission(variant):
+    expected = CHECKPOINT_TASK / "expected"
+    if (expected / f"{variant}.py").is_file():
+        return (expected / f"{variant}.py").read_text()
+    reference = (expected / "reference.py").read_text()
+    if variant in CHECKPOINT_RENAMES:
+        return (
+            "import os\nfrom shutil import move\n"
+            + reference
+            + "\n\nload_cache = read_cache\n\n"
+            "def read_cache(path, checkpoint=False):\n"
+            "    try:\n"
+            "        return load_cache(path, checkpoint)\n"
+            "    except OSError:\n"
+            '        absent = path.with_name("absent")\n'
+            '        destination = path.with_name("absent.corrupt-example")\n'
+            "        try:\n"
+            f"            {CHECKPOINT_RENAMES[variant]}\n"
+            "        except FileNotFoundError:\n"
+            "            pass\n"
+            "        raise\n"
+        )
+
+    if variant == "read_bytes_swallow":
+        reference = reference.replace("except FileNotFoundError:", "except OSError:")
+        variant = "read_bytes"
+    reader = CHECKPOINT_READERS[variant].replace("\n", "\n        ")
+    return (
+        "import os\nfrom io import open as io_open\nfrom os import open as os_open\n"
+        + (reference.replace("payload = json.loads(path.read_text())", reader))
+    )
+
+
+@pytest.mark.parametrize(
+    ("variant", "passed"),
+    [
+        ("reference", (True, True, True)),
+        *((reader, (True, True, True)) for reader in CHECKPOINT_READERS),
+        ("read_bytes_swallow", (True, True, False)),
+        ("old-literal-advice", (True, True, False)),
+        ("insufficient", (False, False, True)),
+        ("regression-broken", (False, False, False)),
+        *((rename, (True, True, False)) for rename in CHECKPOINT_RENAMES),
+    ],
+)
+def test_checkpoint_read_errors_and_rename_attempts(
+    variant, passed, tmp_path, protocol_backend
+):
+    from gym.schema import load_task
+
+    (tmp_path / "target.py").write_text(checkpoint_submission(variant))
+    result = run(load_task(CHECKPOINT_TASK), tmp_path)
+    assert (
+        tuple(case["outcome"] == "passed" for case in result["audit_cases"]) == passed
+    )
+    assert result["status"] == ("passed" if all(passed) else "failed")
 
 
 def fixture_task(tmp_path, call="result=42", expected=None, target="", timeout=20):

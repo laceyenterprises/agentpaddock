@@ -1,5 +1,5 @@
 id = "docs-gym-baseline-keys"
-task_version = 10
+task_version = 11
 title = "Document gym-baseline-keys"
 suite = "docs"
 persona = "codex"

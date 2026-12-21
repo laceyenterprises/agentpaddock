@@ -258,6 +258,14 @@ def test_every_task_declares_task_version(manifest):
                 "docs-snapshot-new-command",
             }
         )  # Command evidence, default claims, appeal quotes and flag prose.
+        + (
+            manifest.parent.name
+            in {
+                "coding-unknown-change-kind-sentinel",
+                "docs-gym-baseline-keys",
+                "fix-corrupt-refresh-checkpoint",
+            }
+        )  # GRADEFAIR-02
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

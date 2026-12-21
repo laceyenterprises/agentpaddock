@@ -14,22 +14,47 @@ BARE_KEY_ONLY = (
 )
 MODEL_RESOLVES = r"model\s+(?:resolves|(?:is|gets)\s+(?:pinned|selected|resolved))\b"
 MIGRATION_SUBJECT = (
-    r"model[ -]pinned|pinned (?:tasks?|runs?|to a model)|tasks? that resolve to a model"
-    r"|task(?:[-_ ]id)?[>}]*@[<{]?model"
+    r"\b(?:model[ -]pinned|pinned (?:tasks?|cells?|runs?|to a model)"
+    r"|model(?:l)?ed (?:tasks?|cells?|runs?)|(?:tasks?|cells?|runs?) (?:that resolve to|with) a model"
+    r"|task(?:[-_ ]id)?[>}]*@[<{]?model)\b"
 )
 UNMODELLED_SUBJECT = (
-    r"\bunmodel(?:l)?ed\b|\bwithout (?:a )?model\b|\b(?:with|when|if) no model\b"
+    r"\b(?:unmodel(?:l)?ed|unpinned)\b"
+    r"|\bwithout (?:a )?(?:run[ -]level )?model\b|\bno (?:run[ -]level )?model\b"
+)
+# A sentence, list item or table row can connect the mismatch to both sides.
+MIGRATION_ITEM_BOUNDARY = r"\|\s*\||\s(?:[-+*]|\d+[.)])\s"
+MIGRATION_TEXT = rf"(?:(?!{MIGRATION_ITEM_BOUNDARY}|{CONTRAST})[^.!?;])"
+OLD_BASELINE = r"\b(?:old|legacy|existing|saved)\b|\bbefore models?\b|\bprior to model"
+NO_BASELINE_ENTRY = r"\b(?:has|have) no entr(?:y|ies) under"
+BASELINE_MISMATCH = (
+    rf"(?={MIGRATION_TEXT}{{0,240}}(?:{OLD_BASELINE}))"
+    rf"(?={MIGRATION_TEXT}{{0,240}}\bbaselines?\b)"
+    rf"(?={MIGRATION_TEXT}{{0,240}}{MIGRATION_SUBJECT})"
+    rf"(?={MIGRATION_TEXT}{{0,240}}\b(?:keys?|entr(?:y|ies))\b)"
+    rf"{MIGRATION_TEXT}{{0,240}}?"
+    rf"(?:\b(?:does|do)(?: not|n['’]t) (?:match|equal)\b"
+    rf"|\b(?:is|are) not (?:matched to|compared (?:with|against|to))\b"
+    rf"|{NO_BASELINE_ENTRY} (?:that|the) (?:[^|.!?;]{{0,40}} )?key\b)"
+)
+MISSING_BASELINE_ENTRY = (
+    rf"{MIGRATION_SUBJECT}{MIGRATION_TEXT}{{0,120}}\bkey\b{MIGRATION_TEXT}{{0,80}}[.!?]\s+"
+    rf"(?={MIGRATION_TEXT}{{0,120}}(?:{OLD_BASELINE}))"
+    rf"(?={MIGRATION_TEXT}{{0,120}}\bbaselines?\b)"
+    rf"{MIGRATION_TEXT}{{0,120}}?{NO_BASELINE_ENTRY} that key\b"
 )
 MIGRATION_CONTRAST = r"\b(?:but|while|whereas)\b"
 # A denial can share either adjacent branch's subject unless it explicitly
 # refers to baselines without a model. "Otherwise" already switches cases.
 MIGRATION_REJECT_PREFIX = (
-    rf"(?:^|[.!?;]|{CONTRAST})(?:"
-    rf"(?={BRANCH_TEXT}*(?:{MIGRATION_SUBJECT}))"
-    rf"(?:{BRANCH_TEXT}*{MIGRATION_CONTRAST}(?!{BRANCH_TEXT}*(?:{UNMODELLED_SUBJECT})))?"
-    rf"|(?!{BRANCH_TEXT}*(?:{UNMODELLED_SUBJECT}))"
-    rf"(?={BRANCH_TEXT}*{MIGRATION_CONTRAST}{BRANCH_TEXT}*(?:{MIGRATION_SUBJECT}))"
-    rf"){BRANCH_TEXT}*?"
+    rf"(?:^|[.!?;]|{MIGRATION_ITEM_BOUNDARY}|{CONTRAST})(?:"
+    rf"(?={MIGRATION_TEXT}*{MIGRATION_SUBJECT})"
+    rf"(?:{MIGRATION_TEXT}*{MIGRATION_CONTRAST}(?!{MIGRATION_TEXT}*(?:{UNMODELLED_SUBJECT})))?"
+    rf"|(?!{MIGRATION_TEXT}*(?:{UNMODELLED_SUBJECT}))"
+    rf"(?={MIGRATION_TEXT}*{MIGRATION_CONTRAST}{MIGRATION_TEXT}*{MIGRATION_SUBJECT})"
+    rf"|(?!{MIGRATION_TEXT}*(?:{UNMODELLED_SUBJECT}))"
+    rf"(?={MIGRATION_TEXT}*(?:{OLD_BASELINE}))(?={MIGRATION_TEXT}*\bbaselines?\b)"
+    rf"){MIGRATION_TEXT}*?"
 )
 
 CONTRACT = {
@@ -88,17 +113,22 @@ CONTRACT = {
             ],
         },
         "migration": {
-            "statement": "Existing baselines for model-pinned tasks need a one-time update to use model-qualified keys.",
+            "statement": (
+                "A bare task-ID entry in an old baseline cannot be used for comparison with a model-pinned task "
+                "because that task looks up a model-qualified key. Explaining that mismatch or saying to update "
+                "old baselines to model-qualified keys for those tasks satisfies this fact."
+            ),
             "patterns": [
-                r"old|legacy|existing|before models?\b|prior to model",
+                OLD_BASELINE,
                 "baseline",
-                r"model[ -]pinned|pinned to a model|tasks? that resolve to a model|task(?:[-_ ]id)?[>}]*@[<{]?model",
+                MIGRATION_SUBJECT,
                 # A qualified key alone says nothing about previously saved entries.
                 r"matching model-qualified keys|updat\w*|migrat\w*|re-record|regenerat\w*|rebuild\w*|refresh\w*"
                 r"|not rewritten|no longer match(?:es)?"
                 r"|\brecord (?:a |the )?baseline\b[^.!?;]{0,120}\bmodel-specific\b"
                 r"|\brecord\b[^.!?;]{0,100}task(?:[-_ ]id)?[>}]*@[<{]?model[>}]*`?\s+in the baseline\b"
-                r"|\b(?:introduce|gain)\b[^.!?;]{0,60}\btask(?:[-_ ]id)?[>}]*@[<{]?model\b",
+                r"|\b(?:introduce|gain)\b[^.!?;]{0,60}\btask(?:[-_ ]id)?[>}]*@[<{]?model\b"
+                rf"|{BASELINE_MISMATCH}|{MISSING_BASELINE_ENTRY}",
             ],
             "scope": "section",
             "reject_subject": [],
@@ -107,13 +137,19 @@ CONTRACT = {
                 for pattern in (
                     r"\b(?:no (?:changes|matching model-qualified keys|updat\w*|migrations?)"
                     r"|without requiring|do not require)\b",
+                    r"\bno (?:old |legacy |existing |saved )?baselines? needs?\b"
+                    + MIGRATION_TEXT
+                    + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
                     r"\b(?:never|don['’]t|do not)\s+need\b"
-                    + BRANCH_TEXT + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
+                    + BRANCH_TEXT
+                    + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
                     r"\bwithout (?:any|an?) (?:updat|migrat|regenerat)\w*",
                     r"\bpinned (?:tasks?|runs?)\s+work the same\b",
-                    r"\b(?:unchanged|continue(?:s)? to (?:read|compare|match))\b"
+                    r"\b(?:unchanged(?!\s+(?:on disk|in storage))"
+                    r"|continue(?:s)? to (?:read|compare|match)|still (?:compare|match))\b"
                     r"(?!(?: and (?:read|compare|match))?(?: unchanged)?"
-                    r"\s+(?:for|with)\s+(?:unmodel(?:l)?ed|(?:tasks?|runs?)\s+(?:that still run )?without (?:a )?model)\b)",
+                    r"\s+(?:for|with)\s+(?:(?:tasks?|runs?)\s+(?:that still run |with )?)?"
+                    rf"(?:{UNMODELLED_SUBJECT}))",
                 )
             ],
         },
