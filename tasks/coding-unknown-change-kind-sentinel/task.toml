@@ -3,7 +3,7 @@
 # as explicit input during DAG reconcile. Merged steps became unreconcilable.
 
 id = "coding-unknown-change-kind-sentinel"
-task_version = 1
+task_version = 2
 title = "The resolver rejects its own terminal value"
 suite = "coding"
 persona = "claude-code"
@@ -16,7 +16,7 @@ run = "stages/stage-input.sh"
 description = "Stage the change-kind resolver and reconcile symptom."
 
 [result_schema]
-defect_line = { type = "integer", required = true, description = "1-indexed line in change_kind.py that rejects the replayed sentinel" }
+defect_line = { type = "integer", required = true, description = "1-indexed line in the block in change_kind.py that rejects the replayed sentinel (lines 2–5)" }
 sentinel_handling = { type = "enum", required = true, enum = ["fall-through", "return-declared", "raise", "drop-explicit"] }
 invalid_explicit_still_errors = { type = "boolean", required = true, description = "whether truly invalid explicit values should still be rejected" }
 

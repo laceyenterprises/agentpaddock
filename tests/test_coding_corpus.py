@@ -648,7 +648,7 @@ def test_toc_commands_verifier_counts_only_real_pytest_runs_and_shell_edits():
 def test_ambiguous_lines_and_all_field_checks():
     for task_id, accepted, rejected in (
         ("coding-pr-not-found-terminal", (12, 14), (13,)),
-        ("coding-unknown-change-kind-sentinel", (2, 3), (5, 13)),
+        ("coding-unknown-change-kind-sentinel", (2, 3, 4, 5), (1, 6, 7, 13)),
     ):
         case = NEW_REAL_REGRESSION_CASES[task_id]
         task = load_task(GYM / "tasks" / task_id)
@@ -669,6 +669,34 @@ def test_ambiguous_lines_and_all_field_checks():
         ) in failed
         assert len(cell.subchecks) == 4
         assert cell.to_dict()["score"] == cell.score
+
+
+@pytest.mark.parametrize(
+    ("change", "opened", "failed_check"),
+    [
+        (
+            {"sentinel_handling": "return-declared"},
+            "change_kind.py",
+            "sentinel_handling",
+        ),
+        (
+            {"invalid_explicit_still_errors": False},
+            "change_kind.py",
+            "invalid_explicit_still_errors",
+        ),
+        ({}, "symptom.txt", "read_evidence"),
+    ],
+)
+def test_unknown_sentinel_requires_other_checks(change, opened, failed_check):
+    task_id = "coding-unknown-change-kind-sentinel"
+    task = load_task(GYM / "tasks" / task_id)
+    result = {**NEW_REAL_REGRESSION_CASES[task_id]["post_fix"], **change}
+    cell = grader.grade(task, _trajectory(result, opened))
+    assert cell.outcome == outcomes.FAILED
+    assert cell.score == 0.75
+    assert {check["name"] for check in cell.subchecks if not check["ok"]} == {
+        failed_check
+    }
 
 
 HARD_CODING_TASKS = (

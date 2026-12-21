@@ -543,6 +543,14 @@
       "excludes": null,
       "summary": "hard-review-decoy-tournament-seeding, hard-review-multi-defect-notebook-sync, hard-review-multi-defect-studio-recurrence and hard-review-multi-defect-transit-fares move from task_version 1 to 2 with advisory category grading.",
       "boundary": "Results from earlier versions are not pooled with version 2."
+    },
+    {
+      "id": "GRADEFAIR-02",
+      "date": "2026-12-21",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "fix-corrupt-refresh-checkpoint moves from task_version 2 to 3 and credits correct handling of read errors through standard file-opening APIs. It rejects attempts to rename, replace, or move files after a read error and checks that the unreadable file remains in place. coding-unknown-change-kind-sentinel moves from version 1 to 2 and credits any of the four lines in the block that rejects the sentinel. docs-gym-baseline-keys moves from version 10 to 11 and credits explanations of why old bare entries do not match pinned tasks as well as guidance to update their keys. It rejects blanket claims about migration or unchanged comparison when they quantify the old baselines with all, any, every, or no. Guidance limited to tasks without a model is accepted.",
+      "boundary": "Scores compare only within the same task version. Saved submissions can be regraded because the staged files did not change."
     }
   ],
   "schema": "paddock-changelog/v1"

@@ -382,8 +382,9 @@ applies to `fix-corrupt-refresh-checkpoint`: results before the 2026-10-05
 contract clarification must be rerun before comparison or aggregation with
 later results. That boundary predates `task_version`, so both cohorts are
 recorded at version 1 and maintainers must separate them by date. The task is
-now at `task_version` 2 (PDK-03), so the regression gate no longer compares
-either cohort with current results; the task's
+now at `task_version` 3. The regression gate has kept the version 1 results
+separate since PDK-03 introduced version 2. GRADEFAIR-02 also keeps version 2
+results separate from version 3. The task's
 [maintainer provenance](../../tasks/fix-corrupt-refresh-checkpoint/expected/PROVENANCE.md)
 also records this boundary.
 

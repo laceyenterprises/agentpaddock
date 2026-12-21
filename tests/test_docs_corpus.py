@@ -3166,6 +3166,171 @@ Model-pinned tasks use `<task-id>@<model>`.
 
 
 @pytest.mark.parametrize(
+    ("migration", "accepted"),
+    [
+        pytest.param(
+            "The old baseline's bare entry does not match the lookup key of a model-pinned task.",
+            True,
+            id="does-not-match",
+        ),
+        pytest.param(
+            "The key of a task pinned to a model does not equal the legacy baseline's entry.",
+            True,
+            id="does-not-equal",
+        ),
+        pytest.param(
+            "- The bare key in the saved baseline is not matched to a modelled task's key.",
+            True,
+            id="not-matched",
+        ),
+        pytest.param(
+            "- A pinned task looks up `leaf@sample`, and the old baseline has no entry under that key.",
+            True,
+            id="no-entry",
+        ),
+        pytest.param(
+            "A pinned task looks up a model-qualified key. The old baseline has no entry under that key.",
+            True,
+            id="no-entry-adjacent-sentences",
+        ),
+        pytest.param(
+            "| Task | Legacy comparison |\n| --- | --- |\n"
+            "| Model-pinned task | The old baseline's bare entry is not compared with this key |",
+            True,
+            id="table-no-comparison",
+        ),
+        pytest.param(
+            "| Task | Existing baseline |\n| --- | --- |\n"
+            "| Model-pinned task | Refresh the existing baseline with model-qualified keys |",
+            True,
+            id="table-refresh",
+        ),
+        pytest.param(
+            "Old baselines for unpinned tasks with no run-level model compare unchanged, "
+            "while the old baseline key does not match the model-pinned task's lookup key.",
+            True,
+            id="unpinned-contrast",
+        ),
+        pytest.param(
+            "Old baselines for model-pinned tasks need an update, whereas for tasks with "
+            "no run-level model and no task pin they still compare unchanged.",
+            True,
+            id="no-run-model-contrast",
+        ),
+        pytest.param(
+            "Old baselines still match tasks whose model is unset, "
+            "but model-pinned tasks need updated keys.",
+            True,
+            id="unset-model-contrast",
+        ),
+        pytest.param(
+            "Old baselines are unchanged on disk. The old baseline's bare entry does not match the pinned task's key.",
+            True,
+            id="unchanged-on-disk",
+        ),
+        pytest.param(
+            "No migration is needed for any old baseline.",
+            False,
+            id="no-migration",
+        ),
+        pytest.param(
+            "No old baseline needs to be migrated.",
+            False,
+            id="no-old-baseline-needs-migration",
+        ),
+        pytest.param(
+            "- Every legacy baseline compares unchanged for all tasks.",
+            False,
+            id="always-unchanged",
+        ),
+        pytest.param(
+            "- Old baselines include earlier outcomes.\n- Pinned keys are separate.",
+            False,
+            id="distinct-without-link",
+        ),
+        pytest.param(
+            "| Task | Comparison |\n| --- | --- |\n"
+            "| Model-pinned task | The old baseline entries compare unchanged |",
+            False,
+            id="pinned-unchanged",
+        ),
+        pytest.param(
+            "A model-pinned task's key does not equal its display name. "
+            "The legacy baseline is read at startup.",
+            False,
+            id="mismatch-unrelated-to-baseline",
+        ),
+        pytest.param(
+            "| Item | Note |\n| --- | --- |\n"
+            "| Legacy baseline | The key does not match the display name |\n"
+            "| Model-pinned task | Uses a separate key |",
+            False,
+            id="unrelated-table-rows",
+        ),
+        pytest.param(
+            "The old baseline's bare key does not match the model-pinned task's key. "
+            "Old baselines for pinned tasks still compare unchanged.",
+            False,
+            id="pinned-contradiction",
+        ),
+    ],
+)
+def test_baseline_migration_mismatch_and_scope(migration, accepted, tmp_path):
+    text = (
+        "## Baseline keys\n\n"
+        "Tasks without a model use the bare task ID.\n"
+        "Model-pinned tasks use `<task_id>@<model>`.\n\n" + migration
+    )
+    cell = run_doc(TASKS / "docs-gym-baseline-keys", text, tmp_path)
+    assert cell.outcome == (outcomes.PASSED if accepted else outcomes.FAILED), (
+        cell.reason
+    )
+    assert {check["name"] for check in cell.subchecks if not check["ok"]} == (
+        set() if accepted else {"fact:migration"}
+    )
+
+
+@pytest.mark.parametrize(
+    ("guidance", "accepted"),
+    [
+        ("Saved baselines stay unchanged for tasks whose model is unset.", True),
+        ("Legacy baselines continue to match tasks that never resolve a model.", True),
+        ("Old baselines need no changes for tasks whose model is empty.", True),
+        ("All existing baselines stay unchanged for tasks whose model is unset.", True),
+        ("Any old baseline continues to match tasks that never resolve a model.", True),
+        ("All saved baselines continue to match tasks without a resolved model.", True),
+        ("No existing baseline needs an update unless the task resolves a model.", True),
+        ("Every legacy baseline stays unchanged for tasks with a falsy model.", True),
+        (
+            "Old baselines still match model-pinned tasks, "
+            "while tasks whose model is missing keep their bare keys.",
+            False,
+        ),
+        ("No migration is needed for any old baseline.", False),
+        ("No old baseline needs to be migrated.", False),
+        ("Every legacy baseline compares unchanged for all tasks.", False),
+    ],
+)
+def test_baseline_migration_distinguishes_scoped_and_blanket_guidance(
+    guidance, accepted, tmp_path
+):
+    text = (
+        "## Baseline keys\n\n"
+        "Tasks without a model use the bare task ID.\n"
+        "Model-pinned tasks use `<task_id>@<model>`.\n\n"
+        f"{guidance} Model-pinned tasks need their old baseline entries updated "
+        "to `task@model` keys."
+    )
+    cell = run_doc(TASKS / "docs-gym-baseline-keys", text, tmp_path)
+    assert cell.outcome == (outcomes.PASSED if accepted else outcomes.FAILED), (
+        cell.reason
+    )
+    assert {check["name"] for check in cell.subchecks if not check["ok"]} == (
+        set() if accepted else {"fact:migration"}
+    )
+
+
+@pytest.mark.parametrize(
     "retry,expected",
     [
         ("On a timeout, unless `TimeoutError` exhausts all attempts, the next attempt starts.", outcomes.PASSED),
