@@ -2042,7 +2042,15 @@ def test_clean_long_nested_notifier_delivery_fails_without_consuming_batch(
     assert len(sent) == 1
 
 
-@pytest.mark.parametrize("contents", ["{", '{"pending": {}}', '{"pending": [null]}'])
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "{",
+        '{"pending": {}}',
+        '{"pending": [null]}',
+        '{"pending": [{"source": "s", "key": "k", "severity": "bogus", "text": "t", "raised_at": 0}]}',
+    ],
+)
 def test_clean_long_invalid_state_stops_startup_and_cli(
     fixture_module, tmp_path, capsys, contents
 ):
