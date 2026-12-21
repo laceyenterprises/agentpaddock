@@ -266,6 +266,13 @@ def test_every_task_declares_task_version(manifest):
                 "fix-corrupt-refresh-checkpoint",
             }
         )  # GRADEFAIR-02
+        + (
+            manifest.parent.name
+            in {
+                "hard-review-clean-trail-elevation",
+                "hard-review-multi-defect-choir-program-timing",
+            }
+        )  # TASKTRUTH-01
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
