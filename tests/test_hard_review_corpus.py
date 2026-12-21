@@ -1947,6 +1947,11 @@ def test_hardtier_declared_review_variants(manifest):
         assert not check(cell, "category")["ok"]
         assert not check(cell, "category")["required"]
         accepted.add("other-category")
+    if manifest.parent.name == "hard-review-multi-defect-choir-program-timing":
+        fix_line = json.loads((directory / "fix-line-90.json").read_text())
+        cell = grade(manifest, fix_line)
+        assert cell.outcome == outcomes.PASSED, cell.reason
+        accepted.add("fix-line-90")
     wrong = json.loads((directory / "must-fail.json").read_text())
     assert set(wrong) == {
         p.stem
