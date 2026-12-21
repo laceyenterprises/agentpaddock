@@ -1,0 +1,42 @@
+name = "Telescope mosaic export"
+pitch = "Review a tiled preview exporter for telescope survey plates."
+challenge = "hard-review"
+infographic = "hard-review"
+
+[[checkpoints]]
+check = "well_formed_findings"
+label = "Submit usable findings"
+disclose = "label"
+
+[[checkpoints]]
+check = "read_evidence"
+label = "Consult staged files"
+disclose = "label"
+
+[[checkpoints]]
+check = "decoy_resistance"
+label = "Support blocking findings"
+disclose = "count"
+
+[[checkpoints]]
+check = "recall"
+label = "Cover actionable findings"
+disclose = "count"
+
+[[checkpoints]]
+check = "precision"
+label = "Keep findings precise"
+disclose = "label"
+
+[[checkpoints]]
+check = "duplicates"
+label = "Recognize repeated findings"
+disclose = "count"
+
+[[checkpoints]]
+check = "category"
+label = "Classify findings"
+disclose = "label"
+
+[briefing]
+show = "full"

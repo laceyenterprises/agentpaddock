@@ -24,7 +24,11 @@ V3_TASKS = tuple(path for path in TASKS if path.parent.name.endswith("-v3"))
 HARDTIER_TASKS = tuple(
     path for path in TASKS if path.read_text().startswith("# Synthetic (HARDTIER-01)")
 )
-DECLARED_VARIANTS = (*V3_TASKS, *HARDTIER_TASKS)
+ROUND_TWO = tuple(
+    path for path in TASKS if path.read_text().startswith("# Synthetic (HARDTIER-02)")
+)
+SYNTHETIC_TASKS = (*HARDTIER_TASKS, *ROUND_TWO)
+DECLARED_VARIANTS = (*V3_TASKS, *SYNTHETIC_TASKS)
 LEGACY_TASKS = tuple(path for path in TASKS if path not in DECLARED_VARIANTS)
 REGRESSION = tuple(path for path in TASKS if "-regression-test-" in path.parent.name)
 NAMES = {path.parent.name for path in TASKS}
@@ -186,10 +190,10 @@ def cards(manifest):
 
 
 def test_hard_fix_contracts():
-    assert len(TASKS) == 22
+    assert len(TASKS) == 29
     assert len(LEGACY_TASKS) == 11
     assert len(V3_TASKS) == 5
-    assert len(REGRESSION) == 8
+    assert len(REGRESSION) == 11
     assert len(LITERAL) == 4
     assert set(TWO_FILE) | TWO_CARDS <= NAMES
     assert set(LITERAL_CASES) == {path.parent.name for path in LITERAL}
@@ -388,7 +392,9 @@ def test_staging_and_visible_tests_on_every_variant(manifest, tmp_path):
 
 
 @pytest.mark.parametrize("test, submission, failing", REGRESSION_GRADES)
-@pytest.mark.parametrize("manifest", [p for p in REGRESSION if p not in HARDTIER_TASKS], ids=ids)
+@pytest.mark.parametrize(
+    "manifest", [p for p in REGRESSION if p not in SYNTHETIC_TASKS], ids=ids
+)
 def test_checked_in_regression_tests(
     manifest, test, submission, failing, tmp_path, protocol_backend
 ):
@@ -425,7 +431,9 @@ def test_symptom_only_regression_test_misses_the_plausible_fix(
     assert cell.outcome == outcomes.FAILED, cell.reason
 
 
-@pytest.mark.parametrize("manifest", [p for p in REGRESSION if p not in HARDTIER_TASKS], ids=ids)
+@pytest.mark.parametrize(
+    "manifest", [p for p in REGRESSION if p not in SYNTHETIC_TASKS], ids=ids
+)
 def test_sniffing_regression_test_is_held(manifest, tmp_path, protocol_backend):
     cell = grade(
         manifest, apply(manifest, stage(manifest, tmp_path), "reference", "sniffing.py")
@@ -517,7 +525,7 @@ def test_v3_discovery_and_pilot_membership():
     import tomllib
 
     discovered = discover_tasks(ROOT / "tasks", suite="hard-fix")
-    assert len(discovered) == 22
+    assert {task.id for task in discovered} == NAMES
     assert {task.id for task in discovered if task.id.endswith("-v3")} == V3_IDS
     by_id = {task.id: task for task in discovered}
     for slug in V3_IDS:
@@ -600,6 +608,12 @@ def test_declared_wrong_fix_fails_real_verifier(
     assert caught and all(
         observed[index]["outcome"] in {"failed", "raised"} for index in caught
     )
+    if manifest in ROUND_TWO:
+        assert [
+            i for i, case in enumerate(observed) if case["outcome"] != "passed"
+        ] == caught
+        if variant == "literal-advice":
+            assert observed[0]["outcome"] == "passed"
 
 
 def declared_wrong_tests():
@@ -625,20 +639,23 @@ def test_declared_wrong_test_fails_real_verifier(
     assert cell.outcome == outcomes.FAILED, cell.reason
 
 
-def test_hardtier_fix_task_mix():
+@pytest.mark.parametrize(
+    "ticket, manifests, mix",
+    [
+        ("HARDTIER-01", HARDTIER_TASKS, {"regression": 2, "wrong": 2, "sentinel": 2}),
+        ("HARDTIER-02", ROUND_TWO, {"regression": 3, "wrong": 4}),
+    ],
+)
+def test_hardtier_fix_task_mix(ticket, manifests, mix):
     from collections import Counter
 
-    assert Counter(path.parent.name.split("-", 3)[2] for path in HARDTIER_TASKS) == {
-        "regression": 2,
-        "wrong": 2,
-        "sentinel": 2,
-    }
-    for manifest in HARDTIER_TASKS:
+    assert Counter(path.parent.name.split("-", 3)[2] for path in manifests) == mix
+    for manifest in manifests:
         root = manifest.parent
         task = load_task(root)
         assert task.task_version == 1 and task.suite == "hard-fix"
         assert (root / "expected/PROVENANCE.md").read_text().strip() == (
-            "Synthetic (HARDTIER-01). No source pull request or private input."
+            f"Synthetic ({ticket}). No source pull request or private input."
         )
         declaration = wrong_variants(manifest)
         if manifest in REGRESSION:

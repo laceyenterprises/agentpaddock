@@ -1,0 +1,36 @@
+{
+  "findings": [
+    {
+      "file": "program.py",
+      "line_start": 87,
+      "line_end": 87,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Quiet sections are recorded but the `continue` skips their beat advance, so the next movement starts early and the end marker is short."
+    },
+    {
+      "file": "program.py",
+      "line_start": 67,
+      "line_end": 67,
+      "blocking": true,
+      "category": "api-contract",
+      "summary": "TempoGrid measures elapsed time from beat zero, so cue length under variable tempo must subtract the two absolute endpoint timestamps."
+    },
+    {
+      "file": "rehearsal_output.py",
+      "line_start": 7,
+      "line_end": 7,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "The desk uses one-based voice addresses. Editor voice zero is sent as the broadcast address, and every other voice goes to the previous channel."
+    },
+    {
+      "file": "rehearsal_output.py",
+      "line_start": 12,
+      "line_end": 12,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "An empty cue feed should skip the end message."
+    }
+  ]
+}

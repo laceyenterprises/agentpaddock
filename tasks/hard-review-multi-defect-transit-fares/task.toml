@@ -1,6 +1,6 @@
 # Synthetic (HARDTIER-01).
 id = "hard-review-multi-defect-transit-fares"
-task_version = 1
+task_version = 2
 title = "Transit fare statements"
 suite = "hard-review"
 persona = "codex"

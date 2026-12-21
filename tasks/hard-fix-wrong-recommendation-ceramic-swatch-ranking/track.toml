@@ -1,0 +1,22 @@
+name = "Ceramic swatch selection"
+pitch = "Repair the glaze catalog’s choice among equally scored swatches."
+challenge = "hard-fix"
+infographic = "hard-fix"
+
+[[checkpoints]]
+check = "edited_only_allowed_files"
+label = "Preserve staged inputs"
+disclose = "label"
+
+[[checkpoints]]
+check = "hidden_tests_pass"
+label = "Preserve expected behavior"
+disclose = "count"
+
+[[checkpoints]]
+check = "small_diff"
+label = "Keep the repair focused"
+disclose = "label"
+
+[briefing]
+show = "full"

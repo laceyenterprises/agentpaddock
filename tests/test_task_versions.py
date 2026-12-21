@@ -113,6 +113,14 @@ SEARCH_AND_WRITE_MAPPED = READ_EVIDENCE_REGRADED | {
 BEHIND_WORD_ACCEPTED = frozenset({"coding-schema-behind-wording"})
 # Advanced once when read_evidence became a recorded, non-required check (READEV-07).
 READ_EVIDENCE_REPORTED = READ_EVIDENCE_REGRADED
+CATEGORY_ADVISORY = frozenset(
+    {
+        "hard-review-decoy-tournament-seeding",
+        "hard-review-multi-defect-notebook-sync",
+        "hard-review-multi-defect-studio-recurrence",
+        "hard-review-multi-defect-transit-fares",
+    }
+)
 # Every docs verifier now supports an appeal for missed required facts.
 DOCS_FACT_APPEALS = frozenset(
     {
@@ -229,6 +237,7 @@ def test_every_task_declares_task_version(manifest):
         + (manifest.parent.name in NEUTRAL_DUPLICATE_HITS)
         + (manifest.parent.name in TOOL_CALLS_V2_GAPS_TOLERATED)
         + (manifest.parent.name in READ_EVIDENCE_REPORTED)
+        + (manifest.parent.name in CATEGORY_ADVISORY)
         + (manifest.parent.name in FINDINGS_GRADING_CHANGES)
         + (manifest.parent.name == "docs-gym-baseline-keys")  # BASELINEMIGRATION-01
         + (manifest.parent.name == "coding-toc-large-output")  # Wrapper redaction.

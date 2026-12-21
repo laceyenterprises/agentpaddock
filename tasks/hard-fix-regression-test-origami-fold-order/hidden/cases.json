@@ -1,0 +1,63 @@
+[
+  {
+    "call": "from folding_guide import pages\nresult = pages({\"close\": [\"crease\"], \"crease\": []})\n",
+    "expected": {
+      "ok": [
+        "crease",
+        "close"
+      ]
+    }
+  },
+  {
+    "call": "from folding_guide import pages\nsteps = {\"finish\": [\"unfold\"], \"unfold\": [\"crease\"], \"crease\": [], \"turn\": []}\nresult = [pages(steps), list(steps.items())]\n",
+    "expected": {
+      "ok": [
+        [
+          "crease",
+          "unfold",
+          "finish",
+          "turn"
+        ],
+        [
+          [
+            "finish",
+            [
+              "unfold"
+            ]
+          ],
+          [
+            "unfold",
+            [
+              "crease"
+            ]
+          ],
+          [
+            "crease",
+            []
+          ],
+          [
+            "turn",
+            []
+          ]
+        ]
+      ]
+    }
+  },
+  {
+    "call": "from folding_guide import pages\ntry:\n    pages({\"prep\": [], \"tuck\": [\"open\"], \"open\": [\"tuck\"]})\nexcept ValueError:\n    result = True\nelse:\n    result = False\n",
+    "expected": {
+      "ok": true
+    }
+  },
+  {
+    "call": "from folding_guide import pages\nresult = pages({\"open\": [], \"finish\": [\"open\", \"turn\"], \"turn\": [], \"crease\": [\"open\"]})\n",
+    "expected": {
+      "ok": [
+        "open",
+        "turn",
+        "finish",
+        "crease"
+      ]
+    }
+  }
+]

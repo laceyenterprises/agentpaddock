@@ -1,0 +1,35 @@
+{
+  "fixes": {
+    "insufficient": [
+      0
+    ],
+    "aisle-only": [
+      1,
+      2,
+      3
+    ],
+    "ignore-gaps": [
+      2
+    ],
+    "sort-chart": [
+      3
+    ]
+  },
+  "tests": {
+    "asserts-nothing.py": [
+      "regression_test_fails_on_original",
+      "regression_test_fails_on_insufficient",
+      "regression_test_fails_on_aisle-only",
+      "regression_test_fails_on_ignore-gaps",
+      "regression_test_fails_on_sort-chart"
+    ],
+    "symptom-only.py": [
+      "regression_test_fails_on_aisle-only",
+      "regression_test_fails_on_ignore-gaps",
+      "regression_test_fails_on_sort-chart"
+    ],
+    "keyed-to-implementation.py": [
+      "regression_test_passes_on_reference"
+    ]
+  }
+}

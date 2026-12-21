@@ -1,0 +1,11 @@
+{
+  "editable": [
+    "pick_dates.py"
+  ],
+  "files": [
+    "pick_dates.py",
+    "harvest_log.py",
+    "test_visible.py",
+    "finding.md"
+  ]
+}

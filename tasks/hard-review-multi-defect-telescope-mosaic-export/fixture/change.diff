@@ -1,0 +1,266 @@
+diff --git a/mosaic.py b/mosaic.py
+new file mode 100644
+--- /dev/null
++++ b/mosaic.py
+@@ -0,0 +1,87 @@
++from dataclasses import dataclass
++
++from survey_plate import Plate
++
++
++@dataclass(frozen=True)
++class Box:
++    left: int
++    top: int
++    width: int
++    height: int
++
++    @property
++    def right(self):
++        return self.left + self.width
++
++    @property
++    def bottom(self):
++        return self.top + self.height
++
++
++@dataclass(frozen=True)
++class Tile:
++    column: int
++    row: int
++    box: Box
++    samples: tuple[tuple[int | None, ...], ...]
++
++    @property
++    def name(self):
++        return f"tile-{self.column}-{self.row}"
++
++    @property
++    def filled(self):
++        return sum(sample is not None for row in self.samples for sample in row)
++
++    @property
++    def capacity(self):
++        return self.box.width * self.box.height
++
++
++@dataclass(frozen=True)
++class Mosaic:
++    width: int
++    height: int
++    edge: int
++    tiles: tuple[Tile, ...]
++
++    def find(self, column, row):
++        return next(
++            (tile for tile in self.tiles if (tile.column, tile.row) == (column, row)),
++            None,
++        )
++
++    def totals(self):
++        filled = sum(tile.filled for tile in self.tiles)
++        capacity = sum(tile.capacity for tile in self.tiles)
++        return filled, capacity - filled
++
++
++def tile_boxes(width, height, edge):
++    if edge <= 0:
++        raise ValueError("tile edge must be positive")
++    for row in range(height // edge):
++        top = row * edge
++        for column in range(width // edge):
++            left = column * edge
++            yield (
++                column,
++                row,
++                Box(left, top, min(edge, width - left), min(edge, height - top)),
++            )
++
++
++def _read_tile(plate, box):
++    return tuple(
++        tuple(plate.scanline(y)[box.left : box.right])
++        for y in range(box.top, box.bottom)
++    )
++
++
++def build_mosaic(plate: Plate, edge):
++    tiles = []
++    for column, row, box in tile_boxes(plate.width, plate.height, edge):
++        tile = Tile(column, row, box, _read_tile(plate, box))
++        tiles.append(tile)
++    return Mosaic(plate.width, plate.height, edge, tuple(tiles))
+diff --git a/preview_index.py b/preview_index.py
+new file mode 100644
+--- /dev/null
++++ b/preview_index.py
+@@ -0,0 +1,59 @@
++from catalog_record import Entry
++
++
++def catalog_entries(mosaic):
++    for tile in mosaic.tiles:
++        yield Entry(
++            name=tile.name,
++            origin=(tile.column, tile.row),
++            extent=(tile.box.width, tile.box.height),
++            filled=tile.filled,
++        )
++
++
++def _sample_text(sample):
++    return "." if sample is None else str(sample)
++
++
++def _tile_heading(tile):
++    box = tile.box
++    return f"{tile.name} ({box.width} × {box.height}) {tile.filled}/{tile.capacity} samples"
++
++
++def grid_lines(tile):
++    texts = [tuple(_sample_text(value) for value in row) for row in tile.samples]
++    width = max((len(text) for row in texts for text in row), default=1)
++    for row in texts:
++        yield " ".join(text.rjust(width) for text in row)
++
++
++def _coverage_line(mosaic):
++    filled, masked = mosaic.totals()
++    return f"Samples: {filled} measured, {masked} masked"
++
++
++def contact_sheet(mosaic, title, *, include_samples=True):
++    lines = [title, f"Plate: {mosaic.width} × {mosaic.height}", _coverage_line(mosaic)]
++    for tile in mosaic.tiles:
++        lines.extend(["", _tile_heading(tile)])
++        if include_samples:
++            lines.extend(grid_lines(tile))
++    return "\n".join(lines) + "\n"
++
++
++def locate_sample(mosaic, x, y):
++    """Return the containing tile and coordinates relative to its top left."""
++    if not (0 <= x < mosaic.width and 0 <= y < mosaic.height):
++        return None
++    tile = mosaic.find(x // mosaic.edge, y // mosaic.edge)
++    if tile is None:
++        return None
++    return tile, x - tile.box.left, y - tile.box.top
++
++
++def read_sample(mosaic, x, y):
++    position = locate_sample(mosaic, x, y)
++    if position is None:
++        return None
++    tile, dx, dy = position
++    return tile.samples[dy][dx]
+diff --git a/test_visible.py b/test_visible.py
+new file mode 100644
+--- /dev/null
++++ b/test_visible.py
+@@ -0,0 +1,105 @@
++import unittest
++
++from mosaic import Box, build_mosaic, tile_boxes
++from preview_index import (
++    catalog_entries,
++    contact_sheet,
++    grid_lines,
++    locate_sample,
++    read_sample,
++)
++from survey_plate import Plate
++
++
++class MosaicTests(unittest.TestCase):
++    def test_box_sides_are_exclusive(self):
++        box = Box(2, 3, 4, 5)
++        self.assertEqual((box.right, box.bottom), (6, 8))
++
++    def test_boxes_for_exact_square_tiles(self):
++        self.assertEqual(
++            list(tile_boxes(4, 2, 2)),
++            [(0, 0, Box(0, 0, 2, 2)), (1, 0, Box(2, 0, 2, 2))],
++        )
++
++    def test_rejects_zero_edge(self):
++        with self.assertRaises(ValueError):
++            build_mosaic(Plate(((0,),)), 0)
++
++    def test_wholly_masked_tile_is_present(self):
++        mosaic = build_mosaic(Plate(((None, 3), (None, 3))), 1)
++        self.assertEqual(
++            tuple(tile.name for tile in mosaic.tiles),
++            ("tile-0-0", "tile-1-0", "tile-0-1", "tile-1-1"),
++        )
++        self.assertEqual(mosaic.tiles[0].filled, 0)
++        self.assertEqual(mosaic.totals(), (2, 2))
++
++    def test_finds_a_tile_in_display_order(self):
++        mosaic = build_mosaic(Plate(((2, 3), (2, 3))), 1)
++        self.assertIs(mosaic.find(1, 0), mosaic.tiles[1])
++        self.assertIsNone(mosaic.find(0, 2))
++
++    def test_zero_can_be_measured(self):
++        mosaic = build_mosaic(Plate(((0,),)), 1)
++        self.assertEqual(mosaic.totals(), (1, 0))
++        self.assertEqual(read_sample(mosaic, 0, 0), 0)
++
++
++class CatalogTests(unittest.TestCase):
++    def test_entry_names_and_extents_for_full_tiles(self):
++        mosaic = build_mosaic(Plate(((4, 9, 2, 3), (4, 9, 2, 3))), 2)
++        entries = list(catalog_entries(mosaic))
++        self.assertEqual([entry.name for entry in entries], ["tile-0-0", "tile-1-0"])
++        self.assertEqual([entry.extent for entry in entries], [(2, 2), (2, 2)])
++
++    def test_measured_and_masked_grid(self):
++        mosaic = build_mosaic(Plate(((None, 12), (None, 12))), 2)
++        self.assertEqual(list(grid_lines(mosaic.tiles[0])), [" . 12", " . 12"])
++
++    def test_contact_sheet_without_grid(self):
++        mosaic = build_mosaic(Plate(((None,),)), 1)
++        text = contact_sheet(mosaic, "Southern plate", include_samples=False)
++        self.assertEqual(text.splitlines()[0], "Southern plate")
++        self.assertIn("Samples: 0 measured, 1 masked", text)
++        self.assertIn("tile-0-0", text)
++        self.assertNotIn("\n.\n", text)
++
++    def test_locate_within_tile(self):
++        mosaic = build_mosaic(Plate(((0, 1), (0, 1))), 2)
++        self.assertEqual(locate_sample(mosaic, 1, 1), (mosaic.tiles[0], 1, 1))
++        self.assertIsNone(locate_sample(mosaic, 2, 1))
++        self.assertIsNone(locate_sample(mosaic, -1, 1))
++
++    def test_samples_can_be_read_across_the_tile_boundary(self):
++        mosaic = build_mosaic(Plate(((5, 6, 7, 8), (5, 6, 7, 8))), 2)
++        self.assertEqual(read_sample(mosaic, 1, 0), 6)
++        self.assertEqual(read_sample(mosaic, 2, 0), 7)
++        self.assertIsNone(read_sample(mosaic, 4, 0))
++
++    def test_origin_of_first_entry_is_top_left(self):
++        mosaic = build_mosaic(Plate(((2,),)), 1)
++        self.assertEqual(next(catalog_entries(mosaic)).origin, (0, 0))
++
++    def test_contact_sheet_lists_tiles_in_scan_order(self):
++        mosaic = build_mosaic(Plate(((1, 2), (1, 2))), 1)
++        text = contact_sheet(mosaic, "Plate")
++        self.assertLess(text.index("tile-1-0"), text.index("tile-0-1"))
++
++    def test_masked_tile_index_has_full_extent(self):
++        mosaic = build_mosaic(Plate(((None, None), (None, None))), 2)
++        entry = next(catalog_entries(mosaic))
++        self.assertEqual(entry.extent, (2, 2))
++        self.assertEqual(entry.filled, 0)
++
++    def test_catalog_entry_counts_zero_as_measured(self):
++        mosaic = build_mosaic(Plate(((0, None), (0, None))), 2)
++        self.assertEqual(next(catalog_entries(mosaic)).filled, 2)
++
++    def test_printed_sample_columns_align(self):
++        mosaic = build_mosaic(Plate(((0, 100), (0, 100))), 2)
++        self.assertEqual(list(grid_lines(mosaic.tiles[0])), ["  0 100", "  0 100"])
++
++    def test_sample_grid_can_be_printed(self):
++        mosaic = build_mosaic(Plate(((8,),)), 1)
++        self.assertTrue(contact_sheet(mosaic, "Plate").endswith("\n8\n"))

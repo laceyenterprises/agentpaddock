@@ -1,0 +1,36 @@
+{
+  "findings": [
+    {
+      "file": "handling.py",
+      "line_start": 26,
+      "line_end": 27,
+      "blocking": true,
+      "category": "api-contract",
+      "summary": "Pass cast.mass_g to the band function. Tare belongs to transport weight and moves casts near each unpacking threshold to the wrong band."
+    },
+    {
+      "file": "packing.py",
+      "line_start": 75,
+      "line_end": 75,
+      "blocking": true,
+      "category": "data-loss",
+      "summary": "Key the ledger and lookup by collection plus number. Replica 7 in two collections currently resolves to whichever came last."
+    },
+    {
+      "file": "packing.py",
+      "line_start": 64,
+      "line_end": 65,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "The dispatch threshold rejects equality, so a load at the allowed maximum goes to the rejection list."
+    },
+    {
+      "file": "packing.py",
+      "line_start": 47,
+      "line_end": 47,
+      "blocking": false,
+      "category": "docs",
+      "summary": "A short note here about the stated policy could prevent future regressions."
+    }
+  ]
+}

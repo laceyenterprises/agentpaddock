@@ -1,0 +1,36 @@
+{
+  "fixes": {
+    "insufficient": [
+      1,
+      3
+    ],
+    "skip-empty": [
+      1,
+      3
+    ],
+    "lf-only": [
+      1
+    ],
+    "no-wrap": [
+      2
+    ]
+  },
+  "tests": {
+    "asserts-nothing.py": [
+      "regression_test_fails_on_original",
+      "regression_test_fails_on_insufficient",
+      "regression_test_fails_on_skip-empty",
+      "regression_test_fails_on_lf-only",
+      "regression_test_fails_on_no-wrap"
+    ],
+    "symptom-only.py": [
+      "regression_test_fails_on_insufficient",
+      "regression_test_fails_on_skip-empty",
+      "regression_test_fails_on_lf-only",
+      "regression_test_fails_on_no-wrap"
+    ],
+    "keyed-to-implementation.py": [
+      "regression_test_passes_on_reference"
+    ]
+  }
+}

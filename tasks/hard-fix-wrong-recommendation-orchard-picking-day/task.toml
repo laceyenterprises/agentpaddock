@@ -1,0 +1,31 @@
+# Synthetic (HARDTIER-02).
+id = "hard-fix-wrong-recommendation-orchard-picking-day"
+task_version = 1
+title = "Orchard picking day"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["pick_dates.py", "harvest_log.py", "test_visible.py", "finding.md", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 3
+timeout_seconds = 20
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Assign picking records to the correct orchard calendar day."
+hard = "A fixed four-hour correction repairs the reported orchard but ignores the offset recorded with each picking event."

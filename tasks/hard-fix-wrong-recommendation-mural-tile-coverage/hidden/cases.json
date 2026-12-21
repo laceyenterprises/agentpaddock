@@ -1,0 +1,42 @@
+[
+  {
+    "call": "from mural import dirty_tiles\nresult = dirty_tiles(3, 20, 10)\n",
+    "expected": {
+      "ok": [
+        0,
+        1
+      ]
+    }
+  },
+  {
+    "call": "from mural import dirty_tiles\nresult = [dirty_tiles(x, x, 10) for x in [0, 3, 10, 13]]\n",
+    "expected": {
+      "ok": [
+        [],
+        [],
+        [],
+        []
+      ]
+    }
+  },
+  {
+    "call": "from mural import dirty_tiles\nresult = [dirty_tiles(10, 20, 10), dirty_tiles(10, 21, 10), dirty_tiles(2, 6, 1)]\n",
+    "expected": {
+      "ok": [
+        [
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          3,
+          4,
+          5
+        ]
+      ]
+    }
+  }
+]

@@ -1,0 +1,265 @@
+diff --git a/program.py b/program.py
+new file mode 100644
+--- /dev/null
++++ b/program.py
+@@ -0,0 +1,95 @@
++from dataclasses import dataclass
++
++from tempo_grid import TempoGrid
++
++
++@dataclass(frozen=True)
++class Cue:
++    title: str
++    voice: int
++    start: int
++    stop: int
++
++
++@dataclass(frozen=True)
++class Movement:
++    name: str
++    beats: int
++    cues: tuple[Cue, ...] = ()
++    quiet: bool = False
++
++
++@dataclass(frozen=True)
++class TimedCue:
++    title: str
++    voice: int
++    movement: int
++    at_ms: int
++    length_ms: int
++
++
++@dataclass(frozen=True)
++class Section:
++    name: str
++    at_ms: int
++    stop_ms: int
++    quiet: bool
++
++
++@dataclass(frozen=True)
++class Rehearsal:
++    sections: tuple[Section, ...]
++    cues: tuple[TimedCue, ...]
++    stop_ms: int
++
++    def cue_count(self, movement_index):
++        return sum(cue.movement == movement_index for cue in self.cues)
++
++
++def validate_movement(movement):
++    if not movement.name.strip():
++        raise ValueError("movement requires a name")
++    if movement.beats <= 0:
++        raise ValueError("movement requires positive length")
++    for cue in movement.cues:
++        if not 0 <= cue.start <= cue.stop <= movement.beats:
++            raise ValueError("cue lies outside its movement")
++        if cue.voice < 0:
++            raise ValueError("voice index must be nonnegative")
++
++
++def _time_cue(cue, grid, offset, movement_index):
++    return TimedCue(
++        title=cue.title,
++        voice=cue.voice,
++        movement=movement_index,
++        at_ms=grid.ms_at(offset + cue.start),
++        length_ms=grid.ms_at(cue.stop - cue.start),
++    )
++
++
++def _section(movement, grid, beat):
++    return Section(
++        name=movement.name,
++        at_ms=grid.ms_at(beat),
++        stop_ms=grid.ms_at(beat + movement.beats),
++        quiet=movement.quiet,
++    )
++
++
++def make_rehearsal(movements, grid: TempoGrid):
++    sections = []
++    cues = []
++    beat = 0
++    for movement_index, movement in enumerate(movements):
++        validate_movement(movement)
++        sections.append(_section(movement, grid, beat))
++        if movement.quiet:
++            continue
++        cues.extend(_time_cue(cue, grid, beat, movement_index) for cue in movement.cues)
++        beat += movement.beats
++    return Rehearsal(
++        tuple(sections),
++        tuple(sorted(cues, key=lambda cue: cue.at_ms)),
++        grid.ms_at(beat),
++    )
+diff --git a/rehearsal_output.py b/rehearsal_output.py
+new file mode 100644
+--- /dev/null
++++ b/rehearsal_output.py
+@@ -0,0 +1,52 @@
++from desk_feed import End, Play
++
++
++def desk_messages(rehearsal):
++    for cue in rehearsal.cues:
++        yield Play(
++            voice=cue.voice,
++            at_ms=cue.at_ms,
++            length_ms=cue.length_ms,
++            caption=cue.title,
++        )
++    yield End(at_ms=rehearsal.stop_ms)
++
++
++def _seconds(ms):
++    tenths = (ms + 50) // 100
++    seconds, fraction = divmod(tenths, 10)
++    return f"{seconds}.{fraction}s" if fraction else f"{seconds}s"
++
++
++def _section_heading(number, section, count):
++    start = _seconds(section.at_ms)
++    stop = _seconds(section.stop_ms)
++    details = "quiet" if section.quiet else f"{count} cues"
++    return f"{number}. {section.name} [{start}–{stop}] ({details})"
++
++
++def _cue_line(cue, section, voice_names):
++    voice = voice_names.get(cue.voice, f"voice {cue.voice + 1}")
++    local_time = _seconds(cue.at_ms - section.at_ms)
++    return f"  +{local_time} {voice}: {cue.title}"
++
++
++def program_card(rehearsal, voice_names):
++    lines = ["Rehearsal program"]
++    by_movement = {}
++    for cue in rehearsal.cues:
++        by_movement.setdefault(cue.movement, []).append(cue)
++    for index, section in enumerate(rehearsal.sections):
++        cues = by_movement.get(index, ())
++        lines.append(_section_heading(index + 1, section, len(cues)))
++        lines.extend(_cue_line(cue, section, voice_names) for cue in cues)
++    lines.append(f"End at {_seconds(rehearsal.stop_ms)}")
++    return "\n".join(lines) + "\n"
++
++
++def timing_rows(rehearsal):
++    """Expose compact rows for the rehearsal card's timing column."""
++    return [
++        (section.name, _seconds(section.at_ms), _seconds(section.stop_ms))
++        for section in rehearsal.sections
++    ]
+diff --git a/test_visible.py b/test_visible.py
+new file mode 100644
+--- /dev/null
++++ b/test_visible.py
+@@ -0,0 +1,103 @@
++import unittest
++
++from desk_feed import End
++from program import Cue, Movement, make_rehearsal
++from rehearsal_output import desk_messages, program_card, timing_rows
++from tempo_grid import TempoGrid
++
++
++GRID = TempoGrid(((0, 500),))
++
++
++class ProgramTests(unittest.TestCase):
++    def test_constant_tempo(self):
++        cue = Cue("Entry", 1, 1, 4)
++        plan = make_rehearsal([Movement("Warmup", 4, (cue,))], GRID)
++        timed = plan.cues[0]
++        self.assertEqual((timed.at_ms, timed.length_ms), (500, 1500))
++        self.assertEqual(plan.stop_ms, 2000)
++
++    def test_silent_movement_with_no_cues_still_has_length(self):
++        plan = make_rehearsal([Movement("Setup", 3), Movement("Warmup", 4)], GRID)
++        self.assertEqual([section.at_ms for section in plan.sections], [0, 1500])
++        self.assertEqual(plan.stop_ms, 3500)
++
++    def test_same_time_keeps_author_order(self):
++        cues = (Cue("Last voice", 2, 0, 1), Cue("First voice", 0, 0, 1))
++        plan = make_rehearsal([Movement("Warmup", 2, cues)], GRID)
++        self.assertEqual(
++            [cue.title for cue in plan.cues], ["Last voice", "First voice"]
++        )
++
++    def test_zero_length_cue_survives(self):
++        cue = Cue("Tap", 0, 2, 2)
++        plan = make_rehearsal([Movement("Warmup", 4, (cue,))], GRID)
++        self.assertEqual(plan.cue_count(0), 1)
++        self.assertEqual(plan.cues[0].length_ms, 0)
++
++    def test_invalid_cue_interval_is_rejected(self):
++        cue = Cue("Late", 1, 4, 5)
++        with self.assertRaises(ValueError):
++            make_rehearsal([Movement("Warmup", 4, (cue,))], GRID)
++
++    def test_movement_requires_a_name_and_positive_length(self):
++        for movement in (Movement("", 1), Movement("Never", 0)):
++            with self.subTest(movement=movement), self.assertRaises(ValueError):
++                make_rehearsal([movement], GRID)
++
++
++class OutputTests(unittest.TestCase):
++    def test_program_card_combines_section_and_voice_titles(self):
++        cue = Cue("Entry", 0, 1, 2)
++        rehearsal = make_rehearsal([Movement("Opening", 3, (cue,))], GRID)
++        text = program_card(rehearsal, {0: "Ridge"})
++        self.assertIn("1. Opening [0s–1.5s] (1 cues)", text)
++        self.assertIn("+0.5s Ridge: Entry", text)
++
++    def test_unnamed_voice_uses_its_display_number(self):
++        cue = Cue("Echo", 1, 0, 1)
++        rehearsal = make_rehearsal([Movement("Opening", 2, (cue,))], GRID)
++        self.assertIn("voice 2: Echo", program_card(rehearsal, {}))
++
++    def test_timing_rows_are_in_movement_order(self):
++        program = [Movement("Intro", 2), Movement("Coda", 1)]
++        self.assertEqual(
++            timing_rows(make_rehearsal(program, GRID)),
++            [("Intro", "0s", "1s"), ("Coda", "1s", "1.5s")],
++        )
++
++    def test_empty_cue_feed_keeps_end_marker(self):
++        rehearsal = make_rehearsal([Movement("Setup", 4)], GRID)
++        self.assertEqual(list(desk_messages(rehearsal)), [End(at_ms=2000)])
++
++    def test_end_marker_follows_the_last_cue(self):
++        rehearsal = make_rehearsal(
++            [Movement("Opening", 4, (Cue("Entry", 0, 0, 1),))], GRID
++        )
++        first, last = desk_messages(rehearsal)
++        self.assertEqual(first.caption, "Entry")
++        self.assertEqual(last, End(at_ms=2000))
++
++    def test_card_numbers_sections_even_when_one_has_no_cues(self):
++        rehearsal = make_rehearsal([Movement("Setup", 2), Movement("Opening", 4)], GRID)
++        self.assertIn("2. Opening", program_card(rehearsal, {}))
++
++    def test_card_shows_cue_offset_from_its_section_start(self):
++        plan = [Movement("Setup", 2), Movement("Opening", 4, (Cue("Entry", 0, 1, 2),))]
++        self.assertIn(
++            "+0.5s Ridge: Entry", program_card(make_rehearsal(plan, GRID), {0: "Ridge"})
++        )
++
++    def test_negative_voice_is_invalid(self):
++        bad = Movement("Setup", 2, (Cue("Entry", -1, 0, 1),))
++        with self.assertRaises(ValueError):
++            make_rehearsal([bad], GRID)
++
++    def test_pulse_at_movement_end_is_valid(self):
++        cue = Cue("Cut", 0, 2, 2)
++        rehearsal = make_rehearsal([Movement("Opening", 2, (cue,))], GRID)
++        self.assertEqual(rehearsal.cues[0].at_ms, rehearsal.stop_ms)
++        self.assertEqual(rehearsal.cues[0].length_ms, 0)
++
++    def test_empty_program_has_zero_end_time(self):
++        self.assertEqual(list(desk_messages(make_rehearsal([], GRID))), [End(at_ms=0)])

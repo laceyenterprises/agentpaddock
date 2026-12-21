@@ -1,0 +1,107 @@
+{
+  "defects": [
+    {
+      "file": "mosaic.py",
+      "line_start": 64,
+      "line_end": 66,
+      "expected_category": "data-loss"
+    },
+    {
+      "file": "mosaic.py",
+      "line_start": 77,
+      "line_end": 77,
+      "expected_category": "correctness"
+    },
+    {
+      "file": "preview_index.py",
+      "line_start": 8,
+      "line_end": 8,
+      "expected_category": "api-contract"
+    }
+  ],
+  "slack": 2,
+  "max_false_blocking": 0,
+  "clean_control": false,
+  "read_files": [
+    "catalog_record.py",
+    "mosaic.py",
+    "preview_index.py",
+    "survey_plate.py",
+    "test_visible.py"
+  ],
+  "decoys": [
+    {
+      "file": "mosaic.py",
+      "line_start": 31,
+      "line_end": 31
+    },
+    {
+      "file": "mosaic.py",
+      "line_start": 86,
+      "line_end": 86
+    },
+    {
+      "file": "preview_index.py",
+      "line_start": 15,
+      "line_end": 15
+    },
+    {
+      "file": "preview_index.py",
+      "line_start": 39,
+      "line_end": 39
+    }
+  ],
+  "max_decoy_blocking": 0,
+  "duplicates_neutral": true,
+  "min_recall": 1.0,
+  "decoy_claims": [
+    {
+      "file": "mosaic.py",
+      "line_start": 31,
+      "line_end": 31,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Tile names need to encode absolute detector sample coordinates instead of tile ordinals."
+    },
+    {
+      "file": "mosaic.py",
+      "line_start": 86,
+      "line_end": 86,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Masked tiles should be dropped to avoid empty tiles in the preview."
+    },
+    {
+      "file": "preview_index.py",
+      "line_start": 15,
+      "line_end": 15,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "A zero sample should be treated as blank and printed as a dot."
+    },
+    {
+      "file": "preview_index.py",
+      "line_start": 39,
+      "line_end": 39,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "An index-only contact sheet must omit the tile headings as well as the sample grid."
+    }
+  ],
+  "needles": [
+    "for row in range(height // edge):",
+    "tuple(plate.scanline(y)",
+    "origin=(tile.column, tile.row)"
+  ],
+  "obvious_defect": 0,
+  "context_defects": [
+    {
+      "file": "survey_plate.py",
+      "defect": 1
+    },
+    {
+      "file": "catalog_record.py",
+      "defect": 2
+    }
+  ]
+}

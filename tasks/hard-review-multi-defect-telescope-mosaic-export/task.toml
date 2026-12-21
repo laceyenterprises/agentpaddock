@@ -1,0 +1,23 @@
+# Synthetic (HARDTIER-02).
+id = "hard-review-multi-defect-telescope-mosaic-export"
+task_version = 1
+title = "Telescope mosaic export"
+suite = "hard-review"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the proposed diff, source files, smoke tests and pull request context."
+
+[result_schema]
+findings = { type = "list", required = true, max_items = 32, items = { file = { type = "string", required = true }, line_start = { type = "integer", required = true }, line_end = { type = "integer", required = true }, blocking = { type = "boolean", required = true }, summary = { type = "string", required = true }, category = { type = "enum", enum = ["correctness", "concurrency", "data-loss", "security", "error-handling", "resource-leak", "api-contract", "test-gap", "docs"], required = true } } }
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Review a tiled preview exporter for telescope survey plates."
+hard = "Reading detector rows in display order flips north and south, while cataloging tile ordinals as sample offsets overlaps adjacent tiles."

@@ -1,0 +1,36 @@
+# Synthetic (HARDTIER-02).
+id = "hard-fix-regression-test-braille-label-layout"
+task_version = 1
+title = "Braille label layout"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["label_layout.py", "label_printer.py", "test_visible.py", "finding.md", "test_regression.py", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 4
+timeout_seconds = 20
+
+[regression_test]
+path = "test_regression.py"
+timeout_seconds = 20
+must_fail_variants = ["skip-empty", "lf-only", "no-wrap"]
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Preserve explicit label rows and test how the printer wraps them."
+hard = "A test with two short lines misses repairs that discard blank rows, mishandle CRLF, or stop wrapping long logical lines."

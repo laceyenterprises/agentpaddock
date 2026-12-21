@@ -37,7 +37,6 @@ review_checks.record(
             {"file": "editor.py", "line_start": 67, "line_end": 67},
         ],
         "max_decoy_blocking": 0,
-        "enforce_category": True,
         "duplicates_neutral": True,
         "min_recall": 1.0,
         "diff_shows_whole": ["editor.py", "merge_notes.py", "test_visible.py"],

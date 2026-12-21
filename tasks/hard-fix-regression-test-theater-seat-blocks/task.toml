@@ -1,0 +1,36 @@
+# Synthetic (HARDTIER-02).
+id = "hard-fix-regression-test-theater-seat-blocks"
+task_version = 1
+title = "Theater seat blocks"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["seat_blocks.py", "auditorium.py", "test_visible.py", "finding.md", "test_regression.py", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 4
+timeout_seconds = 20
+
+[regression_test]
+path = "test_regression.py"
+timeout_seconds = 20
+must_fail_variants = ["aisle-only", "ignore-gaps", "sort-chart"]
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Repair seat offers and add a regression test for the chart’s seating rules."
+hard = "Rejecting a pair across an aisle still permits offers across row boundaries or missing seat numbers and can change which valid block is offered first."

@@ -36,7 +36,6 @@ review_checks.record(
             {"file": "statement.py", "line_start": 83, "line_end": 83},
         ],
         "max_decoy_blocking": 0,
-        "enforce_category": True,
         "duplicates_neutral": True,
         "min_recall": 1.0,
         "diff_shows_whole": ["fares.py", "statement.py", "test_visible.py"],

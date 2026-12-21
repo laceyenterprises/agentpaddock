@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "file": "mosaic.py",
+      "line_start": 64,
+      "line_end": 66,
+      "blocking": true,
+      "category": "data-loss",
+      "summary": "The tile loops round down on both axes. A 5 by 5 plate with edge 2 loses the south and east partial tiles, including the corner."
+    },
+    {
+      "file": "mosaic.py",
+      "line_start": 77,
+      "line_end": 77,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Detector scanline zero starts at the southern edge. Passing the display y unchanged puts the southern detector row at the top of the preview."
+    }
+  ]
+}

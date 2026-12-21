@@ -1,0 +1,36 @@
+{
+  "findings": [
+    {
+      "file": "rehearsal_output.py",
+      "line_start": 7,
+      "line_end": 8,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Translate editor voice indices at the desk adapter. Sending the first voice unchanged targets all voices under the desk feed contract."
+    },
+    {
+      "file": "program.py",
+      "line_start": 67,
+      "line_end": 68,
+      "blocking": true,
+      "category": "api-contract",
+      "summary": "After a tempo change, converting the local beat span at beat zero gives the wrong length. Use the grid at each endpoint, including the movement offset."
+    },
+    {
+      "file": "program.py",
+      "line_start": 87,
+      "line_end": 88,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "A quiet four-beat movement leaves the accumulated offset unchanged. Its silence must occupy the same time as an audible movement."
+    },
+    {
+      "file": "program.py",
+      "line_start": 55,
+      "line_end": 55,
+      "blocking": false,
+      "category": "docs",
+      "summary": "A short note here about the stated policy could prevent future regressions."
+    }
+  ]
+}

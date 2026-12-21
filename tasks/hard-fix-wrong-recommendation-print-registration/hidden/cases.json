@@ -1,0 +1,48 @@
+[
+  {
+    "call": "from press import command\nresult = command(15, 10)\n",
+    "expected": {
+      "ok": {
+        "move_steps": 2
+      }
+    }
+  },
+  {
+    "call": "from press import command\nresult = [command(mark, 10) for mark in [-15, -5, -4, -6]]\n",
+    "expected": {
+      "ok": [
+        {
+          "move_steps": -2
+        },
+        {
+          "move_steps": -1
+        },
+        {
+          "move_steps": 0
+        },
+        {
+          "move_steps": -1
+        }
+      ]
+    }
+  },
+  {
+    "call": "from press import command\nresult = [command(mark, 7) for mark in [10, 11, -11, 14]]\n",
+    "expected": {
+      "ok": [
+        {
+          "move_steps": 1
+        },
+        {
+          "move_steps": 2
+        },
+        {
+          "move_steps": -2
+        },
+        {
+          "move_steps": 2
+        }
+      ]
+    }
+  }
+]

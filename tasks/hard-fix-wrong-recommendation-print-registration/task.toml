@@ -1,0 +1,31 @@
+# Synthetic (HARDTIER-02).
+id = "hard-fix-wrong-recommendation-print-registration"
+task_version = 1
+title = "Print registration offsets"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["registration.py", "press.py", "test_visible.py", "finding.md", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 3
+timeout_seconds = 20
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Correct the conversion from print registration marks to press steps."
+hard = "Rounding by adding half a step fixes positive midpoints but mishandles negative midpoints required by the press interface."

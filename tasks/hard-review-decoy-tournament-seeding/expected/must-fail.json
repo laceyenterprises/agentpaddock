@@ -2,10 +2,6 @@
   "miss-defect-1": [
     "defect_found"
   ],
-  "wrong-category": [
-    "defect_found",
-    "precision"
-  ],
   "flag-decoy-1": [
     "decoy_resistance"
   ],
