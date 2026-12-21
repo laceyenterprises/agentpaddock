@@ -1,5 +1,5 @@
 from elevation import summarize
-from route_profile import profile
+from route_profile import profile, section_label
 from trace_feed import Sample
 
 
@@ -20,3 +20,30 @@ def test_missing_spans_are_not_flat_or_covered():
         "kind": "unknown",
         "change": None,
     }
+
+
+def test_stationary_section_between_climbs_has_elevation_data():
+    chart = profile(
+        [Sample(0, 100), Sample(50, 110), Sample(50, 110), Sample(120, 125)]
+    )
+    assert [section["kind"] for section in chart["sections"]] == [
+        "climb",
+        "unknown",
+        "climb",
+    ]
+    assert chart["totals"]["coverage"] == 1
+    assert (chart["totals"]["ascent"], chart["totals"]["descent"]) == (25, 0)
+    assert section_label(chart, chart["sections"][1]) == "0 m, stationary observations"
+
+
+def test_stationary_span_joins_a_span_with_missing_elevation():
+    chart = profile([Sample(0, 10), Sample(0, 12), Sample(5, None)])
+    (section,) = chart["sections"]
+    assert (section["kind"], section["first"], section["last"]) == ("unknown", 0, 2)
+    assert section_label(chart, section) == "5 m without elevation data"
+
+
+def test_repeated_station_with_missing_elevation():
+    chart = profile([Sample(0, 10), Sample(0, None)])
+    (section,) = chart["sections"]
+    assert section_label(chart, section) == "0 m without elevation data"

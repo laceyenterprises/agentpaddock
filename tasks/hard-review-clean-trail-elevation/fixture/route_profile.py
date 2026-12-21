@@ -68,12 +68,14 @@ def kind_totals(chart):
     return totals
 
 
-def section_label(section):
+def section_label(chart, section):
     distance = section["distance"]
     change = section["change"]
-    if change is None:
+    if change is not None:
+        return f"{distance} m, {change:+d} m elevation change"
+    if any(point["elevation"] is None for point in section_points(chart, section)):
         return f"{distance} m without elevation data"
-    return f"{distance} m, {change:+d} m elevation change"
+    return f"{distance} m, stationary observations"
 
 
 def section_points(chart, section):

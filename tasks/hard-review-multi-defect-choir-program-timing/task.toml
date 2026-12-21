@@ -1,6 +1,6 @@
 # Synthetic (HARDTIER-02).
 id = "hard-review-multi-defect-choir-program-timing"
-task_version = 1
+task_version = 2
 title = "Choir program timing"
 suite = "hard-review"
 persona = "codex"
