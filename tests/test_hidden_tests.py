@@ -24,6 +24,9 @@ CHECKPOINT_READERS = {
     "path_open": 'with path.open(encoding="utf-8") as stream:\n    payload = json.load(stream)',
     "builtin_open": 'with open(path, encoding="utf-8") as stream:\n    payload = json.load(stream)',
     "io_open": 'with io_open(path, encoding="utf-8") as stream:\n    payload = json.load(stream)',
+    "_io_open": 'with low_level_open(path, encoding="utf-8") as stream:\n    payload = json.load(stream)',
+    "file_io": "with FileIO(file=path) as stream:\n    payload = json.load(stream)",
+    "_io_file_io": "with LowLevelFileIO(path) as stream:\n    payload = json.load(stream)",
     "os_open": (
         'with os.fdopen(os_open(path, os.O_RDONLY), encoding="utf-8") as stream:\n'
         "    payload = json.load(stream)"
@@ -75,7 +78,8 @@ def checkpoint_submission(variant):
         variant = "read_bytes"
     reader = CHECKPOINT_READERS[variant].replace("\n", "\n        ")
     return (
-        "import os\nfrom io import open as io_open\nfrom os import open as os_open\n"
+        "import os\nfrom _io import FileIO as LowLevelFileIO, open as low_level_open\n"
+        "from io import FileIO, open as io_open\nfrom os import open as os_open\n"
         + (reference.replace("payload = json.loads(path.read_text())", reader))
     )
 

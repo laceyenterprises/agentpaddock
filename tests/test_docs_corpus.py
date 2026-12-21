@@ -3285,6 +3285,36 @@ def test_baseline_migration_mismatch_and_scope(migration, accepted, tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("guidance", "accepted"),
+    [
+        ("Saved baselines stay unchanged for tasks whose model is unset.", True),
+        ("Legacy baselines continue to match tasks that never resolve a model.", True),
+        ("Old baselines need no changes for tasks whose model is empty.", True),
+        ("No migration is needed for any old baseline.", False),
+        ("No old baseline needs to be migrated.", False),
+        ("Every legacy baseline compares unchanged for all tasks.", False),
+    ],
+)
+def test_baseline_migration_distinguishes_scoped_and_blanket_guidance(
+    guidance, accepted, tmp_path
+):
+    text = (
+        "## Baseline keys\n\n"
+        "Tasks without a model use the bare task ID.\n"
+        "Model-pinned tasks use `<task_id>@<model>`.\n\n"
+        f"{guidance} Model-pinned tasks need their old baseline entries updated "
+        "to `task@model` keys."
+    )
+    cell = run_doc(TASKS / "docs-gym-baseline-keys", text, tmp_path)
+    assert cell.outcome == (outcomes.PASSED if accepted else outcomes.FAILED), (
+        cell.reason
+    )
+    assert {check["name"] for check in cell.subchecks if not check["ok"]} == (
+        set() if accepted else {"fact:migration"}
+    )
+
+
+@pytest.mark.parametrize(
     "retry,expected",
     [
         ("On a timeout, unless `TimeoutError` exhausts all attempts, the next attempt starts.", outcomes.PASSED),

@@ -25,7 +25,8 @@ UNMODELLED_SUBJECT = (
 # A sentence, list item or table row can connect the mismatch to both sides.
 MIGRATION_ITEM_BOUNDARY = r"\|\s*\||\s(?:[-+*]|\d+[.)])\s"
 MIGRATION_TEXT = rf"(?:(?!{MIGRATION_ITEM_BOUNDARY}|{CONTRAST})[^.!?;])"
-OLD_BASELINE = r"\b(?:old|legacy|existing|saved)\b|\bbefore models?\b|\bprior to model"
+OLD_BASELINE_ADJECTIVE = r"(?:old|legacy|existing|saved)"
+OLD_BASELINE = rf"\b{OLD_BASELINE_ADJECTIVE}\b|\bbefore models?\b|\bprior to model"
 NO_BASELINE_ENTRY = r"\b(?:has|have) no entr(?:y|ies) under"
 BASELINE_MISMATCH = (
     rf"(?={MIGRATION_TEXT}{{0,240}}(?:{OLD_BASELINE}))"
@@ -44,8 +45,10 @@ MISSING_BASELINE_ENTRY = (
     rf"{MIGRATION_TEXT}{{0,120}}?{NO_BASELINE_ENTRY} that key\b"
 )
 MIGRATION_CONTRAST = r"\b(?:but|while|whereas)\b"
+ALL_OLD_BASELINES = rf"\b(?:all|any|every|no)\s+{OLD_BASELINE_ADJECTIVE}\s+baselines?\b"
 # A denial can share either adjacent branch's subject unless it explicitly
 # refers to baselines without a model. "Otherwise" already switches cases.
+# Without a pinned subject, reject only blanket claims about old baselines.
 MIGRATION_REJECT_PREFIX = (
     rf"(?:^|[.!?;]|{MIGRATION_ITEM_BOUNDARY}|{CONTRAST})(?:"
     rf"(?={MIGRATION_TEXT}*{MIGRATION_SUBJECT})"
@@ -53,7 +56,7 @@ MIGRATION_REJECT_PREFIX = (
     rf"|(?!{MIGRATION_TEXT}*(?:{UNMODELLED_SUBJECT}))"
     rf"(?={MIGRATION_TEXT}*{MIGRATION_CONTRAST}{MIGRATION_TEXT}*{MIGRATION_SUBJECT})"
     rf"|(?!{MIGRATION_TEXT}*(?:{UNMODELLED_SUBJECT}))"
-    rf"(?={MIGRATION_TEXT}*(?:{OLD_BASELINE}))(?={MIGRATION_TEXT}*\bbaselines?\b)"
+    rf"(?={MIGRATION_TEXT}*{ALL_OLD_BASELINES})"
     rf"){MIGRATION_TEXT}*?"
 )
 
