@@ -75,7 +75,7 @@ def test_both_results_storage_forms_are_rejected(results):
 
 
 @pytest.mark.parametrize(
-    "content", [b"not gzip", b"\x1f\x8bcorrupt", gzip.compress(b"{}")[:-1]]
+    "content", [b"not gzip", b"\x1f\x8bcorrupt", gzip.compress(b"{}", mtime=0)[:-1]]
 )
 def test_corrupt_gzip_results_name_the_file(results, content):
     path = results / (FIXTURE_DOC + ".gz")

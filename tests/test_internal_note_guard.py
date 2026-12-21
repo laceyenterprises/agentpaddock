@@ -71,7 +71,7 @@ def test_gzip_records_are_scanned_by_magic(tmp_path, tracked, suffix):
 
 @pytest.mark.parametrize("tracked", [False, True])
 @pytest.mark.parametrize(
-    "content", [b"not gzip", b"\x1f\x8bcorrupt", gzip.compress(b"ok")[:-1]]
+    "content", [b"not gzip", b"\x1f\x8bcorrupt", gzip.compress(b"ok", mtime=0)[:-1]]
 )
 def test_corrupt_gzip_is_a_finding(tmp_path, content, tracked):
     path = tmp_path / "fixture.gz"
