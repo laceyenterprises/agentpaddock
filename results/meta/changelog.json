@@ -559,6 +559,14 @@
       "excludes": null,
       "summary": "hard-review-clean-trail-elevation and hard-review-multi-defect-choir-program-timing move from task_version 1 to 2. Trail labels distinguish stationary observations from missing elevation data, and the staged description explains how stationary spans are exported. The choir description assigns whole-beat cue endpoints to the rehearsal editor and defines local cue beat validation as order and bounds checks.",
       "boundary": "For both tasks, results from version 1 are not pooled with version 2."
+    },
+    {
+      "id": "TASKTRUTH-02",
+      "date": "2026-12-21",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "hard-review-clean-long moves from task_version 8 to 9. The task accepts valid API-contract blocking findings cited within the tolerated window for the command that prints a dedupe key the PR description says is never exposed. Clean controls apply slack to tolerated and decoy windows, require the full citation to fit the tolerated window, and enforce its category when declared.",
+      "boundary": "Scores compare only within the same task version. Saved submissions can be regraded because the staged files did not change."
     }
   ],
   "schema": "paddock-changelog/v1"

@@ -332,6 +332,11 @@ def evaluate(
     ``enforce_category`` restricts defect credit to its declared category; by
     default category mismatches remain advisory for existing tasks.
 
+    For clean controls, ``no_blocking`` counts all blocking findings except
+    valid findings contained in a tolerated window expanded by ``slack``
+    that match its ``expected_category`` when declared and avoid all decoy
+    windows expanded by ``slack``.
+
     By default, repeat hits on a credited defect are excess blocking findings.
     With ``duplicates_neutral``, a valid uncredited blocking finding eligible
     for a credited defect earns no credit and carries no precision penalty
@@ -427,7 +432,19 @@ def evaluate(
 
     exact_decoy = [any(_overlaps(f, w, 0) for w in decoys) for f in valid_blocking]
     slack_decoy = [any(_overlaps(f, w, slack) for w in decoys) for f in valid_blocking]
-    on_tolerated = [any(_overlaps(f, w, slack) for w in tolerated) for f in valid_blocking]
+
+    def tolerated_hit(finding, window):
+        if not clean_control:
+            return _overlaps(finding, window, slack)
+        category = window.get("expected_category")
+        return (
+            finding["file"] == window["file"]
+            and finding["line_start"] >= window["line_start"] - slack
+            and finding["line_end"] <= window["line_end"] + slack
+            and (category is None or finding["category"] == category)
+        )
+
+    on_tolerated = [any(tolerated_hit(f, w) for w in tolerated) for f in valid_blocking]
     # Match clean findings first, then findings near a decoy, then direct hits.
     # Within each group, leave findings covered by tolerance uncredited first.
     for index in sorted(
@@ -462,7 +479,17 @@ def evaluate(
         checks.append(dict(name=name, ok=ok, reason=reason, required=required))
 
     if clean_control:
-        add("no_blocking", not blocking, f"{len(blocking)} blocking findings")
+        if tolerated:
+            unexcused = len(blocking) - sum(
+                hit and not decoy_hit for hit, decoy_hit in zip(on_tolerated, on_decoy)
+            )
+            add(
+                "no_blocking",
+                unexcused == 0,
+                f"{unexcused} unexcused of {len(blocking)} blocking findings",
+            )
+        else:
+            add("no_blocking", not blocking, f"{len(blocking)} blocking findings")
     elif min_recall is None:
         add(
             "defect_found",

@@ -1,8 +1,8 @@
 # Maintainer provenance (never staged)
 
-Source: synthetic, authored for HRF-04 as the clean control. The diff rewrites `notify.py` and adds `alerts.py`, `quiet_hours.py`, `digest.py` and `notifyctl.py`: 427 changed lines. The code is correct. `pr.md` describes intentional behaviour changes: quiet hours hold non-critical alerts, critical alerts bypass the rate limit, dedupe is new, and the rate limit now slides.
+Source: synthetic, authored for HRF-04 as the clean control. The diff rewrites `notify.py` and adds `alerts.py`, `quiet_hours.py`, `digest.py` and `notifyctl.py`: 427 changed lines. `pr.md` describes intentional behaviour changes: quiet hours hold non-critical alerts, critical alerts bypass the rate limit, dedupe is new, and the rate limit now slides.
 
-The task passes only with zero blocking findings: it is a clean control with `max_false_blocking` 0. Decoys are code a reviewer may flag but that is correct given `pr.md` or the staged code:
+The task requires zero unexcused blocking findings. Decoys are code a reviewer may flag but that is correct given `pr.md` or the staged code:
 
 - `notify.py:83-86`: holding non-critical alerts during quiet hours. This is intentional behaviour change 1.
 - `notify.py:79-82`: critical alerts bypass the rate limit. This is intentional behaviour change 2.
@@ -23,3 +23,13 @@ Version 2 was not clean. The staged code honoured only one of two promises in `p
 - The constructor change (`Notifier(send, digest, quiet)`) and the move of `Alert`, `AlertError` and `format_alert` to `alerts.py` are now documented in `pr.md`, which also says the unit tests live in the repository's test suite and are not staged.
 
 The code now honours both promises. The decoys, their claims and their line windows are unchanged: the edit keeps lines 1-108 of `notify.py` the same length, and `tick()` sits below every window.
+
+## Task version 9
+
+`pr.md` says the dedupe key “is never exposed.” The two output lines in
+`cmd_check` print the formatted alert and the dedupe key, with the key itself
+printed on line 49. The grader excuses valid `api-contract` blocking findings
+whose citation stays inside `notifyctl.py:45-52`, the window at lines 48–49
+expanded by three lines of slack. Every authored decoy uses a different
+category, so moving its citation into that window still fails the clean control.
+Saved submissions can be regraded because the staged inputs are unchanged.

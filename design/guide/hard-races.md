@@ -258,6 +258,11 @@ grading (`tests/test_review_checks_rfd_parity.py`).
   to prevent duplicate security findings from crediting the adjacent named-choice
   API-contract defect. The default is false, preserving advisory categories for
   existing tasks.
+- **Clean-control tolerance.** With `clean_control = true`, a valid blocking
+  finding is excused when its entire cited range fits within a `tolerated`
+  window expanded by `slack`, matches that window's `expected_category` if
+  declared, and avoids all `decoys` expanded by `slack`. The tolerated-window
+  category applies independently of `enforce_category`.
 - **Several read files.** `read_files` may list several files, and
   `read_evidence` requires each. It is recorded as a non-required process check,
   reported next to the pass rate, and never decides pass or fail. A cross-file

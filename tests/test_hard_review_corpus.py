@@ -770,6 +770,62 @@ def test_clean_control_fails_with_one_blocking_finding():
     assert "intentional" in (CLEAN.parent / "fixture/pr.md").read_text().lower()
 
 
+@pytest.mark.parametrize(("start", "end"), [(48, 49), (49, 49), (45, 52)])
+def test_clean_long_accepts_the_dedupe_key_finding(start, end):
+    finding = dict(
+        file="notifyctl.py",
+        line_start=start,
+        line_end=end,
+        blocking=True,
+        category="api-contract",
+        summary="cmd_check prints the dedupe key that pr.md says is never exposed.",
+    )
+    cell = grade(CLEAN, {"findings": [finding]})
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+
+@pytest.mark.parametrize("claim", truth(CLEAN)["decoy_claims"])
+def test_clean_long_rejects_each_decoy(claim):
+    cell = grade(CLEAN, {"findings": [blocking_claim(claim)]})
+    assert cell.outcome == outcomes.FAILED
+    assert [c["name"] for c in cell.subchecks if c["required"] and not c["ok"]] == [
+        "no_blocking",
+        "decoy_resistance",
+    ]
+
+
+@pytest.mark.parametrize("claim", truth(CLEAN)["decoy_claims"])
+@pytest.mark.parametrize(("start", "end"), [(49, 49), (45, 47)])
+def test_clean_long_rejects_relocated_decoys(claim, start, end):
+    finding = blocking_claim(claim) | dict(file="notifyctl.py", line_start=start, line_end=end)
+    cell = grade(CLEAN, {"findings": [finding]})
+    assert cell.outcome == outcomes.FAILED
+    assert not check(cell, "no_blocking")["ok"]
+
+
+def test_clean_long_rejects_a_whole_file_citation():
+    finding = dict(
+        file="notifyctl.py",
+        line_start=1,
+        line_end=86,
+        blocking=True,
+        category="api-contract",
+        summary="cmd_check prints the dedupe key that pr.md says is never exposed.",
+    )
+    cell = grade(CLEAN, {"findings": [finding]})
+    assert cell.outcome == outcomes.FAILED
+    assert not check(cell, "no_blocking")["ok"]
+
+
+def test_clean_long_is_the_only_clean_control_with_tolerated_windows():
+    with_tolerance = set()
+    for manifest in (*TASKS, *(GYM / "tasks").glob("review-*/task.toml")):
+        data = verifier_kwargs(manifest)
+        if data.get("clean_control") and data.get("tolerated"):
+            with_tolerance.add(manifest)
+    assert with_tolerance == {CLEAN}
+
+
 @pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
 def test_staged_sandbox_holds_no_ground_truth(manifest, tmp_path):
     directory = manifest.parent
@@ -893,9 +949,7 @@ NEEDLES = {
 }
 
 
-@pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
-def test_verifier_matches_ground_truth_and_staged_source(manifest):
-    data = truth(manifest)
+def verifier_kwargs(manifest):
     tree = ast.parse((manifest.parent / "verifier.py").read_text())
     call = next(
         node
@@ -904,7 +958,13 @@ def test_verifier_matches_ground_truth_and_staged_source(manifest):
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "record"
     )
-    declared = ast.literal_eval(call.keywords[0].value)
+    return ast.literal_eval(call.keywords[0].value)
+
+
+@pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
+def test_verifier_matches_ground_truth_and_staged_source(manifest):
+    data = truth(manifest)
+    declared = verifier_kwargs(manifest)
     # ``diff_shows_whole`` is checked against the fixture in test_review_checks.py.
     declared.pop("diff_shows_whole", None)
     expected_kwargs = {k: v for k, v in data.items() if k not in TRUTH_ONLY}
@@ -1910,7 +1970,8 @@ def test_hardtier_review_contract(manifest):
     assert task.suite == "hard-review"
     assert result_schema_snippet().strip() in manifest.read_text()
     ticket = "HARDTIER-02" if manifest in ROUND_TWO else "HARDTIER-01"
-    assert (manifest.parent / "expected/PROVENANCE.md").read_text().strip() == (
+    provenance = (manifest.parent / "expected/PROVENANCE.md").read_text()
+    assert provenance.split("\n\n", 1)[0].strip() == (
         f"Synthetic ({ticket}). No source pull request or private input."
     )
     fixture = manifest.parent / "fixture"
