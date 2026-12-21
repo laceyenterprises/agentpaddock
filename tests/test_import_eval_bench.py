@@ -1587,7 +1587,9 @@ def test_checks_companion_score_tolerance_inline_checks_and_sorting(
     ]
 
 
-def test_repinned_export_prices_the_models_its_new_table_adds(import_tree, monkeypatch):
+def test_repinned_export_prices_the_models_its_new_table_adds(
+    import_tree, monkeypatch, capsys
+):
     """Moving a published export to a newer table prices runs the older table lacked."""
     reports, results = import_tree
     raw = json.loads(V2_SAMPLE.read_text())
@@ -1596,7 +1598,13 @@ def test_repinned_export_prices_the_models_its_new_table_adds(import_tree, monke
     raw["rows"] = [{**first, "cls": "codex", "model": "gpt-6.2-sol"}, second]
     (reports / "early.json").write_text(json.dumps(raw))
     v2 = import_eval_bench.import_eval_bench
-    monkeypatch.setattr(import_eval_bench, "SOURCES", (("early.json", v2),))
+    regrade = {**raw["rows"][0], "verdict": "failed", "score": 0.0}
+    (reports / "late.json").write_text(json.dumps({
+        **raw, "generatedAt": "2026-12-12", "rows": [regrade]
+    }))
+    monkeypatch.setattr(
+        import_eval_bench, "SOURCES", (("early.json", v2), ("late.json", v2))
+    )
     monkeypatch.setattr(
         import_eval_bench,
         "EVAL_BENCH_PRICE_TABLES",
@@ -1609,11 +1617,24 @@ def test_repinned_export_prices_the_models_its_new_table_adds(import_tree, monke
     unpriced = next(
         r for r in before if r["model"]["provider_id"] == "openai/gpt-6.2-sol"
     )
+    assert unpriced["verdict"] == "failed"
+    assert unpriced["score"] == 0.0
     assert unpriced["cost"] == {
         "usd": None,
         "source": "unknown",
         "reason": "model_not_in_price_table",
     }
+    checks = {
+        **{key: unpriced[key] for key in ("run_id", "task", "task_version", "attempt")},
+        "checks": [{"name": "result", "ok": False, "required": True}],
+    }
+    companion = results / name.replace(".json.gz", ".checks.json.gz")
+    lb.write_document_text(
+        companion,
+        json.dumps({"schema": 1, "document": "eval-bench", "runs": [checks]}),
+    )
+    original_checks = companion.read_bytes()
+    capsys.readouterr()
     # A newer table: every earlier entry unchanged, plus the missing model.
     newer = json.loads((results / "prices" / f"{FIXTURE_PRICE_TABLE}.json").read_text())
     newer["date"] = "2026-12-20"
@@ -1638,6 +1659,7 @@ def test_repinned_export_prices_the_models_its_new_table_adds(import_tree, monke
     expected = sum(tokens[key] * rates[key] for key in rates) / 1_000_000
     assert after[unpriced["run_id"]] == {
         **unpriced,
+        "checks": checks["checks"],
         "cost": {
             "usd": pytest.approx(expected),
             "source": "published-rate",
@@ -1648,4 +1670,6 @@ def test_repinned_export_prices_the_models_its_new_table_adds(import_tree, monke
     assert [r for r in document["records"] if r["run_id"] != unpriced["run_id"]] == [
         r for r in before if r["run_id"] != unpriced["run_id"]
     ]
+    assert companion.read_bytes() == original_checks
+    assert "replaced regraded run" not in capsys.readouterr().err
     assert import_eval_bench.main(args + ["--check"]) == 0

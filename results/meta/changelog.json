@@ -445,7 +445,7 @@
       "date": "2026-12-13",
       "kind": "grading",
       "excludes": "pre-TOCVERSIONPIN-01",
-      "summary": "The 2026-12-13 eval bench holds five coding-toc-large-output attempts graded at version 3 while the benchmark still counts version 2 for that task.",
+      "summary": "The 2026-12-13 eval bench holds five coding-toc-large-output attempts graded at version 3 while the benchmark counted version 2 for that task.",
       "boundary": "The five version 3 attempts stayed unscored until the benchmark's version pin moved. From the 2026-12-20 results the benchmark counts a later version, and these attempts are scored with the other attempts at version 3, like any attempt at an earlier task version. The pre-TOCMARKER-01 tag still identifies version 1 attempts excluded for the diagnostic marker check."
     },
     {
@@ -517,8 +517,8 @@
       "date": "2026-12-19",
       "kind": "grading",
       "excludes": null,
-      "summary": "All 15 review tasks using review_checks advance one task_version. hard-review-decoy-decision-replies moves from version 12 to 13; hard-review-multi-defect-tool-calls and hard-review-multi-defect-tool-calls-v2 move from version 8 to 9; hard-review-clean-long, hard-review-cross-file-v2, hard-review-decoy-job-leases, review-corrupt-refresh-checkpoint, review-rescue-local-tip and review-stale-lock-recovery move from version 7 to 8; hard-review-multi-defect-outbox-v2 and review-publish-guard-order move from version 6 to 7; hard-review-cross-file, hard-review-multi-defect-outbox, review-clean-retention-plan and review-retry-empty-page move from version 5 to 6. Read evidence is still checked the same way and shown with every review run, but it no longer decides pass or fail. A review that misses a required defect, flags a decoy or makes a false finding fails exactly as before.",
-      "boundary": "Earlier and newer versions of each task are not comparable. Saved submissions can be regraded under the new versions. Old results retain their original task versions."
+      "summary": "All 15 review tasks using review_checks advance one task_version. hard-review-decoy-decision-replies moves from version 12 to 13; hard-review-multi-defect-tool-calls and hard-review-multi-defect-tool-calls-v2 move from version 8 to 9; hard-review-clean-long, hard-review-cross-file-v2, hard-review-decoy-job-leases, review-corrupt-refresh-checkpoint, review-rescue-local-tip and review-stale-lock-recovery move from version 7 to 8; hard-review-multi-defect-outbox-v2 and review-publish-guard-order move from version 6 to 7; hard-review-cross-file, hard-review-multi-defect-outbox, review-clean-retention-plan and review-retry-empty-page move from version 5 to 6. The shared review verifier records read evidence as an optional process check when it evaluates a submission. The displayed read-evidence rate uses only recorded checks. Recall thresholds, decoy budgets, and precision budgets are unchanged. A submission now passes if read evidence was its only failed required check.",
+      "boundary": "Earlier and newer versions of each task are not comparable. Old results retain their original task versions."
     },
     {
       "id": "AGYENTERPRISE-01",
