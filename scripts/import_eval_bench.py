@@ -666,7 +666,7 @@ def _refresh_gradings(
             # Compare the grading independently of flags and publication metadata.
             current["excludedBecause"] = prior["excludedBecause"]
             current.pop("windowLimited", None)
-            for key in ("paddock_commit", "entry", "track", "windowLimited"):
+            for key in ("cost", "paddock_commit", "entry", "track", "windowLimited"):
                 if key in prior:
                     current[key] = prior[key]
             if current != prior:

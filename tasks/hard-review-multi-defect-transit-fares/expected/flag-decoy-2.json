@@ -30,7 +30,7 @@
       "line_end": 24,
       "blocking": true,
       "category": "correctness",
-      "summary": "The transfer branch loses the new anchor and should start a fresh transfer period."
+      "summary": "The zero-cent receipt should use the cap reason because no fare was collected."
     }
   ]
 }
