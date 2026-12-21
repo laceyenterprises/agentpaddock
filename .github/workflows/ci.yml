@@ -65,9 +65,11 @@ jobs:
         run: python scripts/internal_note_guard.py
       # The fast unit subset: files that run standalone in seconds. Add a test
       # file here when it does; slow corpora and Docker tests stay local.
+      # Use the four cores on the standard public runner. Keep each file on
+      # one worker so module fixtures, including the built site, are reused.
       - name: Fast unit subset and CI policy
         run: >-
-          python -m pytest -q -p no:cacheprovider
+          python -m pytest -q -p no:cacheprovider -n 4 --dist loadfile
           tests/test_ci_policy.py
           tests/test_publication_scan.py
           tests/test_internal_note_guard.py

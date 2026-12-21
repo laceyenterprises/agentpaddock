@@ -20,6 +20,7 @@ import sys
 import zlib
 from collections import defaultdict
 from copy import deepcopy
+from functools import cache, partial
 from html.parser import HTMLParser
 from pathlib import Path
 from types import MappingProxyType
@@ -571,6 +572,18 @@ class Elements(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         self.items.append((tag, dict(attrs)))
+
+
+@pytest.fixture(scope="module")
+def parse_elements():
+    @cache
+    def parse(page):
+        # Key by HTML so the regression probes still parse their modified pages.
+        return tuple(
+            (tag, MappingProxyType(attrs)) for tag, attrs in Elements(page).items
+        )
+
+    return parse
 
 
 def test_every_page_has_tag_manager_consent_defaults_and_disclosure(tmp_path):
@@ -7518,7 +7531,7 @@ def _covers(selector: str, tag: str, attrs: dict) -> bool:
     return not re.search(r":", selector)
 
 
-def test_the_hidden_attribute_always_hides(committed_pages):
+def test_the_hidden_attribute_always_hides(committed_pages, parse_elements):
     css = committed_pages[0]["paddock.css"]
     rules = _css_rules(css)
     hiding = {
@@ -7538,7 +7551,7 @@ def test_the_hidden_attribute_always_hides(committed_pages):
         for name, page in files.items():
             if not name.endswith(".html") or not isinstance(page, str):
                 continue
-            for tag, attrs in Elements(page).items:
+            for tag, attrs in parse_elements(page):
                 if "hidden" not in attrs:
                     continue
                 if not any(_covers(s, tag, attrs) for s in showing):
@@ -8196,10 +8209,10 @@ def acceptance_sites(tmp_path_factory, committed_pages):
     )
 
 
-def _page_resources(name, page):
+def _page_resources(name, elements):
     """First-party resources loaded by this document, once per cold visit."""
     resources = {name}
-    for tag, attrs in Elements(page).items:
+    for tag, attrs in elements:
         value = attrs.get("src")
         if tag == "link" and attrs.get("rel") in {"stylesheet", "icon"}:
             value = attrs.get("href")
@@ -8212,12 +8225,12 @@ _COLD_LOAD_RAW_BUDGET = 768 * 1024
 _COLD_LOAD_GZIP_BUDGET = 128 * 1024
 
 
-def _page_cold_load_sizes(files):
+def _page_cold_load_sizes(files, parse_elements):
     # Charge shared resources on every page, but measure them once per build.
     resource_sizes = {}
     for name, page in _html_pages(files).items():
         raw_size = gzip_size = 0
-        for resource in _page_resources(name, page):
+        for resource in _page_resources(name, parse_elements(page)):
             if resource not in resource_sizes:
                 blob = files[resource]
                 if isinstance(blob, str):
@@ -8229,21 +8242,21 @@ def _page_cold_load_sizes(files):
         yield name, raw_size, gzip_size
 
 
-def test_every_page_has_a_bounded_cold_load(acceptance_sites):
+def test_every_page_has_a_bounded_cold_load(acceptance_sites, parse_elements):
     # Raw UTF-8 plus CSS/scripts/images: 768 KiB. Individually gzip-compressed
     # resources: 128 KiB. Fonts and the analytics service are third-party and
     # outside this reproducible first-party budget; the share card is not loaded.
     for files in acceptance_sites:
-        for name, raw_size, gzip_size in _page_cold_load_sizes(files):
+        for name, raw_size, gzip_size in _page_cold_load_sizes(files, parse_elements):
             assert raw_size <= _COLD_LOAD_RAW_BUDGET, name
             assert gzip_size <= _COLD_LOAD_GZIP_BUDGET, name
 
 
-def test_all_page_links_resources_and_fragments_resolve(acceptance_sites):
+def test_all_page_links_resources_and_fragments_resolve(acceptance_sites, parse_elements):
     footer_lines = _readme_footer_lines()
     for files in acceptance_sites:
         pages = _html_pages(files)
-        elements = {name: Elements(page).items for name, page in pages.items()}
+        elements = {name: parse_elements(page) for name, page in pages.items()}
         ids = {
             name: {attrs["id"] for _, attrs in items if "id" in attrs}
             for name, items in elements.items()
@@ -8397,10 +8410,10 @@ def test_reading_and_heatmap_tokens_meet_aa_contrast():
             assert _contrast(values[ink], values[f"viz-seq-{i}"]) >= 4.5, (i, ink)
 
 
-def test_charts_have_screen_reader_names(acceptance_sites):
+def test_charts_have_screen_reader_names(acceptance_sites, parse_elements):
     for files in acceptance_sites:
         for name, page in _html_pages(files).items():
-            items = Elements(page).items
+            items = parse_elements(page)
             ids = {attrs["id"] for _, attrs in items if "id" in attrs}
             for _, attrs in items:
                 if attrs.get("role") == "img":
@@ -8413,7 +8426,7 @@ def test_charts_have_screen_reader_names(acceptance_sites):
 @pytest.mark.parametrize(
     "fault", ("weight-raw", "weight-gzip", "link", "fragment", "no-script")
 )
-def test_acceptance_assertions_reject_regressions(acceptance_sites, fault):
+def test_acceptance_assertions_reject_regressions(acceptance_sites, fault, parse_elements):
     files = dict(acceptance_sites[0])
     if fault in ("weight-raw", "weight-gzip"):
         if fault == "weight-raw":
@@ -8427,7 +8440,7 @@ def test_acceptance_assertions_reject_regressions(acceptance_sites, fault):
         # Keep the other budget satisfied on every page, so either missing
         # assertion makes its corresponding fault pass undetected.
         exceeds_target_budget = False
-        for name, raw_size, gzip_size in _page_cold_load_sizes(files):
+        for name, raw_size, gzip_size in _page_cold_load_sizes(files, parse_elements):
             if fault == "weight-raw":
                 assert gzip_size <= _COLD_LOAD_GZIP_BUDGET, name
                 exceeds_target_budget |= raw_size > _COLD_LOAD_RAW_BUDGET
@@ -8435,11 +8448,16 @@ def test_acceptance_assertions_reject_regressions(acceptance_sites, fault):
                 assert raw_size <= _COLD_LOAD_RAW_BUDGET, name
                 exceeds_target_budget |= gzip_size > _COLD_LOAD_GZIP_BUDGET
         assert exceeds_target_budget, fault
-        check = test_every_page_has_a_bounded_cold_load
+        check = partial(
+            test_every_page_has_a_bounded_cold_load, parse_elements=parse_elements
+        )
     elif fault in ("link", "fragment"):
         target = "missing.html" if fault == "link" else "#missing-section"
         files["index.html"] += f'<a href="{target}">Broken</a>'
-        check = test_all_page_links_resources_and_fragments_resolve
+        check = partial(
+            test_all_page_links_resources_and_fragments_resolve,
+            parse_elements=parse_elements,
+        )
     else:
         files["index.html"] = files["index.html"].replace(
             '<main class="wrap">', '<main class="wrap" hidden>'
