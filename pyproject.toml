@@ -37,6 +37,7 @@ paddock = "gym.cli:console_main"
 [project.optional-dependencies]
 test = [
   "pytest>=8,<10",
+  "pytest-xdist>=3.8,<4",
   "PyYAML>=6",
   "ruff==0.15.20",
 ]
