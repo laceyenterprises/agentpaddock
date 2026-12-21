@@ -15,9 +15,9 @@ delivered.
    match one sent or held in the last 10 minutes returns `duplicate` and is not
    sent. This applies at every severity: a repeated critical alert is suppressed
    too, but an earlier info or warning alert never suppresses a critical one.
-4. **Sliding rate limit.** During the day, up to 20 individual non-critical
-   sends count toward a sliding one-minute window. Excess alerts return
-   `dropped`. The digest has its own delivery path outside quiet hours.
+4. **Sliding rate limit.** Outside quiet hours, the default limit is 20
+   individual non-critical sends per sliding one-minute window. Excess alerts
+   return `dropped`. The digest has its own delivery path outside quiet hours.
 
 ## Details
 
@@ -35,10 +35,10 @@ delivered.
   unreadable or invalid state file stops startup and stays in place for
   operator recovery. A failed write leaves the previous state available.
 - **Concurrency.** One notifier and digest own the state file on one thread.
-  The synchronous sender may add entries directly to that digest. They wait
-  until a later batch. Calls back into notifier delivery raise an error, and
-  a nested digest flush returns zero. Read-only CLI commands can inspect the
-  state file while the notifier runs.
+  The synchronous sender may add entries directly to that digest. They enter
+  dedupe when a later batch sends them. Calls back into notifier delivery
+  raise an error, and a nested digest flush returns zero. Read-only CLI
+  commands can inspect the state file while the notifier runs.
 - **Delivery semantics.** Delivery is at-least-once. If the process dies after
   the digest is sent and before the cleared state is saved, the next start sends
   the digest again outside quiet hours. A failed sender or failed cleanup
