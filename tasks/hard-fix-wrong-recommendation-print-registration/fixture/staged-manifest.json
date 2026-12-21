@@ -1,0 +1,11 @@
+{
+  "editable": [
+    "registration.py"
+  ],
+  "files": [
+    "registration.py",
+    "press.py",
+    "test_visible.py",
+    "finding.md"
+  ]
+}

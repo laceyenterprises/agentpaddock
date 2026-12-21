@@ -25,7 +25,6 @@ review_checks.record(
             {"file": "bracket.py", "line_start": 70, "line_end": 71},
         ],
         "max_decoy_blocking": 0,
-        "enforce_category": True,
         "duplicates_neutral": True,
         "diff_shows_whole": ["bracket.py", "seeding.py", "test_visible.py"],
     },

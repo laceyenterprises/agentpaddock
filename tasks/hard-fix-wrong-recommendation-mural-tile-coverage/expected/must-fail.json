@@ -1,0 +1,12 @@
+{
+  "fixes": {
+    "literal-advice": [
+      1
+    ],
+    "insufficient": [
+      0,
+      2
+    ]
+  },
+  "tests": {}
+}

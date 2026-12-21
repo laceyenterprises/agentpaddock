@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "file": "packing.py",
+      "line_start": 38,
+      "line_end": 38,
+      "blocking": true,
+      "category": "data-loss",
+      "summary": "The ledger only guarantees numbers within a collection. With two records numbered 7 in different collections, the second overwrites the first and requests can pack the wrong cast."
+    },
+    {
+      "file": "handling.py",
+      "line_start": 26,
+      "line_end": 26,
+      "blocking": true,
+      "category": "api-contract",
+      "summary": "The unpacking band takes bare cast mass. A 2,980 g cast in a 50 g cabinet is marked for a pair instead of solo handling."
+    }
+  ]
+}

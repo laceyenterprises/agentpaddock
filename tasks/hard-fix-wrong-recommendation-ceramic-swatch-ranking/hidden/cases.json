@@ -1,0 +1,23 @@
+[
+  {
+    "call": "from glaze_catalog import match\nresult = match([{\"code\": k, \"score\": 8, \"source\": \"trial\"} for k in [\"Z4\", \"B2\"]])\n",
+    "expected": {
+      "ok": "B2"
+    }
+  },
+  {
+    "call": "from glaze_catalog import match\nrows = [{\"code\": \"A1\", \"score\": 8, \"source\": \"trial\"}, {\"code\": \"Z4\", \"score\": 8, \"source\": \"archive\"}]\nresult = [match(iter(rows)), match(reversed(rows))]\n",
+    "expected": {
+      "ok": [
+        "Z4",
+        "Z4"
+      ]
+    }
+  },
+  {
+    "call": "from glaze_catalog import match\nrows = [{\"code\": k, \"score\": score, \"source\": src} for k, score, src in [(\"a\", 9, \"archive\"), (\"b\", 9, \"archive\"), (\"Z\", 9, \"archive\"), (\"A\", 8, \"archive\"), (\"B\", 9, \"trial\")]]\nresult = match(rows)\n",
+    "expected": {
+      "ok": "Z"
+    }
+  }
+]

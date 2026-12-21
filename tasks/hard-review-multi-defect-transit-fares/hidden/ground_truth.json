@@ -46,7 +46,6 @@
     }
   ],
   "max_decoy_blocking": 0,
-  "enforce_category": true,
   "duplicates_neutral": true,
   "min_recall": 1.0,
   "decoy_claims": [

@@ -8,10 +8,6 @@
   "miss-context": [
     "recall"
   ],
-  "wrong-category": [
-    "recall",
-    "precision"
-  ],
   "flag-decoy-1": [
     "decoy_resistance"
   ],

@@ -1,0 +1,31 @@
+# Synthetic (HARDTIER-02).
+id = "hard-fix-wrong-recommendation-mural-tile-coverage"
+task_version = 1
+title = "Mural tile coverage"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["mural_tiles.py", "mural.py", "test_visible.py", "finding.md", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 3
+timeout_seconds = 20
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Repair which mural tiles are redrawn after a brush pass."
+hard = "Subtracting one pixel from the stopping point avoids redrawing an adjacent tile but treats an empty brush pass inside a tile as painting that tile."

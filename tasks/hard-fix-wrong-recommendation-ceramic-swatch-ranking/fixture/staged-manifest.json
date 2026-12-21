@@ -1,0 +1,11 @@
+{
+  "editable": [
+    "swatches.py"
+  ],
+  "files": [
+    "swatches.py",
+    "glaze_catalog.py",
+    "test_visible.py",
+    "finding.md"
+  ]
+}

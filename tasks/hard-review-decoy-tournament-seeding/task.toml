@@ -1,6 +1,6 @@
 # Synthetic (HARDTIER-01).
 id = "hard-review-decoy-tournament-seeding"
-task_version = 1
+task_version = 2
 title = "Tournament seeding"
 suite = "hard-review"
 persona = "codex"

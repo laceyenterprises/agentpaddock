@@ -1,0 +1,117 @@
+{
+  "defects": [
+    {
+      "file": "packing.py",
+      "line_start": 64,
+      "line_end": 64,
+      "expected_category": "correctness"
+    },
+    {
+      "any_of": [
+        {
+          "file": "packing.py",
+          "line_start": 38,
+          "line_end": 38
+        },
+        {
+          "file": "packing.py",
+          "line_start": 75,
+          "line_end": 75
+        }
+      ],
+      "expected_category": "data-loss"
+    },
+    {
+      "file": "handling.py",
+      "line_start": 26,
+      "line_end": 26,
+      "expected_category": "api-contract"
+    }
+  ],
+  "slack": 2,
+  "max_false_blocking": 0,
+  "clean_control": false,
+  "read_files": [
+    "cabinets.py",
+    "cast_ledger.py",
+    "handling.py",
+    "manifest_text.py",
+    "packing.py",
+    "test_visible.py"
+  ],
+  "decoys": [
+    {
+      "file": "packing.py",
+      "line_start": 47,
+      "line_end": 47
+    },
+    {
+      "file": "packing.py",
+      "line_start": 55,
+      "line_end": 55
+    },
+    {
+      "file": "manifest_text.py",
+      "line_start": 24,
+      "line_end": 24
+    },
+    {
+      "file": "manifest_text.py",
+      "line_start": 10,
+      "line_end": 10
+    }
+  ],
+  "max_decoy_blocking": 0,
+  "duplicates_neutral": true,
+  "min_recall": 1.0,
+  "decoy_claims": [
+    {
+      "file": "packing.py",
+      "line_start": 47,
+      "line_end": 47,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "This should also consider rotating the marked upright face onto its side."
+    },
+    {
+      "file": "packing.py",
+      "line_start": 55,
+      "line_end": 55,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Cabinet choice should continue searching for the lightest eligible style."
+    },
+    {
+      "file": "manifest_text.py",
+      "line_start": 24,
+      "line_end": 24,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Handling sections should show solo loads first so the quickest loads appear first."
+    },
+    {
+      "file": "manifest_text.py",
+      "line_start": 10,
+      "line_end": 10,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "An empty note must have a placeholder to keep the manifest parseable."
+    }
+  ],
+  "needles": [
+    "if packed.gross_g >= dispatch_limit:",
+    ".number",
+    "handling=handling_band(packed_g)"
+  ],
+  "obvious_defect": 0,
+  "context_defects": [
+    {
+      "file": "cast_ledger.py",
+      "defect": 1
+    },
+    {
+      "file": "cabinets.py",
+      "defect": 2
+    }
+  ]
+}

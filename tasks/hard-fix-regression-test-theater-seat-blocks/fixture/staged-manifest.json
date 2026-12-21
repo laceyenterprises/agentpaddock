@@ -1,0 +1,13 @@
+{
+  "editable": [
+    "seat_blocks.py",
+    "test_regression.py"
+  ],
+  "files": [
+    "seat_blocks.py",
+    "auditorium.py",
+    "test_visible.py",
+    "finding.md",
+    "test_regression.py"
+  ]
+}

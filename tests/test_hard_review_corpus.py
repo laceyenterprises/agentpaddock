@@ -30,12 +30,16 @@ TASKS = tuple(sorted((GYM / "tasks").glob("hard-review-*/task.toml")))
 HARDTIER_TASKS = tuple(
     path for path in TASKS if path.read_text().startswith("# Synthetic (HARDTIER-01)")
 )
-LEGACY_TASKS = tuple(path for path in TASKS if path not in HARDTIER_TASKS)
+ROUND_TWO = tuple(
+    path for path in TASKS if path.read_text().startswith("# Synthetic (HARDTIER-02)")
+)
+SYNTHETIC_TASKS = (*HARDTIER_TASKS, *ROUND_TWO)
+LEGACY_TASKS = tuple(path for path in TASKS if path not in SYNTHETIC_TASKS)
 MULTI = tuple(p for p in TASKS if p.parent.name.startswith("hard-review-multi-defect-"))
 # HRX-02 reworks: every defect required, inside a long diff with decoys.
 MULTI_V2 = tuple(p for p in MULTI if p.parent.name.endswith("-v2"))
 MULTI_V1 = tuple(p for p in MULTI if p in LEGACY_TASKS and p not in MULTI_V2)
-MULTI_ALL_REQUIRED = (*MULTI_V2, *(p for p in MULTI if p in HARDTIER_TASKS))
+MULTI_ALL_REQUIRED = (*MULTI_V2, *(p for p in MULTI if p in SYNTHETIC_TASKS))
 DECOY = tuple(p for p in TASKS if p.parent.name.startswith("hard-review-decoy-"))
 DECISION_REPLIES = GYM / "tasks/hard-review-decoy-decision-replies/task.toml"
 TOOL_CALLS_V2 = GYM / "tasks/hard-review-multi-defect-tool-calls-v2/task.toml"
@@ -56,6 +60,7 @@ TRUTH_ONLY = {
     "caller_file",
     "decoy_claims",
     "context_defect",
+    "context_defects",
     "indirection_file",
 }
 
@@ -65,7 +70,7 @@ def expected(manifest):
 
 
 def truth(manifest):
-    directory = "hidden" if manifest in HARDTIER_TASKS else "expected"
+    directory = "hidden" if manifest in SYNTHETIC_TASKS else "expected"
     return json.loads((manifest.parent / directory / "ground_truth.json").read_text())
 
 
@@ -429,11 +434,22 @@ def test_tool_calls_v2_streaming_tolerance_preserves_category_enforcement(revers
     assert check(cell, "precision")["reason"] == "0 false blocking findings; allowed 1"
 
 
-@pytest.mark.parametrize("manifest", MULTI_ALL_REQUIRED, ids=lambda p: p.parent.name)
-def test_multi_defect_context_defect_lives_in_an_unchanged_file(manifest):
-    """One defect is wrong only because of an unchanged staged file the diff calls into."""
+def context_defects():
+    for manifest in MULTI_ALL_REQUIRED:
+        data = truth(manifest)
+        if manifest in ROUND_TWO:
+            contexts = data["context_defects"]
+        else:
+            contexts = [data["context_defect"]]
+        for context in contexts:
+            yield pytest.param(
+                manifest, context, id=f"{manifest.parent.name}:{context['file']}"
+            )
+
+
+@pytest.mark.parametrize("manifest, context", list(context_defects()))
+def test_multi_defect_depends_on_an_unchanged_file(manifest, context):
     data = truth(manifest)
-    context = data["context_defect"]
     diff = (manifest.parent / "fixture/change.diff").read_text()
     assert context["file"] in data["read_files"]
     assert context["file"] not in diff_files(diff)
@@ -905,7 +921,7 @@ def test_verifier_matches_ground_truth_and_staged_source(manifest):
             lines = (manifest.parent / "fixture" / window["file"]).read_text().splitlines()
             needle = (
                 data["needles"][index]
-                if manifest in HARDTIER_TASKS
+                if manifest in SYNTHETIC_TASKS
                 else NEEDLES[manifest.parent.name][window["file"], window["line_start"]]
             )
             assert needle in lines[window["line_start"] - 1]
@@ -1876,15 +1892,22 @@ def test_hardtier_review_task_mix():
         "clean": 2,
         "decoy": 1,
     }
+    assert Counter(path.parent.name.split("-", 3)[2] for path in ROUND_TWO) == {
+        "multi": 3
+    }
 
 
-@pytest.mark.parametrize("manifest", HARDTIER_TASKS, ids=lambda p: p.parent.name)
+@pytest.mark.parametrize("manifest", SYNTHETIC_TASKS, ids=lambda p: p.parent.name)
 def test_hardtier_review_contract(manifest):
     task = load_task(manifest.parent)
-    assert task.task_version == 1 and task.suite == "hard-review"
+    assert task.task_version == (
+        2 if manifest in HARDTIER_TASKS and manifest not in CLEAN_TASKS else 1
+    )
+    assert task.suite == "hard-review"
     assert result_schema_snippet().strip() in manifest.read_text()
+    ticket = "HARDTIER-02" if manifest in ROUND_TWO else "HARDTIER-01"
     assert (manifest.parent / "expected/PROVENANCE.md").read_text().strip() == (
-        "Synthetic (HARDTIER-01). No source pull request or private input."
+        f"Synthetic ({ticket}). No source pull request or private input."
     )
     fixture = manifest.parent / "fixture"
     assert changed_lines((fixture / "change.diff").read_text()) >= 250
@@ -1897,25 +1920,38 @@ def test_hardtier_review_contract(manifest):
         < 600
     )
     data = truth(manifest)
+    assert "enforce_category" not in data
     if manifest in CLEAN_TASKS:
         assert data["clean_control"] and data["defects"] == []
     if manifest in DECOY:
         assert len(data["defects"]) == 1
     if manifest in MULTI:
         assert len(data["defects"]) in (3, 4) and data["min_recall"] == 1.0
+    if manifest in ROUND_TWO:
+        contexts = data["context_defects"]
+        assert len({context["file"] for context in contexts}) >= 2
+        assert len({context["defect"] for context in contexts}) >= 2
 
 
-@pytest.mark.parametrize("manifest", HARDTIER_TASKS, ids=lambda p: p.parent.name)
+@pytest.mark.parametrize("manifest", SYNTHETIC_TASKS, ids=lambda p: p.parent.name)
 def test_hardtier_declared_review_variants(manifest):
     directory = manifest.parent / "expected"
     alternative = json.loads((directory / "alternative.json").read_text())
     assert alternative != expected(manifest)
     assert grade(manifest, alternative).outcome == outcomes.PASSED
+    accepted = {"reference", "alternative"}
+    if manifest in HARDTIER_TASKS and manifest not in CLEAN_TASKS:
+        other = json.loads((directory / "other-category.json").read_text())
+        cell = grade(manifest, other)
+        assert cell.outcome == outcomes.PASSED
+        assert not check(cell, "category")["ok"]
+        assert not check(cell, "category")["required"]
+        accepted.add("other-category")
     wrong = json.loads((directory / "must-fail.json").read_text())
     assert set(wrong) == {
         p.stem
         for p in directory.glob("*.json")
-        if p.stem not in {"reference", "alternative", "must-fail"}
+        if p.stem not in accepted | {"must-fail"}
     }
     for name, failing in wrong.items():
         result = json.loads((directory / f"{name}.json").read_text())
@@ -1958,7 +1994,7 @@ def test_hardtier_decoys_allow_function_scoped_defect_findings(task, functions):
     assert grade(manifest, result).outcome == outcomes.PASSED
 
 
-@pytest.mark.parametrize("manifest", HARDTIER_TASKS, ids=lambda p: p.parent.name)
+@pytest.mark.parametrize("manifest", SYNTHETIC_TASKS, ids=lambda p: p.parent.name)
 def test_hardtier_review_smoke_and_contract_observations(manifest, tmp_path):
     directory = manifest.parent
     subprocess.run(

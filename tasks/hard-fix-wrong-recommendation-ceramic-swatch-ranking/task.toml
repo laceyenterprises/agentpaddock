@@ -1,0 +1,31 @@
+# Synthetic (HARDTIER-02).
+id = "hard-fix-wrong-recommendation-ceramic-swatch-ranking"
+task_version = 1
+title = "Ceramic swatch selection"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["swatches.py", "glaze_catalog.py", "test_visible.py", "finding.md", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 3
+timeout_seconds = 20
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Repair the glaze catalog’s choice among equally scored swatches."
+hard = "Sorting score ties by code chooses a trial over an archival swatch even though the catalog gives archival records priority."

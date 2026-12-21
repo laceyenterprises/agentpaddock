@@ -1,0 +1,23 @@
+# Synthetic (HARDTIER-02).
+id = "hard-review-multi-defect-fossil-cast-dispatch"
+task_version = 1
+title = "Fossil cast dispatch"
+suite = "hard-review"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the proposed diff, source files, smoke tests and pull request context."
+
+[result_schema]
+findings = { type = "list", required = true, max_items = 32, items = { file = { type = "string", required = true }, line_start = { type = "integer", required = true }, line_end = { type = "integer", required = true }, blocking = { type = "boolean", required = true }, summary = { type = "string", required = true }, category = { type = "enum", enum = ["correctness", "concurrency", "data-loss", "security", "error-handling", "resource-leak", "api-contract", "test-gap", "docs"], required = true } } }
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Review a packing plan for sending replica fossil casts to exhibitions."
+hard = "Collection-local cast numbers collide, and cabinet tare can change the unpacking label even when the packed mass is right."

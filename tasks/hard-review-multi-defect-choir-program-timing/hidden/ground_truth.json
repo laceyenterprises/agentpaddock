@@ -1,0 +1,107 @@
+{
+  "defects": [
+    {
+      "file": "program.py",
+      "line_start": 87,
+      "line_end": 87,
+      "expected_category": "correctness"
+    },
+    {
+      "file": "program.py",
+      "line_start": 67,
+      "line_end": 67,
+      "expected_category": "api-contract"
+    },
+    {
+      "file": "rehearsal_output.py",
+      "line_start": 7,
+      "line_end": 7,
+      "expected_category": "correctness"
+    }
+  ],
+  "slack": 2,
+  "max_false_blocking": 0,
+  "clean_control": false,
+  "read_files": [
+    "desk_feed.py",
+    "program.py",
+    "rehearsal_output.py",
+    "tempo_grid.py",
+    "test_visible.py"
+  ],
+  "decoys": [
+    {
+      "file": "program.py",
+      "line_start": 55,
+      "line_end": 55
+    },
+    {
+      "file": "program.py",
+      "line_start": 93,
+      "line_end": 93
+    },
+    {
+      "file": "rehearsal_output.py",
+      "line_start": 12,
+      "line_end": 12
+    },
+    {
+      "file": "rehearsal_output.py",
+      "line_start": 41,
+      "line_end": 41
+    }
+  ],
+  "max_decoy_blocking": 0,
+  "duplicates_neutral": true,
+  "min_recall": 1.0,
+  "decoy_claims": [
+    {
+      "file": "program.py",
+      "line_start": 55,
+      "line_end": 55,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Validation must disallow cues with equal start and stop."
+    },
+    {
+      "file": "program.py",
+      "line_start": 93,
+      "line_end": 93,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Cues sharing a timestamp must be reordered by ascending voice index."
+    },
+    {
+      "file": "rehearsal_output.py",
+      "line_start": 12,
+      "line_end": 12,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "An empty cue feed should skip the end message."
+    },
+    {
+      "file": "rehearsal_output.py",
+      "line_start": 41,
+      "line_end": 41,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Movement numbering in the printed card should use the zero-based editor indices."
+    }
+  ],
+  "needles": [
+    "if movement.quiet:",
+    "length_ms=grid.ms_at(cue.stop - cue.start)",
+    "voice=cue.voice"
+  ],
+  "obvious_defect": 0,
+  "context_defects": [
+    {
+      "file": "tempo_grid.py",
+      "defect": 1
+    },
+    {
+      "file": "desk_feed.py",
+      "defect": 2
+    }
+  ]
+}

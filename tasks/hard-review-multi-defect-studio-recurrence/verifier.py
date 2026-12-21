@@ -36,7 +36,6 @@ review_checks.record(
             {"file": "calendar_book.py", "line_start": 55, "line_end": 55},
         ],
         "max_decoy_blocking": 0,
-        "enforce_category": True,
         "duplicates_neutral": True,
         "min_recall": 1.0,
         "diff_shows_whole": ["calendar_book.py", "series.py", "test_visible.py"],

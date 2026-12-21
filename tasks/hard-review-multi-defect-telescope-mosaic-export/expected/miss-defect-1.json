@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "file": "mosaic.py",
+      "line_start": 77,
+      "line_end": 77,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Detector scanline zero starts at the southern edge. Passing the display y unchanged puts the southern detector row at the top of the preview."
+    },
+    {
+      "file": "preview_index.py",
+      "line_start": 8,
+      "line_end": 8,
+      "blocking": true,
+      "category": "api-contract",
+      "summary": "The catalog places tiles using sample offsets. With edge 2, the second tile in the first row starts at sample 2 but is indexed at sample 1, overlapping the first tile."
+    }
+  ]
+}

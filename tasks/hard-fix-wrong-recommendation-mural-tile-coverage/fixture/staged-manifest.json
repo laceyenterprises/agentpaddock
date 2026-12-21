@@ -1,0 +1,11 @@
+{
+  "editable": [
+    "mural_tiles.py"
+  ],
+  "files": [
+    "mural_tiles.py",
+    "mural.py",
+    "test_visible.py",
+    "finding.md"
+  ]
+}

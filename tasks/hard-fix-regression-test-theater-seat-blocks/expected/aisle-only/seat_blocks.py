@@ -1,0 +1,15 @@
+def block(seats, count):
+    run = []
+    for row, section, number, free in seats:
+        seat = (row, section, number, free)
+        if not free:
+            run.clear()
+            continue
+        if run:
+            previous = run[-1]
+            if section != previous[1]:
+                run.clear()
+        run.append(seat)
+        if len(run) == count:
+            return run
+    return []

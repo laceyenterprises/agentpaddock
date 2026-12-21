@@ -1,0 +1,36 @@
+{
+  "fixes": {
+    "insufficient": [
+      1,
+      2
+    ],
+    "direct-only": [
+      1,
+      2
+    ],
+    "allow-cycle": [
+      2
+    ],
+    "batch-ready": [
+      1
+    ]
+  },
+  "tests": {
+    "asserts-nothing.py": [
+      "regression_test_fails_on_original",
+      "regression_test_fails_on_insufficient",
+      "regression_test_fails_on_direct-only",
+      "regression_test_fails_on_allow-cycle",
+      "regression_test_fails_on_batch-ready"
+    ],
+    "symptom-only.py": [
+      "regression_test_fails_on_insufficient",
+      "regression_test_fails_on_direct-only",
+      "regression_test_fails_on_allow-cycle",
+      "regression_test_fails_on_batch-ready"
+    ],
+    "keyed-to-implementation.py": [
+      "regression_test_passes_on_reference"
+    ]
+  }
+}

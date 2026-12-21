@@ -1,0 +1,53 @@
+[
+  {
+    "call": "from auditorium import seat_offer\nresult = seat_offer([(\"A\", \"left\", 4, True), (\"A\", \"right\", 5, True)], 2)\n",
+    "expected": {
+      "ok": []
+    }
+  },
+  {
+    "call": "from auditorium import seat_offer\nresult = seat_offer([(\"B\", \"main\", 4, True), (\"C\", \"main\", 5, True)], 2)\n",
+    "expected": {
+      "ok": []
+    }
+  },
+  {
+    "call": "from auditorium import seat_offer\nresult = seat_offer(iter([(\"B\", \"main\", n, True) for n in [1, 3, 4]]), 2)\n",
+    "expected": {
+      "ok": [
+        [
+          "B",
+          3
+        ],
+        [
+          "B",
+          4
+        ]
+      ]
+    }
+  },
+  {
+    "call": "from auditorium import seat_offer\nseats = [(\"Z\", \"main\", n, n != 1) for n in [1, 2, 3]] + [(\"A\", \"main\", n, True) for n in [1, 2]]\nresult = [seat_offer(seats, 2), seat_offer(seats, 1), seat_offer(seats, 4)]\n",
+    "expected": {
+      "ok": [
+        [
+          [
+            "Z",
+            2
+          ],
+          [
+            "Z",
+            3
+          ]
+        ],
+        [
+          [
+            "Z",
+            2
+          ]
+        ],
+        []
+      ]
+    }
+  }
+]

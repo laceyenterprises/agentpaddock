@@ -1,0 +1,50 @@
+[
+  {
+    "call": "from label_printer import label_rows\nresult = label_rows(\"fern\\nmoss\", 12)\n",
+    "expected": {
+      "ok": [
+        "fern",
+        "moss"
+      ]
+    }
+  },
+  {
+    "call": "from label_printer import label_rows\nresult = label_rows(\"a\\r\\n\\r\\nb\\r\\n\", 12)\n",
+    "expected": {
+      "ok": [
+        "a",
+        "",
+        "b",
+        ""
+      ]
+    }
+  },
+  {
+    "call": "from label_printer import label_rows\nresult = label_rows(\"fir oak\\nyew ash\", 4)\n",
+    "expected": {
+      "ok": [
+        "fir",
+        "oak",
+        "yew",
+        "ash"
+      ]
+    }
+  },
+  {
+    "call": "from label_printer import label_rows\nresult = [label_rows(text, 12) for text in [\"a\\n\", \"\", \"  a   b  \"]]\n",
+    "expected": {
+      "ok": [
+        [
+          "a",
+          ""
+        ],
+        [
+          ""
+        ],
+        [
+          "a b"
+        ]
+      ]
+    }
+  }
+]

@@ -970,7 +970,7 @@ REVIEW_TASKS = sorted(
 
 
 def test_review_tasks_are_found():
-    assert len(REVIEW_TASKS) == 21
+    assert len(REVIEW_TASKS) == 24
 
 
 @pytest.mark.parametrize("task", REVIEW_TASKS, ids=lambda p: p.name)

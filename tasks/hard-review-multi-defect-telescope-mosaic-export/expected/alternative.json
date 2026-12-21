@@ -1,0 +1,36 @@
+{
+  "findings": [
+    {
+      "file": "preview_index.py",
+      "line_start": 8,
+      "line_end": 9,
+      "blocking": true,
+      "category": "api-contract",
+      "summary": "Pass the box left and top values as the origin. Tile column and row are ordinals, which shift the catalog layout unless the edge is one sample."
+    },
+    {
+      "file": "mosaic.py",
+      "line_start": 77,
+      "line_end": 78,
+      "blocking": true,
+      "category": "correctness",
+      "summary": "Convert display y to `plate.height - 1 - y` at the detector access. Otherwise all rows appear north\u2013south reversed."
+    },
+    {
+      "file": "mosaic.py",
+      "line_start": 64,
+      "line_end": 67,
+      "blocking": true,
+      "category": "data-loss",
+      "summary": "Use ceiling division for the tile grid on both axes. The existing size clamp never runs for partial edge tiles that the range omits."
+    },
+    {
+      "file": "mosaic.py",
+      "line_start": 31,
+      "line_end": 31,
+      "blocking": false,
+      "category": "docs",
+      "summary": "A short note here about the stated policy could prevent future regressions."
+    }
+  ]
+}

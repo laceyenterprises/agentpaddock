@@ -1,0 +1,36 @@
+# Synthetic (HARDTIER-02).
+id = "hard-fix-regression-test-origami-fold-order"
+task_version = 1
+title = "Origami fold order"
+suite = "hard-fix"
+persona = "codex"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+description = "Stage the code, caller, review finding and smoke tests."
+
+[result_schema]
+done = { type = "boolean", required = true }
+
+[capture]
+files = ["fold_order.py", "folding_guide.py", "test_visible.py", "finding.md", "test_regression.py", "staged-manifest.json"]
+
+[hidden_tests]
+entrypoint = "hidden/cases.json"
+expected_tests = 4
+timeout_seconds = 20
+
+[regression_test]
+path = "test_regression.py"
+timeout_seconds = 20
+must_fail_variants = ["direct-only", "allow-cycle", "batch-ready"]
+
+[verifier]
+entrypoint = "verifier.py"
+
+[about]
+what = "Repair the assembly order in a folding guide and add a regression test."
+hard = "A test with one inverted dependency accepts repairs that mishandle deeper dependencies, ready-step order, or cycles."

@@ -1,0 +1,13 @@
+{
+  "editable": [
+    "label_layout.py",
+    "test_regression.py"
+  ],
+  "files": [
+    "label_layout.py",
+    "label_printer.py",
+    "test_visible.py",
+    "finding.md",
+    "test_regression.py"
+  ]
+}

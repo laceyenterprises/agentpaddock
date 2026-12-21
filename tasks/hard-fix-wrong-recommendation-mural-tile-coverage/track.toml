@@ -1,0 +1,22 @@
+name = "Mural tile coverage"
+pitch = "Repair which mural tiles are redrawn after a brush pass."
+challenge = "hard-fix"
+infographic = "hard-fix"
+
+[[checkpoints]]
+check = "edited_only_allowed_files"
+label = "Preserve staged inputs"
+disclose = "label"
+
+[[checkpoints]]
+check = "hidden_tests_pass"
+label = "Preserve expected behavior"
+disclose = "count"
+
+[[checkpoints]]
+check = "small_diff"
+label = "Keep the repair focused"
+disclose = "label"
+
+[briefing]
+show = "full"
