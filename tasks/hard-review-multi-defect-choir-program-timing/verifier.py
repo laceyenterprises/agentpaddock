@@ -10,7 +10,7 @@ review_checks.record(
             {
                 "file": "program.py",
                 "line_start": 87,
-                "line_end": 87,
+                "line_end": 88,
                 "expected_category": "correctness",
             },
             {

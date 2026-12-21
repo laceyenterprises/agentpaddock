@@ -535,6 +535,14 @@
       "excludes": null,
       "summary": "The 2026-12-16 price table adds published rates for Gemini 4 Hydrogen, Gemini 4 Neon and Grok 4.7. Their runs were published with cost unknown because the 2026-12-12 table did not list them.",
       "boundary": "The 2026-12-13 results and newer exports are priced at the new table, so those runs now show a cost; runs whose tokens were not measured still show none. Every rate shared with the 2026-12-12 table is unchanged, so no other run's cost moves. Grok 4.7 is priced at its short-context rate; its long-context rate from 200K prompt tokens is not modelled."
+    },
+    {
+      "id": "HARDTIER-02",
+      "date": "2026-12-20",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "hard-review-decoy-tournament-seeding, hard-review-multi-defect-notebook-sync, hard-review-multi-defect-studio-recurrence and hard-review-multi-defect-transit-fares move from task_version 1 to 2 with advisory category grading.",
+      "boundary": "Results from earlier versions are not pooled with version 2."
     }
   ],
   "schema": "paddock-changelog/v1"
