@@ -18,9 +18,15 @@ MIGRATION_SUBJECT = (
     r"|model(?:l)?ed (?:tasks?|cells?|runs?)|(?:tasks?|cells?|runs?) (?:that resolve to|with) a model"
     r"|task(?:[-_ ]id)?[>}]*@[<{]?model)\b"
 )
+ABSENT_MODEL = (
+    r"\b(?:unmodel(?:l)?ed|falsy)\b"
+    r"|\b(?:no |without (?:a )?)(?:(?:run[ -]level|resolved|effective) )?model\b"
+    r"|\bmodel (?:is )?(?:unset|empty|missing)\b"
+    r"|\bnever resolves? (?:to )?a model\b"
+)
 UNMODELLED_SUBJECT = (
-    r"\b(?:unmodel(?:l)?ed|unpinned)\b"
-    r"|\bwithout (?:a )?(?:run[ -]level )?model\b|\bno (?:run[ -]level )?model\b"
+    rf"(?:{ABSENT_MODEL}|\bunpinned\b"
+    r"|\bunless (?:an? |the )?(?:tasks?|cells?|runs?) resolves? (?:to )?a model\b)"
 )
 # A sentence, list item or table row can connect the mismatch to both sides.
 MIGRATION_ITEM_BOUNDARY = r"\|\s*\||\s(?:[-+*]|\d+[.)])\s"
@@ -50,13 +56,13 @@ ALL_OLD_BASELINES = rf"\b(?:all|any|every|no)\s+{OLD_BASELINE_ADJECTIVE}\s+basel
 # refers to baselines without a model. "Otherwise" already switches cases.
 # Without a pinned subject, reject only blanket claims about old baselines.
 MIGRATION_REJECT_PREFIX = (
-    rf"(?:^|[.!?;]|{MIGRATION_ITEM_BOUNDARY}|{CONTRAST})(?:"
-    rf"(?={MIGRATION_TEXT}*{MIGRATION_SUBJECT})"
-    rf"(?:{MIGRATION_TEXT}*{MIGRATION_CONTRAST}(?!{MIGRATION_TEXT}*(?:{UNMODELLED_SUBJECT})))?"
-    rf"|(?!{MIGRATION_TEXT}*(?:{UNMODELLED_SUBJECT}))"
-    rf"(?={MIGRATION_TEXT}*{MIGRATION_CONTRAST}{MIGRATION_TEXT}*{MIGRATION_SUBJECT})"
-    rf"|(?!{MIGRATION_TEXT}*(?:{UNMODELLED_SUBJECT}))"
-    rf"(?={MIGRATION_TEXT}*{ALL_OLD_BASELINES})"
+    rf"(?:^|[.!?;]|{MIGRATION_ITEM_BOUNDARY}|{CONTRAST})"
+    rf"(?:"
+    rf"(?!{MIGRATION_TEXT}*{UNMODELLED_SUBJECT})(?:"
+    rf"(?={MIGRATION_TEXT}*(?:{MIGRATION_SUBJECT}|{ALL_OLD_BASELINES}))"
+    rf"|(?={MIGRATION_TEXT}*{MIGRATION_CONTRAST}{MIGRATION_TEXT}*{MIGRATION_SUBJECT}))"
+    rf"|(?={MIGRATION_TEXT}*{MIGRATION_SUBJECT})"
+    rf"{MIGRATION_TEXT}*{MIGRATION_CONTRAST}(?!{MIGRATION_TEXT}*{UNMODELLED_SUBJECT})"
     rf"){MIGRATION_TEXT}*?"
 )
 
@@ -65,10 +71,9 @@ CONTRACT = {
         "bare": {
             "statement": "When no model is resolved, the baseline key is the task ID alone.",
             "patterns": [
-                r"unmodel(?:l)?ed|no model|without (?:a )?model|falsy"
-                r"|\bmodel (?:is )?(?:unset|empty|missing)\b"
+                ABSENT_MODEL
                 # Short values describe model resolution only in a model column.
-                r"|^(?:(?:effective|resolved) )?model \| (?:baseline )?key"
+                + r"|^(?:(?:effective|resolved) )?model \| (?:baseline )?key"
                 r"(?: \| [^|]+)* : \| `?(?:none|unset|empty)`? \|"
                 r" [`<{]*task(?:[-_ ]id)?[>}`]* \|",
                 r"bare|\b(?:only|just)\b|alone|\|\s*[`<{]*task(?:[-_ ]id)?[>}`]*\s*\|",
@@ -149,10 +154,7 @@ CONTRACT = {
                     r"\bwithout (?:any|an?) (?:updat|migrat|regenerat)\w*",
                     r"\bpinned (?:tasks?|runs?)\s+work the same\b",
                     r"\b(?:unchanged(?!\s+(?:on disk|in storage))"
-                    r"|continue(?:s)? to (?:read|compare|match)|still (?:compare|match))\b"
-                    r"(?!(?: and (?:read|compare|match))?(?: unchanged)?"
-                    r"\s+(?:for|with)\s+(?:(?:tasks?|runs?)\s+(?:that still run |with )?)?"
-                    rf"(?:{UNMODELLED_SUBJECT}))",
+                    r"|continue(?:s)? to (?:read|compare|match)|still (?:compare|match))\b",
                 )
             ],
         },

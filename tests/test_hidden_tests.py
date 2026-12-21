@@ -27,6 +27,14 @@ CHECKPOINT_READERS = {
     "_io_open": 'with low_level_open(path, encoding="utf-8") as stream:\n    payload = json.load(stream)',
     "file_io": "with FileIO(file=path) as stream:\n    payload = json.load(stream)",
     "_io_file_io": "with LowLevelFileIO(path) as stream:\n    payload = json.load(stream)",
+    "typed_file_io": (
+        'with CheckedReader(path) as stream:\n'
+        '    assert isinstance(stream, FileIO)\n'
+        '    payload = read_json(stream)\n'
+        'with open(path, "rb", buffering=0) as stream:\n'
+        '    assert isinstance(stream, LowLevelFileIO)\n'
+        '    assert read_json(stream) == payload'
+    ),
     "os_open": (
         'with os.fdopen(os_open(path, os.O_RDONLY), encoding="utf-8") as stream:\n'
         "    payload = json.load(stream)"
@@ -72,15 +80,41 @@ def checkpoint_submission(variant):
             "            pass\n"
             "        raise\n"
         )
+    if variant == "delete_on_read_error":
+        return (
+            reference
+            + "\n\nload_cache = read_cache\n\n"
+            "def read_cache(path, checkpoint=False):\n"
+            "    try:\n"
+            "        return load_cache(path, checkpoint)\n"
+            "    except OSError:\n"
+            "        path.unlink()\n"
+            "        raise\n"
+        )
 
     if variant == "read_bytes_swallow":
         reference = reference.replace("except FileNotFoundError:", "except OSError:")
         variant = "read_bytes"
     reader = CHECKPOINT_READERS[variant].replace("\n", "\n        ")
-    return (
+    imports = (
         "import os\nfrom _io import FileIO as LowLevelFileIO, open as low_level_open\n"
         "from io import FileIO, open as io_open\nfrom os import open as os_open\n"
-        + (reference.replace("payload = json.loads(path.read_text())", reader))
+    )
+    if variant == "typed_file_io":
+        imports += (
+            "from functools import singledispatch\n"
+            "import json\n\n"
+            "class CheckedReader(FileIO):\n"
+            "    pass\n\n"
+            "@singledispatch\n"
+            "def read_json(stream):\n"
+            "    raise AssertionError(type(stream))\n\n"
+            "@read_json.register(LowLevelFileIO)\n"
+            "def _(stream):\n"
+            "    return json.load(stream)\n\n"
+        )
+    return (
+        imports + reference.replace("payload = json.loads(path.read_text())", reader)
     )
 
 
@@ -90,6 +124,7 @@ def checkpoint_submission(variant):
         ("reference", (True, True, True)),
         *((reader, (True, True, True)) for reader in CHECKPOINT_READERS),
         ("read_bytes_swallow", (True, True, False)),
+        ("delete_on_read_error", (True, True, False)),
         ("old-literal-advice", (True, True, False)),
         ("insufficient", (False, False, True)),
         ("regression-broken", (False, False, False)),

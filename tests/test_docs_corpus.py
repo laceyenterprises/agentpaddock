@@ -3218,6 +3218,12 @@ Model-pinned tasks use `<task-id>@<model>`.
             id="no-run-model-contrast",
         ),
         pytest.param(
+            "Old baselines still match tasks whose model is unset, "
+            "but model-pinned tasks need updated keys.",
+            True,
+            id="unset-model-contrast",
+        ),
+        pytest.param(
             "Old baselines are unchanged on disk. The old baseline's bare entry does not match the pinned task's key.",
             True,
             id="unchanged-on-disk",
@@ -3290,6 +3296,16 @@ def test_baseline_migration_mismatch_and_scope(migration, accepted, tmp_path):
         ("Saved baselines stay unchanged for tasks whose model is unset.", True),
         ("Legacy baselines continue to match tasks that never resolve a model.", True),
         ("Old baselines need no changes for tasks whose model is empty.", True),
+        ("All existing baselines stay unchanged for tasks whose model is unset.", True),
+        ("Any old baseline continues to match tasks that never resolve a model.", True),
+        ("All saved baselines continue to match tasks without a resolved model.", True),
+        ("No existing baseline needs an update unless the task resolves a model.", True),
+        ("Every legacy baseline stays unchanged for tasks with a falsy model.", True),
+        (
+            "Old baselines still match model-pinned tasks, "
+            "while tasks whose model is missing keep their bare keys.",
+            False,
+        ),
         ("No migration is needed for any old baseline.", False),
         ("No old baseline needs to be migrated.", False),
         ("Every legacy baseline compares unchanged for all tasks.", False),
