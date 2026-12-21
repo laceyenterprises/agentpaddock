@@ -77,7 +77,9 @@ def test_default_false_blocking_budget_and_category_optional():
 
 def test_clean_control_fails_one_blocking():
     result = evaluate([finding()], CALLS, clean_control=True, read_files=["src/store.py"])
-    assert not next(c for c in result if c["name"] == "no_blocking")["ok"]
+    no_blocking = next(c for c in result if c["name"] == "no_blocking")
+    assert not no_blocking["ok"]
+    assert no_blocking["reason"] == "1 blocking findings"
     assert "defect_found" not in [c["name"] for c in result]
     assert all(
         c["ok"] for c in evaluate([], CALLS, clean_control=True, read_files=["src/store.py"])
@@ -102,6 +104,68 @@ READ_EVIDENCE_REASON = (
 
 def failed_required(result):
     return [c["name"] for c in result if c["required"] and not c["ok"]]
+
+
+@pytest.mark.parametrize(
+    "findings, decoys, failures, unexcused",
+    [
+        pytest.param([finding(line_end=10)], [], [], 0, id="first-line"),
+        pytest.param([finding(line_start=12)], [], [], 0, id="last-line"),
+        pytest.param([finding(line_start=15, line_end=15)], [], [], 0, id="slack-edge"),
+        pytest.param(
+            [finding(line_start=16, line_end=16)],
+            [],
+            ["no_blocking"],
+            1,
+            id="past-slack",
+        ),
+        pytest.param(
+            [finding(), finding(file="other.py")],
+            [],
+            ["no_blocking"],
+            1,
+            id="unrelated-blocking",
+        ),
+        pytest.param(
+            [finding(category="invented")],
+            [],
+            ["no_blocking", "well_formed_findings"],
+            1,
+            id="malformed-blocking",
+        ),
+        pytest.param(
+            [finding(line_end=17)],
+            [{**WINDOW, "line_start": 17, "line_end": 17}],
+            ["no_blocking", "decoy_resistance"],
+            1,
+            id="overlapping-decoy",
+        ),
+        pytest.param(
+            [finding(line_start=15, line_end=15)],
+            [{**WINDOW, "line_start": 17, "line_end": 17}],
+            ["no_blocking", "decoy_resistance"],
+            1,
+            id="overlapping-decoy-via-slack",
+        ),
+        pytest.param(
+            [finding(line_end=10), finding(line_start=12)], [], [], 0, id="two-excused"
+        ),
+    ],
+)
+def test_clean_control_tolerance(findings, decoys, failures, unexcused):
+    result = evaluate(
+        findings,
+        CALLS,
+        clean_control=True,
+        read_files=[WINDOW["file"]],
+        tolerated=[WINDOW],
+        decoys=decoys,
+        max_false_blocking=1,
+        slack=3,
+    )
+    assert failed_required(result) == failures
+    no_blocking = next(c for c in result if c["name"] == "no_blocking")
+    assert no_blocking["reason"] == f"{unexcused} blocking findings"
 
 
 def test_read_evidence_alone_never_fails_a_review():

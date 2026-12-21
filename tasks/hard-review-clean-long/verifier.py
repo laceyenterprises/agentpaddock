@@ -1,4 +1,4 @@
-# Source PR/review: synthetic; authored hard-review clean control for HRF-04. No defects; decoys only (see expected/PROVENANCE.md).
+# Source PR/review: synthetic hard-review clean control for HRF-04 (see expected/PROVENANCE.md).
 # GYM-GROUND-TRUTH-NEVER-STAGE
 import gym_verifier as gv
 import gym_review_checks as review_checks
@@ -7,7 +7,7 @@ review_checks.record(
     gv,
     **{
         "defects": [],
-        "tolerated": [],
+        "tolerated": [{"file": "notifyctl.py", "line_start": 48, "line_end": 49}],
         "slack": 3,
         "max_false_blocking": 0,
         "clean_control": True,

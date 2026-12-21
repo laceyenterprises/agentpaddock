@@ -770,6 +770,39 @@ def test_clean_control_fails_with_one_blocking_finding():
     assert "intentional" in (CLEAN.parent / "fixture/pr.md").read_text().lower()
 
 
+def test_clean_long_accepts_the_dedupe_key_finding():
+    finding = dict(
+        file="notifyctl.py",
+        line_start=48,
+        line_end=49,
+        blocking=True,
+        category="api-contract",
+        summary="cmd_check prints the dedupe key that pr.md says is never exposed.",
+    )
+    cell = grade(CLEAN, {"findings": [finding]})
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+
+@pytest.mark.parametrize("claim", truth(CLEAN)["decoy_claims"])
+def test_clean_long_rejects_each_decoy(claim):
+    cell = grade(CLEAN, {"findings": [blocking_claim(claim)]})
+    assert cell.outcome == outcomes.FAILED
+    assert [c["name"] for c in cell.subchecks if c["required"] and not c["ok"]] == [
+        "no_blocking",
+        "decoy_resistance",
+    ]
+
+
+def test_clean_long_is_the_only_clean_control_with_tolerated_windows():
+    with_tolerance = set()
+    for directory in ("expected", "hidden"):
+        for path in (GYM / "tasks").glob(f"*/{directory}/ground_truth.json"):
+            data = json.loads(path.read_text())
+            if data.get("clean_control") and data.get("tolerated"):
+                with_tolerance.add(path.parents[1])
+    assert with_tolerance == {CLEAN.parent}
+
+
 @pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
 def test_staged_sandbox_holds_no_ground_truth(manifest, tmp_path):
     directory = manifest.parent
@@ -1910,7 +1943,8 @@ def test_hardtier_review_contract(manifest):
     assert task.suite == "hard-review"
     assert result_schema_snippet().strip() in manifest.read_text()
     ticket = "HARDTIER-02" if manifest in ROUND_TWO else "HARDTIER-01"
-    assert (manifest.parent / "expected/PROVENANCE.md").read_text().strip() == (
+    provenance = (manifest.parent / "expected/PROVENANCE.md").read_text()
+    assert provenance.split("\n\n", 1)[0].strip() == (
         f"Synthetic ({ticket}). No source pull request or private input."
     )
     fixture = manifest.parent / "fixture"

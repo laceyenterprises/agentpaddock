@@ -273,6 +273,7 @@ def test_every_task_declares_task_version(manifest):
                 "hard-review-multi-defect-choir-program-timing",
             }
         )  # TASKTRUTH-01
+        + (manifest.parent.name == "hard-review-clean-long")  # TASKTRUTH-02
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

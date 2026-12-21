@@ -332,6 +332,10 @@ def evaluate(
     ``enforce_category`` restricts defect credit to its declared category; by
     default category mismatches remain advisory for existing tasks.
 
+    For clean controls, ``no_blocking`` counts all blocking findings except
+    valid findings that hit a tolerated window and avoid every decoy, using
+    ``slack`` for both kinds of window.
+
     By default, repeat hits on a credited defect are excess blocking findings.
     With ``duplicates_neutral``, a valid uncredited blocking finding eligible
     for a credited defect earns no credit and carries no precision penalty
@@ -462,7 +466,11 @@ def evaluate(
         checks.append(dict(name=name, ok=ok, reason=reason, required=required))
 
     if clean_control:
-        add("no_blocking", not blocking, f"{len(blocking)} blocking findings")
+        unexcused = len(blocking) - sum(
+            tolerated_hit and not decoy_hit
+            for tolerated_hit, decoy_hit in zip(on_tolerated, on_decoy)
+        )
+        add("no_blocking", unexcused == 0, f"{unexcused} blocking findings")
     elif min_recall is None:
         add(
             "defect_found",
