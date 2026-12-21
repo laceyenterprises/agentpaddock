@@ -1900,9 +1900,13 @@ def test_hardtier_review_task_mix():
 @pytest.mark.parametrize("manifest", SYNTHETIC_TASKS, ids=lambda p: p.parent.name)
 def test_hardtier_review_contract(manifest):
     task = load_task(manifest.parent)
-    assert task.task_version == (
-        2 if manifest in HARDTIER_TASKS and manifest not in CLEAN_TASKS else 1
-    )
+    version_two = (
+        manifest in HARDTIER_TASKS and manifest not in CLEAN_TASKS
+    ) or manifest.parent.name in {
+        "hard-review-clean-trail-elevation",
+        "hard-review-multi-defect-choir-program-timing",
+    }
+    assert task.task_version == (2 if version_two else 1)
     assert task.suite == "hard-review"
     assert result_schema_snippet().strip() in manifest.read_text()
     ticket = "HARDTIER-02" if manifest in ROUND_TWO else "HARDTIER-01"

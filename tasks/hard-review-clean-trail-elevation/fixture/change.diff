@@ -100,7 +100,7 @@ diff --git a/route_profile.py b/route_profile.py
 new file mode 100644
 --- /dev/null
 +++ b/route_profile.py
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,83 @@
 +"""Convert a selected trace into chart points and contiguous sections."""
 +
 +from dataclasses import asdict, dataclass
@@ -171,12 +171,14 @@ new file mode 100644
 +    return totals
 +
 +
-+def section_label(section):
++def section_label(chart, section):
 +    distance = section["distance"]
 +    change = section["change"]
-+    if change is None:
++    if change is not None:
++        return f"{distance} m, {change:+d} m elevation change"
++    if any(point["elevation"] is None for point in section_points(chart, section)):
 +        return f"{distance} m without elevation data"
-+    return f"{distance} m, {change:+d} m elevation change"
++    return f"{distance} m, stationary observations"
 +
 +
 +def section_points(chart, section):
@@ -255,10 +257,10 @@ new file mode 100644
 +            },
 +        )
 +        self.assertEqual(
-+            section_label(chart["sections"][1]), "3 m, +2 m elevation change"
++            section_label(chart, chart["sections"][1]), "3 m, +2 m elevation change"
 +        )
 +        self.assertEqual(
-+            section_label(chart["sections"][-1]), "1 m without elevation data"
++            section_label(chart, chart["sections"][-1]), "1 m without elevation data"
 +        )
 +
 +    def test_backwards_slice_does_not_resample(self):

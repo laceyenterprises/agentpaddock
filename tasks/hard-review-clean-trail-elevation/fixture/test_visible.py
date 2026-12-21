@@ -66,10 +66,10 @@ class ProfileSmoke(unittest.TestCase):
             },
         )
         self.assertEqual(
-            section_label(chart["sections"][1]), "3 m, +2 m elevation change"
+            section_label(chart, chart["sections"][1]), "3 m, +2 m elevation change"
         )
         self.assertEqual(
-            section_label(chart["sections"][-1]), "1 m without elevation data"
+            section_label(chart, chart["sections"][-1]), "1 m without elevation data"
         )
 
     def test_backwards_slice_does_not_resample(self):
