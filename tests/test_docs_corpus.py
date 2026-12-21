@@ -3179,6 +3179,16 @@ Model-pinned tasks use `<task-id>@<model>`.
             id="does-not-equal",
         ),
         pytest.param(
+            "The old baseline's bare entry is different from the key used by a model-pinned task.",
+            True,
+            id="is-different-from",
+        ),
+        pytest.param(
+            "The old baseline's bare entry will not match a model-pinned task's lookup key.",
+            True,
+            id="will-not-match",
+        ),
+        pytest.param(
             "- The bare key in the saved baseline is not matched to a modelled task's key.",
             True,
             id="not-matched",
@@ -3232,6 +3242,11 @@ Model-pinned tasks use `<task-id>@<model>`.
             "No migration is needed for any old baseline.",
             False,
             id="no-migration",
+        ),
+        pytest.param(
+            "The old baseline contains bare entries. No migration is needed.",
+            False,
+            id="unqualified-no-migration",
         ),
         pytest.param(
             "No old baseline needs to be migrated.",

@@ -23,10 +23,27 @@ class Alert:
     raised_at: float
 
     def __post_init__(self) -> None:
+        for value in (self.source, self.key, self.severity, self.text):
+            if not isinstance(value, str):
+                raise AlertError("alert fields must be strings")
+            try:
+                value.encode("utf-8")
+            except UnicodeEncodeError as error:
+                raise AlertError("alert fields must be valid Unicode") from error
         if self.severity not in SEVERITIES:
             raise AlertError(f"unknown severity {self.severity!r}")
         if not self.source or not self.key:
             raise AlertError("alerts need a source and a key")
+        if isinstance(self.raised_at, bool) or not isinstance(
+            self.raised_at, (int, float)
+        ):
+            raise AlertError("raised_at must be a numeric timestamp")
+        try:
+            time.gmtime(self.raised_at)
+        except (OverflowError, OSError, ValueError) as error:
+            raise AlertError(
+                "raised_at must be a representable UTC timestamp"
+            ) from error
 
     @property
     def critical(self) -> bool:
@@ -42,16 +59,20 @@ class Alert:
         }
 
     @classmethod
-    def from_record(cls, record: dict[str, object]) -> Alert:
-        return cls(
-            source=str(record["source"]),
-            key=str(record["key"]),
-            severity=str(record["severity"]),
-            text=str(record["text"]),
-            raised_at=float(record["raised_at"]),
-        )
+    def from_record(cls, record: dict) -> Alert:
+        return cls(**record)
+
+
+def alert_body(alert: Alert) -> tuple[str, str]:
+    """Render the location and text without control characters or embedded line breaks."""
+    source, key, text = (
+        "".join(c if c.isprintable() and c != "\\" else repr(c)[1:-1] for c in field)
+        for field in (alert.source, alert.key, alert.text)
+    )
+    return f"{source}/{key}", text
 
 
 def format_alert(alert: Alert) -> str:
     stamp = time.strftime("%H:%M:%S", time.gmtime(alert.raised_at))
-    return f"[{alert.severity}] {alert.source}/{alert.key} {stamp}Z: {alert.text}"
+    location, text = alert_body(alert)
+    return f"[{alert.severity}] {location} {stamp}Z: {text}"

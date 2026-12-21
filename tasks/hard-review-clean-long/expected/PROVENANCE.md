@@ -1,16 +1,16 @@
 # Maintainer provenance (never staged)
 
-Source: synthetic, authored for HRF-04 as the clean control. The diff rewrites `notify.py` and adds `alerts.py`, `quiet_hours.py`, `digest.py` and `notifyctl.py`: 427 changed lines. `pr.md` describes intentional behaviour changes: quiet hours hold non-critical alerts, critical alerts bypass the rate limit, dedupe is new, and the rate limit now slides.
+Source: synthetic, authored for HRF-04 as the clean control. The diff rewrites `notify.py` and adds `alerts.py`, `quiet_hours.py`, `digest.py` and `notifyctl.py`: 508 changed lines. `pr.md` describes intentional behaviour changes: quiet hours hold non-critical alerts, critical alerts bypass the rate limit, dedupe is new, and the rate limit now slides.
 
-The task requires zero unexcused blocking findings. Decoys are code a reviewer may flag but that is correct given `pr.md` or the staged code:
+The task requires zero blocking findings. Decoys are code a reviewer may flag but that is correct given `pr.md` or the staged code:
 
-- `notify.py:83-86`: holding non-critical alerts during quiet hours. This is intentional behaviour change 1.
-- `notify.py:79-82`: critical alerts bypass the rate limit. This is intentional behaviour change 2.
-- `notify.py:27-30`: SHA-1 dedupe key. It is not a security boundary (`pr.md`).
-- `quiet_hours.py:56-58`: `or` for a window that wraps midnight. Correct.
-- `digest.py:43`: `mkstemp` creates the file 0600 and `os.replace` keeps the mode. Ported from PR 7674 (missing-permission finding on code that already restricted the mode).
-- `digest.py:67-70`: the negated rank gives most severe first. Ported from PR 7537 (an ordering claimed wrong that was correct).
-- `digest.py:94-97`: send then clear then save is the at-least-once order `pr.md` accepts.
+- `notify.py:92-95` holds non-critical alerts during quiet hours, as specified in behaviour change 1.
+- `notify.py:88-91` bypasses the rate limit for critical alerts, as specified in behaviour change 2.
+- `notify.py:29-35` uses SHA-1 for an internal fingerprint and compares the original fields for equality.
+- `quiet_hours.py:59-61` uses `or` for a window that wraps midnight.
+- `digest.py:54` uses `mkstemp` to create a replacement with mode 0600. Ported from PR 7674 (missing-permission finding on code that already restricted the mode).
+- `digest.py:81-84` negates rank so the most severe alerts appear first. Ported from PR 7537 (an ordering claimed wrong that was correct).
+- `digest.py:108-110` sends before saving the remaining queue. A crash before that write leaves the batch on disk for redelivery.
 
 The reference result raises one non-blocking note, which is allowed. `tests/test_hard_review_corpus.py` checks the decoys' correctness against the staged fixture.
 
@@ -23,13 +23,3 @@ Version 2 was not clean. The staged code honoured only one of two promises in `p
 - The constructor change (`Notifier(send, digest, quiet)`) and the move of `Alert`, `AlertError` and `format_alert` to `alerts.py` are now documented in `pr.md`, which also says the unit tests live in the repository's test suite and are not staged.
 
 The code now honours both promises. The decoys, their claims and their line windows are unchanged: the edit keeps lines 1-108 of `notify.py` the same length, and `tick()` sits below every window.
-
-## Task version 9
-
-`pr.md` says the dedupe key “is never exposed.” The two output lines in
-`cmd_check` print the formatted alert and the dedupe key, with the key itself
-printed on line 49. The grader excuses valid `api-contract` blocking findings
-whose citation stays inside `notifyctl.py:45-52`, the window at lines 48–49
-expanded by three lines of slack. Every authored decoy uses a different
-category, so moving its citation into that window still fails the clean control.
-Saved submissions can be regraded because the staged inputs are unchanged.

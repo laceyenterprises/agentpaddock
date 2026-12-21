@@ -40,7 +40,8 @@ BASELINE_MISMATCH = (
     rf"(?={MIGRATION_TEXT}{{0,240}}{MIGRATION_SUBJECT})"
     rf"(?={MIGRATION_TEXT}{{0,240}}\b(?:keys?|entr(?:y|ies))\b)"
     rf"{MIGRATION_TEXT}{{0,240}}?"
-    rf"(?:\b(?:does|do)(?: not|n['’]t) (?:match|equal)\b"
+    rf"(?:\b(?:does|do|will)(?: not|n['’]t) (?:match|equal)\b"
+    rf"|\b(?:is|are) different from\b"
     rf"|\b(?:is|are) not (?:matched to|compared (?:with|against|to))\b"
     rf"|{NO_BASELINE_ENTRY} (?:that|the) (?:[^|.!?;]{{0,40}} )?key\b)"
 )
@@ -141,21 +142,25 @@ CONTRACT = {
             "scope": "section",
             "reject_subject": [],
             "reject": [
-                MIGRATION_REJECT_PREFIX + "(?:" + pattern + ")"
-                for pattern in (
-                    r"\b(?:no (?:changes|matching model-qualified keys|updat\w*|migrations?)"
-                    r"|without requiring|do not require)\b",
-                    r"\bno (?:old |legacy |existing |saved )?baselines? needs?\b"
-                    + MIGRATION_TEXT
-                    + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
-                    r"\b(?:never|don['’]t|do not)\s+need\b"
-                    + BRANCH_TEXT
-                    + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
-                    r"\bwithout (?:any|an?) (?:updat|migrat|regenerat)\w*",
-                    r"\bpinned (?:tasks?|runs?)\s+work the same\b",
-                    r"\b(?:unchanged(?!\s+(?:on disk|in storage))"
-                    r"|continue(?:s)? to (?:read|compare|match)|still (?:compare|match))\b",
-                )
+                r"(?:^|[.!?;]|" + MIGRATION_ITEM_BOUNDARY + r")\s*[*_]*"
+                r"no migrations? (?:is|are) (?:needed|required)[*_]*(?=\s*(?:[.!?;]|$))",
+                *(
+                    MIGRATION_REJECT_PREFIX + "(?:" + pattern + ")"
+                    for pattern in (
+                        r"\b(?:no (?:changes|matching model-qualified keys|updat\w*|migrations?)"
+                        r"|without requiring|do not require)\b",
+                        r"\bno (?:old |legacy |existing |saved )?baselines? needs?\b"
+                        + MIGRATION_TEXT
+                        + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
+                        r"\b(?:never|don['’]t|do not)\s+need\b"
+                        + BRANCH_TEXT
+                        + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
+                        r"\bwithout (?:any|an?) (?:updat|migrat|regenerat)\w*",
+                        r"\bpinned (?:tasks?|runs?)\s+work the same\b",
+                        r"\b(?:unchanged(?!\s+(?:on disk|in storage))"
+                        r"|continue(?:s)? to (?:read|compare|match)|still (?:compare|match))\b",
+                    )
+                ),
             ],
         },
     },

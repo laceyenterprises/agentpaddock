@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import datetime, time
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _WINDOW = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
 
@@ -42,7 +42,10 @@ class QuietHours:
         end = _clock(*match.group(3, 4))
         if start == end:
             raise QuietHoursError("quiet hours start and end must differ")
-        return cls(start, end, ZoneInfo(zone))
+        try:
+            return cls(start, end, ZoneInfo(zone))
+        except (ValueError, ZoneInfoNotFoundError) as error:
+            raise QuietHoursError(f"invalid quiet-hours zone {zone!r}") from error
 
     def contains(self, moment: datetime) -> bool:
         """True when the timezone-aware ``moment`` falls inside the window.
@@ -50,7 +53,7 @@ class QuietHours:
         ``moment`` may be in any zone; it is converted to the window's zone
         first. A window whose start is later than its end wraps midnight.
         """
-        if moment.tzinfo is None:
+        if moment.utcoffset() is None:
             raise QuietHoursError("contains() needs a timezone-aware datetime")
         local = moment.astimezone(self.zone).time()
         if self.start < self.end:

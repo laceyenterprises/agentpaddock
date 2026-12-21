@@ -10,10 +10,14 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
-from alerts import SEVERITIES, SEVERITY_RANK, Alert
+from alerts import SEVERITIES, SEVERITY_RANK, Alert, alert_body
 
 # The digest lists at most this many alerts; the rest are counted.
 MAX_LISTED = 20
+
+
+class DigestStateError(ValueError):
+    """The saved digest cannot be decoded."""
 
 
 class Digest:
@@ -27,24 +31,31 @@ class Digest:
     def __init__(self, path: Path) -> None:
         self.path = path
         self._pending: list[Alert] = self._load()
+        self._flushing = False
 
     def __len__(self) -> int:
         return len(self._pending)
 
     def _load(self) -> list[Alert]:
         try:
-            state = json.loads(self.path.read_text())
+            pending = json.loads(self.path.read_text(encoding="utf-8"))["pending"]
+            if not isinstance(pending, list):
+                raise ValueError("pending must be a list")
+            return [Alert.from_record(record) for record in pending]
         except FileNotFoundError:
             return []
-        return [Alert.from_record(record) for record in state["pending"]]
+        except (KeyError, TypeError, ValueError, RecursionError) as error:
+            raise DigestStateError(
+                f"invalid digest state in {self.path}: {error}"
+            ) from error
 
-    def _save(self) -> None:
+    def _save(self, pending: list[Alert]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, temp = tempfile.mkstemp(dir=self.path.parent, prefix=".digest-")
         try:
-            with os.fdopen(fd, "w") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 json.dump(
-                    {"pending": [alert.to_record() for alert in self._pending]},
+                    {"pending": [alert.to_record() for alert in pending]},
                     handle,
                     indent=2,
                     sort_keys=True,
@@ -56,10 +67,13 @@ class Digest:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(temp)
             raise
+        self._pending = pending
 
     def add(self, alert: Alert) -> None:
-        self._pending.append(alert)
-        self._save()
+        self._save([*self._pending, alert])
+
+    def snapshot(self) -> tuple[Alert, ...]:
+        return tuple(self._pending)
 
     def render(self) -> str:
         """The digest text: counts by severity, then alerts most severe first, oldest first."""
@@ -77,22 +91,23 @@ class Digest:
             )
         )
         for alert in ordered[:MAX_LISTED]:
-            lines.append(f"- [{alert.severity}] {alert.source}/{alert.key}: {alert.text}")
+            location, text = alert_body(alert)
+            lines.append(f"- [{alert.severity}] {location}: {text}")
         hidden = len(ordered) - MAX_LISTED
         if hidden > 0:
             lines.append(f"... and {hidden} more")
         return "\n".join(lines)
 
     def flush(self, send: Callable[[str], None]) -> int:
-        """Send the digest, then clear it; return how many alerts it held.
-
-        The pending list is cleared only after ``send`` returns, so a failed
-        send keeps every held alert for the next attempt.
-        """
-        if not self._pending:
-            return 0
-        send(self.render())
+        """Send a snapshot and remove just that prefix after a successful send."""
         flushed = len(self._pending)
-        self._pending = []
-        self._save()
+        if not flushed or self._flushing:
+            return 0
+        self._flushing = True
+        try:
+            send(self.render())
+            # The sender can queue further alerts on this digest.
+            self._save(self._pending[flushed:])
+        finally:
+            self._flushing = False
         return flushed
