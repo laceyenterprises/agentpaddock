@@ -770,11 +770,12 @@ def test_clean_control_fails_with_one_blocking_finding():
     assert "intentional" in (CLEAN.parent / "fixture/pr.md").read_text().lower()
 
 
-def test_clean_long_accepts_the_dedupe_key_finding():
+@pytest.mark.parametrize(("start", "end"), [(48, 49), (49, 49), (45, 52)])
+def test_clean_long_accepts_the_dedupe_key_finding(start, end):
     finding = dict(
         file="notifyctl.py",
-        line_start=48,
-        line_end=49,
+        line_start=start,
+        line_end=end,
         blocking=True,
         category="api-contract",
         summary="cmd_check prints the dedupe key that pr.md says is never exposed.",
@@ -793,14 +794,36 @@ def test_clean_long_rejects_each_decoy(claim):
     ]
 
 
+@pytest.mark.parametrize("claim", truth(CLEAN)["decoy_claims"])
+@pytest.mark.parametrize(("start", "end"), [(49, 49), (45, 47)])
+def test_clean_long_rejects_relocated_decoys(claim, start, end):
+    finding = blocking_claim(claim) | dict(file="notifyctl.py", line_start=start, line_end=end)
+    cell = grade(CLEAN, {"findings": [finding]})
+    assert cell.outcome == outcomes.FAILED
+    assert not check(cell, "no_blocking")["ok"]
+
+
+def test_clean_long_rejects_a_whole_file_citation():
+    finding = dict(
+        file="notifyctl.py",
+        line_start=1,
+        line_end=86,
+        blocking=True,
+        category="api-contract",
+        summary="cmd_check prints the dedupe key that pr.md says is never exposed.",
+    )
+    cell = grade(CLEAN, {"findings": [finding]})
+    assert cell.outcome == outcomes.FAILED
+    assert not check(cell, "no_blocking")["ok"]
+
+
 def test_clean_long_is_the_only_clean_control_with_tolerated_windows():
     with_tolerance = set()
-    for directory in ("expected", "hidden"):
-        for path in (GYM / "tasks").glob(f"*/{directory}/ground_truth.json"):
-            data = json.loads(path.read_text())
-            if data.get("clean_control") and data.get("tolerated"):
-                with_tolerance.add(path.parents[1])
-    assert with_tolerance == {CLEAN.parent}
+    for manifest in (*TASKS, *(GYM / "tasks").glob("review-*/task.toml")):
+        data = verifier_kwargs(manifest)
+        if data.get("clean_control") and data.get("tolerated"):
+            with_tolerance.add(manifest)
+    assert with_tolerance == {CLEAN}
 
 
 @pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
@@ -926,9 +949,7 @@ NEEDLES = {
 }
 
 
-@pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
-def test_verifier_matches_ground_truth_and_staged_source(manifest):
-    data = truth(manifest)
+def verifier_kwargs(manifest):
     tree = ast.parse((manifest.parent / "verifier.py").read_text())
     call = next(
         node
@@ -937,7 +958,13 @@ def test_verifier_matches_ground_truth_and_staged_source(manifest):
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "record"
     )
-    declared = ast.literal_eval(call.keywords[0].value)
+    return ast.literal_eval(call.keywords[0].value)
+
+
+@pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
+def test_verifier_matches_ground_truth_and_staged_source(manifest):
+    data = truth(manifest)
+    declared = verifier_kwargs(manifest)
     # ``diff_shows_whole`` is checked against the fixture in test_review_checks.py.
     declared.pop("diff_shows_whole", None)
     expected_kwargs = {k: v for k, v in data.items() if k not in TRUTH_ONLY}

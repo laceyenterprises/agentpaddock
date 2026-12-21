@@ -28,8 +28,8 @@ The code now honours both promises. The decoys, their claims and their line wind
 
 `pr.md` says the dedupe key “is never exposed.” The two output lines in
 `cmd_check` print the formatted alert and the dedupe key, with the key itself
-printed on line 49. The grader excuses valid blocking findings overlapping
-`notifyctl.py:48-49`, including citations that reach lines 45–52 with the
-usual three lines of slack. Every decoy is in another file, leaving the window
-clear of decoys even with slack. Saved submissions can be regraded against this
-window because the staged inputs are unchanged.
+printed on line 49. The grader excuses valid `api-contract` blocking findings
+whose citation stays inside `notifyctl.py:45-52`, the window at lines 48–49
+expanded by three lines of slack. Every authored decoy uses a different
+category, so moving its citation into that window still fails the clean control.
+Saved submissions can be regraded because the staged inputs are unchanged.

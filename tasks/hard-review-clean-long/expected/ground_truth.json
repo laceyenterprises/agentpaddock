@@ -5,7 +5,8 @@
     {
       "file": "notifyctl.py",
       "line_start": 48,
-      "line_end": 49
+      "line_end": 49,
+      "expected_category": "api-contract"
     }
   ],
   "slack": 3,

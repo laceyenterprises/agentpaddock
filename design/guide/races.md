@@ -396,7 +396,9 @@ two multi-defect reviews (tool calls and outbox), two reviews with deliberate
 decoys (decision replies and job leases), a cross-file contract change, and a
 long clean control. Recall thresholds require reviewers to find multiple real
 defects. The decoy tasks budget false blocking findings and decoy hits
-independently, and the clean control fails on any blocking claim. The
+independently. Clean controls fail on blocking findings unless a valid finding
+fits within a tolerated window expanded by slack, matches its category when
+declared, and avoids all decoy windows expanded by slack. The
 defect-bearing tasks opt in to `duplicates_neutral`, so reporting a found
 defect again carries no precision penalty.
 

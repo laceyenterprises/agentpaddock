@@ -7,7 +7,14 @@ review_checks.record(
     gv,
     **{
         "defects": [],
-        "tolerated": [{"file": "notifyctl.py", "line_start": 48, "line_end": 49}],
+        "tolerated": [
+            {
+                "file": "notifyctl.py",
+                "line_start": 48,
+                "line_end": 49,
+                "expected_category": "api-contract",
+            },
+        ],
         "slack": 3,
         "max_false_blocking": 0,
         "clean_control": True,

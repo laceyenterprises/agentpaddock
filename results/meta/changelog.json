@@ -565,7 +565,7 @@
       "date": "2026-12-21",
       "kind": "grading",
       "excludes": null,
-      "summary": "hard-review-clean-long moves from task_version 8 to 9. The task accepts valid blocking findings on the command that prints a dedupe key the PR description says is never exposed. Clean controls excuse valid findings on tolerated windows that avoid decoys.",
+      "summary": "hard-review-clean-long moves from task_version 8 to 9. The task accepts valid API-contract blocking findings cited within the tolerated window for the command that prints a dedupe key the PR description says is never exposed. Clean controls apply slack to tolerated and decoy windows, require the full citation to fit the tolerated window, and enforce its category when declared.",
       "boundary": "Scores compare only within the same task version. Saved submissions can be regraded because the staged files did not change."
     }
   ],

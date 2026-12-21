@@ -134,6 +134,13 @@ def failed_required(result):
             id="malformed-blocking",
         ),
         pytest.param(
+            [finding(category="api-contract")],
+            [],
+            ["no_blocking"],
+            1,
+            id="wrong-category",
+        ),
+        pytest.param(
             [finding(line_end=17)],
             [{**WINDOW, "line_start": 17, "line_end": 17}],
             ["no_blocking", "decoy_resistance"],
@@ -158,14 +165,14 @@ def test_clean_control_tolerance(findings, decoys, failures, unexcused):
         CALLS,
         clean_control=True,
         read_files=[WINDOW["file"]],
-        tolerated=[WINDOW],
+        tolerated=[{**WINDOW, "expected_category": "data-loss"}],
         decoys=decoys,
         max_false_blocking=1,
         slack=3,
     )
     assert failed_required(result) == failures
     no_blocking = next(c for c in result if c["name"] == "no_blocking")
-    assert no_blocking["reason"] == f"{unexcused} blocking findings"
+    assert no_blocking["reason"] == f"{unexcused} unexcused of {len(findings)} blocking findings"
 
 
 def test_read_evidence_alone_never_fails_a_review():
