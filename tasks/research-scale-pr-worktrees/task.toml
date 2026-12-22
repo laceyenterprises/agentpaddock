@@ -3,6 +3,10 @@ task_version = 1
 suite = "research"
 title = "Parallel pull-request worktrees"
 
+[about]
+what = "Write a brief explaining how to keep several pull-request checkouts separate with Git worktrees."
+hard = "Explain the setup and cleanup steps while keeping the distinction between a worktree and its branch clear."
+
 [dispatch]
 prompt = "prompt.md"
 

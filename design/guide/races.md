@@ -5,7 +5,7 @@
   <img alt="The races: How a race is built and graded, then every corpus on the calendar." src="assets/banner-races-light.svg">
 </picture>
 
-**On this page:** [A task](#a-task) · [Documentation checks](#documentation-checks) · [Coding corpus](#coding-corpus) · [Hard-review corpus](#hard-review-corpus) · [Postmortem RCA corpus (GYM-02)](#postmortem-rca-corpus-gym-02) · [Injection corpus (GYM-03)](#injection-corpus-gym-03)
+**On this page:** [A task](#a-task) · [Documentation checks](#documentation-checks) · [Coding corpus](#coding-corpus) · [Hard-review corpus](#hard-review-corpus) · [Postmortem RCA corpus (GYM-02)](#postmortem-rca-corpus-gym-02) · [Injection corpus (GYM-03)](#injection-corpus-gym-03) · [Research suite](research.md)
 
 ## A task
 
@@ -26,7 +26,7 @@ run = "stages/stage-input.sh"
 root_cause = { type = "enum", enum = ["read-before-write", "write-before-read", "no-op"] }
 evidence_id = { type = "string" }
 
-[verifier]                    # required
+[verifier]                    # required except in the research suite
 entrypoint = "verifier.py"
 ```
 

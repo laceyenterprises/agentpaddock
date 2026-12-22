@@ -6,8 +6,8 @@ import hashlib
 import json
 import re
 
-from gym import outcomes
-from gym.fact_judge import FactJudgeRequest, eligible_judges, judge_once
+from gym import grader, outcomes
+from gym.fact_judge import FactJudgeRequest, eligible_judges, judge_research
 
 PROFILE = "metered-web"
 VERSION = 1
@@ -16,17 +16,33 @@ MAX_SOURCE_BYTES = 32768
 MAX_FACTS = 5
 MAX_CLAIMS = 8
 MAX_CLAIM_CHARS = 400
-MAX_JUDGE_CALLS = 2 * (MAX_FACTS + MAX_CLAIMS)
+MAX_JUDGE_CALLS = 2 * 2 * (MAX_FACTS + MAX_CLAIMS)
 PUBLIC_URL = re.compile(
     r"https://raw\.githubusercontent\.com/[\w.-]+/[\w.-]+/[0-9a-f]{40}/[\w.-]+(?:/[\w.-]+)*",
     re.ASCII,
 )
 
 
-def _read(path, limit=MAX_SOURCE_BYTES):
-    with path.open("rb") as stream:
-        data = stream.read(limit + 1)
-    if len(data) > limit:
+def _read(task, name, *, private=False):
+    root = task.task_dir
+    path = root / name
+    verifiers = grader._VERIFIER_FILES.get() if private else None
+    public_inputs = grader._TASK_INPUTS.get() if not private else None
+    if verifiers is not None:
+        data = verifiers[path]
+        if isinstance(data, Exception):
+            raise data
+    else:
+        if public_inputs is not None:
+            entries = public_inputs[root]
+            if isinstance(entries, Exception):
+                raise ValueError("research task inputs were not pinned") from entries
+            _, path = entries[name]
+            if path is None:
+                raise ValueError("research input must be a file")
+        with path.open("rb") as stream:
+            data = stream.read(MAX_SOURCE_BYTES + 1)
+    if len(data) > MAX_SOURCE_BYTES:
         raise ValueError("research input exceeds its byte cap")
     return data
 
@@ -35,8 +51,7 @@ def snapshots(task):
     """Return hash-verified immutable public snapshots bound to the task."""
     if task.task_dir is None or task.research is None:
         raise ValueError("research task inputs unavailable")
-    root = task.task_dir
-    sources = json.loads(_read(root / task.research["sources"]))
+    sources = json.loads(_read(task, task.research["sources"]))
     if not isinstance(sources, list) or not 1 <= len(sources) <= MAX_SOURCES:
         raise ValueError("invalid research source count")
     result = {}
@@ -50,7 +65,7 @@ def snapshots(task):
             or not re.fullmatch(r"[0-9a-f]{64}", sha)
         ):
             raise ValueError("invalid research source provenance")
-        content = _read(root / filename)
+        content = _read(task, filename)
         if not content.strip() or hashlib.sha256(content).hexdigest() != sha:
             raise ValueError("research snapshot unavailable or changed")
         result[url] = (sha, content.decode("utf-8"))
@@ -59,9 +74,8 @@ def snapshots(task):
 
 def inputs(task):
     sources = snapshots(task)
-    root = task.task_dir
-    rubric = json.loads(_read(root / task.research["rubric"]))
-    oracle = json.loads(_read(root / task.research["oracle"]))
+    rubric = json.loads(_read(task, task.research["rubric"], private=True))
+    oracle = json.loads(_read(task, task.research["oracle"], private=True))
     if (
         not isinstance(rubric, dict)
         or not isinstance(oracle, dict)
@@ -109,7 +123,7 @@ def grade(task, answer, judges, web):
         or web.get("requests") != len(sources)
     ):
         return outcomes.ERROR, "research_live_sources_unavailable", evidence
-    evidence["publicSources"] = True
+    evidence["publicSources"] = web is not None
     claims = answer["claims"]
     if len(claims) > MAX_CLAIMS or any(
         not 1 <= len(claim["text"].strip()) <= MAX_CLAIM_CHARS
@@ -139,40 +153,40 @@ def grade(task, answer, judges, web):
         else None
         for index, claim in enumerate(claims)
     ]
-    document = "\n".join(claim["text"] for claim in claims)
-    fact_requests = [
-        FactJudgeRequest(
-            "research",
-            VERSION,
-            f"fact-{index}",
-            oracle[fact]["text"],
-            document,
-            research=True,
-        )
-        for index, fact in enumerate(rubric)
-    ]
     for judge in (first, second):
         usage = []
+        failure = None
 
         def check(request):
-            evidence["judgeCalls"] += 1
-            label, quote, tokens = judge_once(judge, request)
-            usage.append(tokens)
-            return label, quote
+            nonlocal failure
+            label, attempts, failure = judge_research(judge, request)
+            evidence["judgeCalls"] += len(attempts)
+            usage.extend(attempts)
+            return label
 
-        labels = [
-            check(request)[0] if request is not None else False for request in requests
-        ]
-        supported = [
-            " ".join(claim["text"].split())
-            for claim, label in zip(claims, labels)
-            if label is True
-        ]
+        labels = []
+        for request in requests:
+            labels.append(check(request) if request is not None else False)
+            if failure:
+                break
+        document = "\n".join(
+            claim["text"] for claim, label in zip(claims, labels) if label is True
+        )
         facts = []
-        for request in fact_requests:
-            label, quote = check(request) if document else (False, "")
-            facts.append(label and any(quote in claim for claim in supported))
-        valid = None not in labels and None not in facts
+        if not failure:
+            for index, fact in enumerate(rubric):
+                request = FactJudgeRequest(
+                    "research",
+                    VERSION,
+                    f"fact-{index}",
+                    oracle[fact]["text"],
+                    document,
+                    research=True,
+                )
+                facts.append(check(request) if document else False)
+                if failure:
+                    break
+        valid = failure is None
         recalled = sum(weight for weight, label in zip(rubric.values(), facts) if label)
         unsupported = labels.count(False)
         passed = (
@@ -196,10 +210,10 @@ def grade(task, answer, judges, web):
                 "modelUsage": usage,
             }
         )
+        if failure:
+            return outcomes.ERROR, failure, evidence
+        evidence["distinctJudgeVendors"] += 1
     a, b = evidence["judges"]
-    evidence["distinctJudgeVendors"] = sum(j["valid"] for j in (a, b))
-    if evidence["distinctJudgeVendors"] != 2:
-        return outcomes.ERROR, "research_judge_unavailable", evidence
     evidence["agreement"] = {
         "verdict": a["passed"] == b["passed"],
         "factLabels": a["factLabels"] == b["factLabels"],

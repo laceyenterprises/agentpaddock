@@ -3,6 +3,10 @@ task_version = 1
 suite = "research"
 title = "Build provenance for a software factory"
 
+[about]
+what = "Write a brief explaining build provenance and how hosted builds can improve it."
+hard = "Distinguish the requirements at successive levels using the supplied specification excerpt."
+
 [dispatch]
 prompt = "prompt.md"
 

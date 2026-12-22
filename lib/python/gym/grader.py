@@ -780,7 +780,7 @@ def _grade(
     if task.suite == "research" and trajectory.research_web is not None:
         base["execution_provenance"] = {
             **(base["execution_provenance"] or {}),
-            "researchWebRequests": trajectory.research_web["requests"],
+            "researchWebRequests": trajectory.research_web.get("requests"),
         }
 
     # 1. agent_error — the run never produced a clean terminal state AND the
@@ -836,12 +836,6 @@ def _grade(
         return Cell(outcome=outcomes.FORMAT_FAILED, reason=format_reason, **base)
 
     if task.suite == "research":
-        if not clean_completion(trajectory):
-            return Cell(
-                outcome=outcomes.AGENT_ERROR,
-                reason="research_solver_incomplete",
-                **base,
-            )
         from gym import research
 
         judge_config = _FACT_JUDGES.get() or _load_fact_judges()

@@ -283,44 +283,6 @@ def parse_task_dict(data: dict[str, Any], *, task_dir: Path | None = None) -> Ta
         _parse_field_spec(name, spec) for name, spec in raw_schema.items()
     )
 
-    research = data.get("research")
-    if data.get("suite") == "research":
-        if research != {
-            "profile": "metered-web",
-            "sources": "sources.json",
-            "rubric": "hidden/rubric.json",
-            "oracle": "hidden/oracle.json",
-        }:
-            raise TaskSchemaError(
-                "research tasks must declare their profile, sources, rubric and oracle"
-            )
-        if result_schema != (
-            FieldSpec(
-                "claims",
-                "list",
-                items=(
-                    FieldSpec("text", "string"),
-                    FieldSpec("citation_url", "string"),
-                ),
-                max_items=8,
-            ),
-        ):
-            raise TaskSchemaError(
-                "research tasks must declare the bounded claims deliverable"
-            )
-    elif research is not None:
-        raise TaskSchemaError("research metadata requires the research suite")
-
-    if research is None and "verifier" not in data:
-        raise TaskSchemaError("task.toml: '[verifier]' table is required")
-    raw_verifier = _require_mapping(data.get("verifier", {}), where="verifier")
-    _reject_unknown(raw_verifier, _VERIFIER_KEYS, where="verifier")
-    entrypoint = raw_verifier.get("entrypoint", "verifier.py")
-    if research is not None and "verifier" in data:
-        raise TaskSchemaError("research tasks use the built-in research grader")
-    if not isinstance(entrypoint, str) or not entrypoint:
-        raise TaskSchemaError("verifier.entrypoint must be a non-empty string")
-
     suite = data.get("suite")
     if suite is not None and suite not in SUITES:
         raise TaskSchemaError(
@@ -469,6 +431,44 @@ def parse_task_dict(data: dict[str, Any], *, task_dir: Path | None = None) -> Ta
             raise TaskSchemaError(
                 "regression_test.timeout_seconds must be an integer from 1 to 60"
             )
+
+    research = data.get("research")
+    if suite == "research":
+        if research != {
+            "profile": "metered-web",
+            "sources": "sources.json",
+            "rubric": "hidden/rubric.json",
+            "oracle": "hidden/oracle.json",
+        }:
+            raise TaskSchemaError(
+                "research tasks must declare their profile, sources, rubric and oracle"
+            )
+        if result_schema != (
+            FieldSpec(
+                "claims",
+                "list",
+                items=(
+                    FieldSpec("text", "string"),
+                    FieldSpec("citation_url", "string"),
+                ),
+                max_items=8,
+            ),
+        ):
+            raise TaskSchemaError(
+                "research tasks must declare the bounded claims deliverable"
+            )
+    elif research is not None:
+        raise TaskSchemaError("research metadata requires the research suite")
+
+    if research is None and "verifier" not in data:
+        raise TaskSchemaError("task.toml: '[verifier]' table is required")
+    raw_verifier = _require_mapping(data.get("verifier", {}), where="verifier")
+    _reject_unknown(raw_verifier, _VERIFIER_KEYS, where="verifier")
+    entrypoint = raw_verifier.get("entrypoint", "verifier.py")
+    if research is not None and "verifier" in data:
+        raise TaskSchemaError("research tasks use the built-in research grader")
+    if not isinstance(entrypoint, str) or not entrypoint:
+        raise TaskSchemaError("verifier.entrypoint must be a non-empty string")
 
     required_commands = data.get("required_large_output_commands", [])
     if "required_large_output_commands" in data:

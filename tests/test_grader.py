@@ -454,11 +454,11 @@ def test_public_research_replay(monkeypatch, second_fact, uncited, expected):
     monkeypatch.setattr(
         grader, "_load_fact_judges", lambda: grader._FactJudgeConfig((Judge("one"), Judge("two")))
     )
-    cell = grade(task, Trajectory("succeeded", {"claims": claims}, launch_request_id="solver-id"))
+    cell = grade(task, Trajectory("failed", {"claims": claims}, launch_request_id="solver-id"))
     evidence = cell.execution_provenance["researchGrade"]
     assert cell.outcome == expected
     assert evidence["profile"] == "snapshot-replay"
-    assert evidence["publicSources"] is True and evidence["distinctJudgeVendors"] == 2
+    assert evidence["publicSources"] is False and evidence["distinctJudgeVendors"] == 2
     assert evidence["judgeCalls"] == sum(map(len, requests.values())) <= research.MAX_JUDGE_CALLS
     assert requests["one"] == requests["two"]
     if uncited == 1:
@@ -484,3 +484,93 @@ def test_research_unavailable_source_never_calls_judges(tmp_path):
     verdict, reason, evidence = research.grade(task, {"claims": []}, [object(), object()], None)
     assert (verdict, reason) == ("error", "research_snapshots_or_oracle_unavailable")
     assert evidence["judgeCalls"] == 0 and evidence["publicSources"] is False
+
+
+@pytest.mark.parametrize("scenario", ["pinned", "retry", "short_quote"])
+def test_research_split_fact(tmp_path, monkeypatch, scenario):
+    import shutil
+
+    from gym import fact_judge, grader, research
+
+    source_dir = TASKS_DIR / "research-factory-build-provenance"
+    root = tmp_path / source_dir.name
+    shutil.copytree(source_dir, root)
+    task = load_task(root)
+    sources, _, oracle = research.inputs(task)
+    url = next(iter(sources))
+    first, *remaining = oracle.values()
+    parts = ["Provenance names the builder.", "It describes the process and inputs."]
+    claims = [{"text": text, "citation_url": url} for text in parts]
+    claims.extend({"text": fact["text"], "citation_url": url} for fact in remaining)
+    calls = []
+
+    class Judge:
+        def __init__(self, vendor):
+            self.vendor = self.judge_id = vendor
+
+        def judge(self, request):
+            calls.append(request)
+            if scenario == "retry" and len(calls) == 1:
+                raise ConnectionError
+            if request.fact.startswith("claim-"):
+                quote = (
+                    "(none)"
+                    if scenario == "short_quote"
+                    else next(
+                        fact["quote"]
+                        for fact in oracle.values()
+                        if fact["text"] == request.statement
+                        or request.statement in parts
+                    )
+                )
+            else:
+                quote = (
+                    "\n".join(parts)
+                    if request.statement == first["text"]
+                    else request.statement
+                )
+            return fact_judge.FactJudgeVerdict(
+                self.judge_id, self.vendor, True, quote, ""
+            )
+
+    monkeypatch.setattr(fact_judge, "_JUDGE_RETRY_DELAY_SECONDS", 0)
+    with grader.pinned_run_files([task]):
+        if scenario == "pinned":
+            for name in (
+                "hidden/rubric.json",
+                "hidden/oracle.json",
+                "sources.json",
+                "sources/reference.md",
+            ):
+                (root / name).write_text("changed")
+        web = (
+            {
+                "verified": {url: sha for url, (sha, _) in sources.items()},
+                "requests": len(sources),
+            }
+            if scenario == "pinned"
+            else None
+        )
+        verdict, reason, evidence = research.grade(
+            task, {"claims": claims}, [Judge("one"), Judge("two")], web
+        )
+    assert evidence["judgeCalls"] == len(calls)
+    assert evidence["publicSources"] is (scenario == "pinned")
+    assert "12 to 600 characters" in fact_judge.build_judge_prompt(calls[0])
+    if scenario == "short_quote":
+        assert (verdict, reason, len(calls)) == (
+            "error",
+            "research_judge_quote_rejected",
+            1,
+        )
+    else:
+        assert (verdict, reason) == ("passed", None)
+        assert len(calls) == 2 * (len(claims) + len(oracle)) + (scenario == "retry")
+        assert all(judge["recall"] == 1 for judge in evidence["judges"])
+
+
+def test_research_partial_web_metadata():
+    task = load_task(TASKS_DIR / "research-factory-build-provenance")
+    cell = grade(task, Trajectory("succeeded", {"claims": []}, research_web={}))
+    assert (cell.outcome, cell.reason) == ("error", "research_live_sources_unavailable")
+    assert cell.execution_provenance["researchGrade"]["publicSources"] is False
