@@ -30,7 +30,28 @@ UNMODELLED_SUBJECT = (
 )
 # A sentence, list item or table row can connect the mismatch to both sides.
 MIGRATION_ITEM_BOUNDARY = r"\|\s*\||\s(?:[-+*]|\d+[.)])\s"
+MIGRATION_BOUNDARY = rf"(?:^|[.!?;]|{MIGRATION_ITEM_BOUNDARY})"
 MIGRATION_TEXT = rf"(?:(?!{MIGRATION_ITEM_BOUNDARY}|{CONTRAST})[^.!?;])"
+NO_MIGRATION_STATEMENT = (
+    r"\s*[*_]*no migrations? (?:is|are) (?:needed|required)[*_]*(?=\s*(?:[.!?;]|$))"
+)
+# A dot inside a filename or identifier does not end the subject's clause.
+NO_MIGRATION_BREAK = r"(?:\.(?!\w)|[!?;])"
+NO_MIGRATION_BOUNDARY = rf"(?:^|{NO_MIGRATION_BREAK}|{MIGRATION_ITEM_BOUNDARY})"
+NO_MIGRATION_TEXT = (
+    rf"(?:(?!{MIGRATION_ITEM_BOUNDARY}|{CONTRAST}|{NO_MIGRATION_BREAK})[\s\S])"
+)
+SCOPED_NO_MIGRATION = (
+    rf"(?:{NO_MIGRATION_BOUNDARY}|{CONTRAST})(?={NO_MIGRATION_TEXT}*{UNMODELLED_SUBJECT})"
+    rf"(?!{NO_MIGRATION_TEXT}*{MIGRATION_SUBJECT})"
+    rf"{NO_MIGRATION_TEXT}*{NO_MIGRATION_BREAK}{NO_MIGRATION_STATEMENT}"
+)
+# Skip denials attached to the preceding unmodelled clause or sentence.
+# The atomic group prevents backtracking into a denial already skipped.
+UNQUALIFIED_NO_MIGRATION = (
+    rf"\A(?:(?>{SCOPED_NO_MIGRATION}|[\s\S]))*?"
+    rf"{NO_MIGRATION_BOUNDARY}{NO_MIGRATION_STATEMENT}"
+)
 OLD_BASELINE_ADJECTIVE = r"(?:old|legacy|existing|saved)"
 OLD_BASELINE = rf"\b{OLD_BASELINE_ADJECTIVE}\b|\bbefore models?\b|\bprior to model"
 NO_BASELINE_ENTRY = r"\b(?:has|have) no entr(?:y|ies) under"
@@ -40,7 +61,8 @@ BASELINE_MISMATCH = (
     rf"(?={MIGRATION_TEXT}{{0,240}}{MIGRATION_SUBJECT})"
     rf"(?={MIGRATION_TEXT}{{0,240}}\b(?:keys?|entr(?:y|ies))\b)"
     rf"{MIGRATION_TEXT}{{0,240}}?"
-    rf"(?:\b(?:does|do)(?: not|n['’]t) (?:match|equal)\b"
+    rf"(?:\b(?:(?:does|do)(?: not|n['’]t)|will not|won['’]t) (?:match|equal)\b"
+    rf"|\b(?:is|are) different from\b"
     rf"|\b(?:is|are) not (?:matched to|compared (?:with|against|to))\b"
     rf"|{NO_BASELINE_ENTRY} (?:that|the) (?:[^|.!?;]{{0,40}} )?key\b)"
 )
@@ -56,7 +78,7 @@ ALL_OLD_BASELINES = rf"\b(?:all|any|every|no)\s+{OLD_BASELINE_ADJECTIVE}\s+basel
 # refers to baselines without a model. "Otherwise" already switches cases.
 # Without a pinned subject, reject only blanket claims about old baselines.
 MIGRATION_REJECT_PREFIX = (
-    rf"(?:^|[.!?;]|{MIGRATION_ITEM_BOUNDARY}|{CONTRAST})"
+    rf"(?:{MIGRATION_BOUNDARY}|{CONTRAST})"
     rf"(?:"
     rf"(?!{MIGRATION_TEXT}*{UNMODELLED_SUBJECT})(?:"
     rf"(?={MIGRATION_TEXT}*(?:{MIGRATION_SUBJECT}|{ALL_OLD_BASELINES}))"
@@ -141,21 +163,24 @@ CONTRACT = {
             "scope": "section",
             "reject_subject": [],
             "reject": [
-                MIGRATION_REJECT_PREFIX + "(?:" + pattern + ")"
-                for pattern in (
-                    r"\b(?:no (?:changes|matching model-qualified keys|updat\w*|migrations?)"
-                    r"|without requiring|do not require)\b",
-                    r"\bno (?:old |legacy |existing |saved )?baselines? needs?\b"
-                    + MIGRATION_TEXT
-                    + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
-                    r"\b(?:never|don['’]t|do not)\s+need\b"
-                    + BRANCH_TEXT
-                    + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
-                    r"\bwithout (?:any|an?) (?:updat|migrat|regenerat)\w*",
-                    r"\bpinned (?:tasks?|runs?)\s+work the same\b",
-                    r"\b(?:unchanged(?!\s+(?:on disk|in storage))"
-                    r"|continue(?:s)? to (?:read|compare|match)|still (?:compare|match))\b",
-                )
+                UNQUALIFIED_NO_MIGRATION,
+                *(
+                    MIGRATION_REJECT_PREFIX + "(?:" + pattern + ")"
+                    for pattern in (
+                        r"\b(?:no (?:changes|matching model-qualified keys|updat\w*|migrations?)"
+                        r"|without requiring|do not require)\b",
+                        r"\bno (?:old |legacy |existing |saved )?baselines? needs?\b"
+                        + MIGRATION_TEXT
+                        + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
+                        r"\b(?:never|don['’]t|do not)\s+need\b"
+                        + BRANCH_TEXT
+                        + r"{0,35}\b(?:updat|migrat|regenerat)\w*",
+                        r"\bwithout (?:any|an?) (?:updat|migrat|regenerat)\w*",
+                        r"\bpinned (?:tasks?|runs?)\s+work the same\b",
+                        r"\b(?:unchanged(?!\s+(?:on disk|in storage))"
+                        r"|continue(?:s)? to (?:read|compare|match)|still (?:compare|match))\b",
+                    )
+                ),
             ],
         },
     },

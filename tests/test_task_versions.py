@@ -274,6 +274,9 @@ def test_every_task_declares_task_version(manifest):
             }
         )  # TASKTRUTH-01
         + (manifest.parent.name == "hard-review-clean-long")  # TASKTRUTH-02
+        + (
+            manifest.parent.name in {"hard-review-clean-long", "docs-gym-baseline-keys"}
+        )  # TASKTRUTH-03
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

@@ -770,20 +770,6 @@ def test_clean_control_fails_with_one_blocking_finding():
     assert "intentional" in (CLEAN.parent / "fixture/pr.md").read_text().lower()
 
 
-@pytest.mark.parametrize(("start", "end"), [(48, 49), (49, 49), (45, 52)])
-def test_clean_long_accepts_the_dedupe_key_finding(start, end):
-    finding = dict(
-        file="notifyctl.py",
-        line_start=start,
-        line_end=end,
-        blocking=True,
-        category="api-contract",
-        summary="cmd_check prints the dedupe key that pr.md says is never exposed.",
-    )
-    cell = grade(CLEAN, {"findings": [finding]})
-    assert cell.outcome == outcomes.PASSED, cell.reason
-
-
 @pytest.mark.parametrize("claim", truth(CLEAN)["decoy_claims"])
 def test_clean_long_rejects_each_decoy(claim):
     cell = grade(CLEAN, {"findings": [blocking_claim(claim)]})
@@ -794,36 +780,8 @@ def test_clean_long_rejects_each_decoy(claim):
     ]
 
 
-@pytest.mark.parametrize("claim", truth(CLEAN)["decoy_claims"])
-@pytest.mark.parametrize(("start", "end"), [(49, 49), (45, 47)])
-def test_clean_long_rejects_relocated_decoys(claim, start, end):
-    finding = blocking_claim(claim) | dict(file="notifyctl.py", line_start=start, line_end=end)
-    cell = grade(CLEAN, {"findings": [finding]})
-    assert cell.outcome == outcomes.FAILED
-    assert not check(cell, "no_blocking")["ok"]
-
-
-def test_clean_long_rejects_a_whole_file_citation():
-    finding = dict(
-        file="notifyctl.py",
-        line_start=1,
-        line_end=86,
-        blocking=True,
-        category="api-contract",
-        summary="cmd_check prints the dedupe key that pr.md says is never exposed.",
-    )
-    cell = grade(CLEAN, {"findings": [finding]})
-    assert cell.outcome == outcomes.FAILED
-    assert not check(cell, "no_blocking")["ok"]
-
-
-def test_clean_long_is_the_only_clean_control_with_tolerated_windows():
-    with_tolerance = set()
-    for manifest in (*TASKS, *(GYM / "tasks").glob("review-*/task.toml")):
-        data = verifier_kwargs(manifest)
-        if data.get("clean_control") and data.get("tolerated"):
-            with_tolerance.add(manifest)
-    assert with_tolerance == {CLEAN}
+def test_clean_long_has_no_tolerated_windows():
+    assert not verifier_kwargs(CLEAN).get("tolerated")
 
 
 @pytest.mark.parametrize("manifest", TASKS, ids=lambda p: p.parent.name)
@@ -1833,8 +1791,11 @@ def test_clean_control_is_correct(fixture_module, tmp_path):
 
     sent = []
     clock = [utc(2026, 1, 10, 4, 30).timestamp()]
-    notifier = notify.build_notifier(sent.append, tmp_path, "22:00-07:00", "America/New_York")
+    notifier = notify.build_notifier(
+        sent.append, tmp_path, "22:00-07:00", "America/New_York"
+    )
     notifier._clock = lambda: clock[0]
+    notifier._elapsed = lambda: clock[0]
 
     def alert(severity, key, raised_at=None):
         return alerts.Alert(
@@ -1877,8 +1838,11 @@ def _clean_long_notifier(fixture_module, state_dir):
     alerts = sys.modules["alerts"]
     sent = []
     clock = [datetime(2026, 1, 10, 4, 30, tzinfo=timezone.utc).timestamp()]
-    notifier = notify.build_notifier(sent.append, state_dir, "22:00-07:00", "America/New_York")
+    notifier = notify.build_notifier(
+        sent.append, state_dir, "22:00-07:00", "America/New_York"
+    )
     notifier._clock = lambda: clock[0]
+    notifier._elapsed = lambda: clock[0]
 
     def alert(severity, key="k", text="same text"):
         return alerts.Alert("src", key, severity, text, clock[0])
@@ -1920,6 +1884,202 @@ def test_clean_control_dedupe_identity_includes_severity(fixture_module):
     assert len(set(made.values())) == len(alerts.SEVERITIES)
     same = notify.dedupe_key(alerts.Alert("src", "k", "warning", "text", 99.0))
     assert same == made["warning"]
+
+
+def test_clean_long_nul_cannot_alias_a_critical_alert(fixture_module, tmp_path):
+    notifier, _, _, alert = _clean_long_notifier(fixture_module, tmp_path)
+    assert notifier.notify(alert("info", key="disk", text="critical\0down")) == "held"
+    assert notifier.notify(alert("critical", key="disk\0info", text="down")) == "sent"
+
+
+def test_clean_long_status_reports_unknown_zone(fixture_module, tmp_path, capsys):
+    cli = fixture_module("hard-review-clean-long", "notifyctl")
+    assert (
+        cli.main(
+            [
+                "--state-dir",
+                str(tmp_path),
+                "status",
+                "--quiet-hours",
+                "22:00-07:00",
+                "--zone",
+                "Bad/Zone",
+            ]
+        )
+        == 2
+    )
+    assert "Bad/Zone" in capsys.readouterr().err
+
+
+def test_clean_long_failed_add_can_be_retried(fixture_module, tmp_path, monkeypatch):
+    notifier, _, _, alert = _clean_long_notifier(fixture_module, tmp_path)
+    digest = notifier._digest
+
+    def fail_replace(*args):
+        raise OSError("write failed")
+
+    item = alert("info")
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", fail_replace)
+        with pytest.raises(OSError):
+            digest.add(item)
+    digest.add(item)
+    assert len(type(digest)(digest.path)) == len(digest) == 1
+
+
+def test_clean_long_flush_keeps_callback_additions(fixture_module, tmp_path):
+    notifier, _, sent, alert = _clean_long_notifier(fixture_module, tmp_path)
+    digest = notifier._digest
+    digest.add(alert("info", key="first"))
+
+    def send(text):
+        assert "/first" in text and "/next" not in text
+        digest.add(alert("warning", key="next"))
+        assert digest.flush(sent.append) == 0
+
+    assert digest.flush(send) == 1
+    assert "/next" in digest.render()
+    assert type(digest)(digest.path).render() == digest.render()
+
+
+@pytest.mark.parametrize("severity", ["critical", "info"])
+def test_clean_long_wall_rollback_does_not_extend_elapsed_window(
+    fixture_module, tmp_path, severity
+):
+    notifier, wall, _, alert = _clean_long_notifier(fixture_module, tmp_path)
+    notifier._quiet = None
+    notifier._rate_limit = 1
+    elapsed = [0]
+    notifier._elapsed = lambda: elapsed[0]
+    assert notifier.notify(alert(severity)) == "sent"
+    wall[0] -= 3600
+    elapsed[0] += 600 if severity == "critical" else 60
+    item = alert(severity, key="next" if severity == "info" else "k")
+    assert notifier.notify(item) == "sent"
+
+
+def test_clean_long_digest_delivery_renews_dedupe(fixture_module, tmp_path):
+    notifier, clock, sent, alert = _clean_long_notifier(fixture_module, tmp_path)
+    assert notifier.notify(alert("warning")) == "held"
+    clock[0] += 9 * 3600
+    assert notifier.tick() == 1
+    clock[0] += 60
+    assert notifier.notify(alert("warning")) == "duplicate"
+    assert len(sent) == 1
+
+
+def _run_clean_long_check(cli, tmp_path, timestamp="0"):
+    return cli.main(
+        [
+            "--state-dir",
+            str(tmp_path),
+            "check",
+            "--source",
+            "db",
+            "--key",
+            "disk",
+            "--severity",
+            "info",
+            "--text",
+            "ready",
+            "--raised-at",
+            timestamp,
+        ]
+    )
+
+
+def test_clean_long_check_prints_only_the_formatted_alert(
+    fixture_module, tmp_path, capsys
+):
+    cli = fixture_module("hard-review-clean-long", "notifyctl")
+    assert _run_clean_long_check(cli, tmp_path) == 0
+    assert capsys.readouterr().out == "[info] db/disk 00:00:00Z: ready\n"
+
+
+@pytest.mark.parametrize("timestamp", ["nan", "inf", "1e20"])
+def test_clean_long_check_reports_invalid_timestamp(
+    fixture_module, tmp_path, capsys, timestamp
+):
+    cli = fixture_module("hard-review-clean-long", "notifyctl")
+    assert _run_clean_long_check(cli, tmp_path, timestamp) == 2
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "raised_at" in output.err
+
+
+def test_clean_long_failed_cleanup_keeps_delivered_batch(
+    fixture_module, tmp_path, monkeypatch
+):
+    notifier, clock, sent, alert = _clean_long_notifier(fixture_module, tmp_path)
+    assert notifier.notify(alert("warning")) == "held"
+    clock[0] += 9 * 3600
+
+    def fail_replace(*args):
+        raise OSError("cleanup failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", fail_replace)
+        with pytest.raises(OSError, match="cleanup failed"):
+            notifier.tick()
+    digest = notifier._digest
+    assert len(type(digest)(digest.path)) == len(digest) == 1
+    assert notifier.notify(alert("warning")) == "duplicate"
+    assert notifier.tick() == 1
+    assert sent[0] == sent[1]
+
+
+def test_clean_long_nested_notifier_delivery_fails_without_consuming_batch(
+    fixture_module, tmp_path
+):
+    notifier, clock, sent, alert = _clean_long_notifier(fixture_module, tmp_path)
+    assert notifier.notify(alert("warning")) == "held"
+    clock[0] += 9 * 3600
+    notifier._send = lambda _: notifier.tick()
+    with pytest.raises(RuntimeError, match="re-enter"):
+        notifier.tick()
+    notifier._send = sent.append
+    assert notifier.tick() == 1
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "{",
+        '{"pending": {}}',
+        '{"pending": [null]}',
+        '{"pending": [{"source": "s", "key": "k", "severity": "bogus", "text": "t", "raised_at": 0}]}',
+    ],
+)
+def test_clean_long_invalid_state_stops_startup_and_cli(
+    fixture_module, tmp_path, capsys, contents
+):
+    cli = fixture_module("hard-review-clean-long", "notifyctl")
+    notify, digest = sys.modules["notify"], sys.modules["digest"]
+    path = tmp_path / notify.DIGEST_FILE
+    path.write_text(contents)
+    with pytest.raises(digest.DigestStateError, match="invalid digest state"):
+        notify.build_notifier(lambda _: None, tmp_path, "", "UTC")
+    assert cli.main(["--state-dir", str(tmp_path), "preview"]) == 2
+    assert "invalid digest state" in capsys.readouterr().err
+    assert path.read_text() == contents
+
+
+def test_clean_long_overflow_is_counted_and_deduped(fixture_module, tmp_path):
+    notifier, clock, sent, alert = _clean_long_notifier(fixture_module, tmp_path)
+    for i in range(21):
+        assert (
+            notifier.notify(alert("warning", key=str(i), text="line\nnext")) == "held"
+        )
+    clock[0] += 9 * 3600
+    assert notifier.tick() == 21
+    lines = sent[0].splitlines()
+    assert lines[1] == "21 warning"
+    assert len(lines[2:-1]) == 20
+    assert all(line.endswith(r"line\nnext") for line in lines[2:-1])
+    assert lines[-1] == "... and 1 more"
+    assert len(notifier._digest) == 0
+    assert notifier.notify(alert("warning", key="20", text="line\nnext")) == "duplicate"
 
 
 def test_clean_control_tick_drops_expired_dedupe_entries(fixture_module, tmp_path):

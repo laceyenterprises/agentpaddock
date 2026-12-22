@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from alerts import SEVERITIES, Alert, AlertError, format_alert
-from digest import Digest
-from notify import DIGEST_FILE, dedupe_key
+from digest import Digest, DigestStateError
+from notify import DIGEST_FILE
 from quiet_hours import QuietHours, QuietHoursError
 
 
@@ -39,24 +39,23 @@ def cmd_preview(args: argparse.Namespace) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    """Validate an alert and print how it would be formatted and deduplicated."""
-    try:
-        alert = Alert(args.source, args.key, args.severity, args.text, args.raised_at)
-    except AlertError as error:
-        print(f"notifyctl: {error}", file=sys.stderr)
-        return 2
+    """Validate an alert and print how it would be formatted."""
+    alert = Alert(args.source, args.key, args.severity, args.text, args.raised_at)
     print(format_alert(alert))
-    print(f"dedupe key {dedupe_key(alert)}")
     return 0
 
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="notifyctl")
-    root.add_argument("--state-dir", type=Path, required=True, help="notifier state directory")
+    root.add_argument(
+        "--state-dir", type=Path, required=True, help="notifier state directory"
+    )
     commands = root.add_subparsers(dest="command", required=True)
 
     status = commands.add_parser("status", help="quiet hours and held-alert count")
-    status.add_argument("--quiet-hours", default="", help="HH:MM-HH:MM, empty to disable")
+    status.add_argument(
+        "--quiet-hours", default="", help="HH:MM-HH:MM, empty to disable"
+    )
     status.add_argument("--zone", default="UTC", help="IANA time zone for quiet hours")
     status.set_defaults(handler=cmd_status)
 
@@ -77,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     try:
         return args.handler(args)
-    except QuietHoursError as error:
+    except (AlertError, DigestStateError, QuietHoursError, OSError) as error:
         print(f"notifyctl: {error}", file=sys.stderr)
         return 2
 

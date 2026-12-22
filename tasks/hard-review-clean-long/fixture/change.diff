@@ -2,7 +2,7 @@ diff --git a/alerts.py b/alerts.py
 new file mode 100644
 --- /dev/null
 +++ b/alerts.py
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,78 @@
 +"""Alert records shared by the notifier and the quiet-hours digest."""
 +
 +from __future__ import annotations
@@ -28,10 +28,27 @@ new file mode 100644
 +    raised_at: float
 +
 +    def __post_init__(self) -> None:
++        for value in (self.source, self.key, self.severity, self.text):
++            if not isinstance(value, str):
++                raise AlertError("alert fields must be strings")
++            try:
++                value.encode("utf-8")
++            except UnicodeEncodeError as error:
++                raise AlertError("alert fields must be valid Unicode") from error
 +        if self.severity not in SEVERITIES:
 +            raise AlertError(f"unknown severity {self.severity!r}")
 +        if not self.source or not self.key:
 +            raise AlertError("alerts need a source and a key")
++        if isinstance(self.raised_at, bool) or not isinstance(
++            self.raised_at, (int, float)
++        ):
++            raise AlertError("raised_at must be a numeric timestamp")
++        try:
++            time.gmtime(self.raised_at)
++        except (OverflowError, OSError, ValueError) as error:
++            raise AlertError(
++                "raised_at must be a representable UTC timestamp"
++            ) from error
 +
 +    @property
 +    def critical(self) -> bool:
@@ -47,24 +64,28 @@ new file mode 100644
 +        }
 +
 +    @classmethod
-+    def from_record(cls, record: dict[str, object]) -> Alert:
-+        return cls(
-+            source=str(record["source"]),
-+            key=str(record["key"]),
-+            severity=str(record["severity"]),
-+            text=str(record["text"]),
-+            raised_at=float(record["raised_at"]),
-+        )
++    def from_record(cls, record: dict) -> Alert:
++        return cls(**record)
++
++
++def alert_body(alert: Alert) -> tuple[str, str]:
++    """Render the location and text without control characters or embedded line breaks."""
++    source, key, text = (
++        "".join(c if c.isprintable() and c != "\\" else repr(c)[1:-1] for c in field)
++        for field in (alert.source, alert.key, alert.text)
++    )
++    return f"{source}/{key}", text
 +
 +
 +def format_alert(alert: Alert) -> str:
 +    stamp = time.strftime("%H:%M:%S", time.gmtime(alert.raised_at))
-+    return f"[{alert.severity}] {alert.source}/{alert.key} {stamp}Z: {alert.text}"
++    location, text = alert_body(alert)
++    return f"[{alert.severity}] {location} {stamp}Z: {text}"
 diff --git a/digest.py b/digest.py
 new file mode 100644
 --- /dev/null
 +++ b/digest.py
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,113 @@
 +"""The quiet-hours digest: alerts held back for one summary message."""
 +
 +from __future__ import annotations
@@ -77,10 +98,14 @@ new file mode 100644
 +from collections.abc import Callable
 +from pathlib import Path
 +
-+from alerts import SEVERITIES, SEVERITY_RANK, Alert
++from alerts import SEVERITIES, SEVERITY_RANK, Alert, alert_body
 +
 +# The digest lists at most this many alerts; the rest are counted.
 +MAX_LISTED = 20
++
++
++class DigestStateError(ValueError):
++    """The saved digest cannot be decoded."""
 +
 +
 +class Digest:
@@ -94,24 +119,31 @@ new file mode 100644
 +    def __init__(self, path: Path) -> None:
 +        self.path = path
 +        self._pending: list[Alert] = self._load()
++        self._flushing = False
 +
 +    def __len__(self) -> int:
 +        return len(self._pending)
 +
 +    def _load(self) -> list[Alert]:
 +        try:
-+            state = json.loads(self.path.read_text())
++            pending = json.loads(self.path.read_text(encoding="utf-8"))["pending"]
++            if not isinstance(pending, list):
++                raise ValueError("pending must be a list")
++            return [Alert.from_record(record) for record in pending]
 +        except FileNotFoundError:
 +            return []
-+        return [Alert.from_record(record) for record in state["pending"]]
++        except (KeyError, TypeError, ValueError, RecursionError) as error:
++            raise DigestStateError(
++                f"invalid digest state in {self.path}: {error}"
++            ) from error
 +
-+    def _save(self) -> None:
++    def _save(self, pending: list[Alert]) -> None:
 +        self.path.parent.mkdir(parents=True, exist_ok=True)
 +        fd, temp = tempfile.mkstemp(dir=self.path.parent, prefix=".digest-")
 +        try:
-+            with os.fdopen(fd, "w") as handle:
++            with os.fdopen(fd, "w", encoding="utf-8") as handle:
 +                json.dump(
-+                    {"pending": [alert.to_record() for alert in self._pending]},
++                    {"pending": [alert.to_record() for alert in pending]},
 +                    handle,
 +                    indent=2,
 +                    sort_keys=True,
@@ -123,10 +155,13 @@ new file mode 100644
 +            with contextlib.suppress(FileNotFoundError):
 +                os.unlink(temp)
 +            raise
++        self._pending = pending
 +
 +    def add(self, alert: Alert) -> None:
-+        self._pending.append(alert)
-+        self._save()
++        self._save([*self._pending, alert])
++
++    def snapshot(self) -> tuple[Alert, ...]:
++        return tuple(self._pending)
 +
 +    def render(self) -> str:
 +        """The digest text: counts by severity, then alerts most severe first, oldest first."""
@@ -144,35 +179,37 @@ new file mode 100644
 +            )
 +        )
 +        for alert in ordered[:MAX_LISTED]:
-+            lines.append(f"- [{alert.severity}] {alert.source}/{alert.key}: {alert.text}")
++            location, text = alert_body(alert)
++            lines.append(f"- [{alert.severity}] {location}: {text}")
 +        hidden = len(ordered) - MAX_LISTED
 +        if hidden > 0:
 +            lines.append(f"... and {hidden} more")
 +        return "\n".join(lines)
 +
 +    def flush(self, send: Callable[[str], None]) -> int:
-+        """Send the digest, then clear it; return how many alerts it held.
-+
-+        The pending list is cleared only after ``send`` returns, so a failed
-+        send keeps every held alert for the next attempt.
-+        """
-+        if not self._pending:
-+            return 0
-+        send(self.render())
++        """Send a snapshot and remove just that prefix after a successful send."""
 +        flushed = len(self._pending)
-+        self._pending = []
-+        self._save()
++        if not flushed or self._flushing:
++            return 0
++        self._flushing = True
++        try:
++            send(self.render())
++            # The sender can queue further alerts on this digest.
++            self._save(self._pending[flushed:])
++        finally:
++            self._flushing = False
 +        return flushed
 diff --git a/notify.py b/notify.py
 --- a/notify.py
 +++ b/notify.py
-@@ -1,78 +1,130 @@
+@@ -1,78 +1,164 @@
 -"""Alert notifications: deliver each alert to the operator as it arrives."""
 +"""Alert notifications: deduplicate, rate-limit, and hold non-critical alerts in quiet hours."""
  
  from __future__ import annotations
  
 +import hashlib
++import json
  import logging
  import time
 +from collections import deque
@@ -190,6 +227,7 @@ diff --git a/notify.py b/notify.py
 +LOGGER = logging.getLogger(__name__)
  
  Send = Callable[[str], None]
++DedupeKey = tuple[str, str, str, str, str]
  
 +# An alert identical to one sent or held within this many seconds is suppressed.
 +DEDUPE_SECONDS = 600
@@ -207,21 +245,24 @@ diff --git a/notify.py b/notify.py
 -    severity: str
 -    text: str
 -    raised_at: float
--
+
 -    def __post_init__(self) -> None:
 -        if self.severity not in SEVERITIES:
 -            raise AlertError(f"unknown severity {self.severity!r}")
 -        if not self.source or not self.key:
 -            raise AlertError("alerts need a source and a key")
- 
+-
 -
 -def format_alert(alert: Alert) -> str:
 -    stamp = time.strftime("%H:%M:%S", time.gmtime(alert.raised_at))
 -    return f"[{alert.severity}] {alert.source}/{alert.key} {stamp}Z: {alert.text}"
-+def dedupe_key(alert: Alert) -> str:
++def dedupe_key(alert: Alert) -> DedupeKey:
 +    """Identity of an alert for deduplication: its source, key, severity and text."""
-+    material = "\0".join((alert.source, alert.key, alert.severity, alert.text))
-+    return hashlib.sha1(material.encode()).hexdigest()
++    fields = (alert.source, alert.key, alert.severity, alert.text)
++    fingerprint = hashlib.sha1(
++        json.dumps(fields).encode(), usedforsecurity=False
++    ).hexdigest()
++    return (fingerprint, *fields)
  
  
  class Notifier:
@@ -230,8 +271,8 @@ diff --git a/notify.py b/notify.py
 -    def __init__(self, send: Send, *, rate_limit_per_minute: int = 20, clock=time.time) -> None:
 +    """Route alerts: send, hold for the quiet-hours digest, suppress or drop.
 +
-+    Critical alerts are always sent at once: quiet hours and the rate limit
-+    never apply to them. Duplicates are suppressed at every severity.
++    Quiet hours and the rate limit never apply to critical alerts.
++    Duplicates are suppressed at every severity.
 +    """
 +
 +    def __init__(
@@ -242,6 +283,7 @@ diff --git a/notify.py b/notify.py
 +        *,
 +        rate_limit_per_minute: int = RATE_LIMIT_PER_MINUTE,
 +        clock: Callable[[], float] = time.time,
++        elapsed: Callable[[], float] = time.monotonic,
 +    ) -> None:
          self._send = send
 +        self._digest = digest
@@ -250,8 +292,10 @@ diff --git a/notify.py b/notify.py
          self._clock = clock
 -        self._window_start = clock()
 -        self._sent_in_window = 0
++        self._elapsed = elapsed
 +        self._sent_at: deque[float] = deque()
-+        self._last_seen: dict[str, float] = {}
++        self._last_seen: dict[DedupeKey, float] = {}
++        self._sending = False
          self.dropped = 0
  
 +    def in_quiet_hours(self, now: float) -> bool:
@@ -259,7 +303,7 @@ diff --git a/notify.py b/notify.py
 +            return False
 +        return self._quiet.contains(datetime.fromtimestamp(now, tz=timezone.utc))
 +
-+    def _duplicate(self, key: str, now: float) -> bool:
++    def _duplicate(self, key: DedupeKey, now: float) -> bool:
 +        last = self._last_seen.get(key)
 +        return last is not None and now - last < DEDUPE_SECONDS
 +
@@ -275,36 +319,57 @@ diff --git a/notify.py b/notify.py
  
      def notify(self, alert: Alert) -> str:
 -        """Deliver ``alert``; return "sent" or "dropped"."""
+-        now = self._clock()
 +        """Route ``alert``; return "sent", "held", "duplicate" or "dropped"."""
-         now = self._clock()
++        self._check_reentry()
++        now = self._elapsed()
 +        key = dedupe_key(alert)
 +        if self._duplicate(key, now):
 +            return "duplicate"
 +        if alert.critical:
 +            self._deliver(alert)
-+            self._last_seen[key] = now
++            self._last_seen[key] = self._elapsed()
 +            return "sent"
-+        if self.in_quiet_hours(now):
++        if self.in_quiet_hours(self._clock()):
 +            self._digest.add(alert)
-+            self._last_seen[key] = now
++            self._last_seen[key] = self._elapsed()
 +            return "held"
          if self._rate_limited(now):
              self.dropped += 1
-             LOGGER.warning("notify.rate_limited source=%s key=%s", alert.source, alert.key)
+-            LOGGER.warning("notify.rate_limited source=%s key=%s", alert.source, alert.key)
++            LOGGER.warning(
++                "notify.rate_limited source=%r key=%r", alert.source, alert.key
++            )
              return "dropped"
 +        self._deliver(alert)
++        now = self._elapsed()
 +        self._sent_at.append(now)
 +        self._last_seen[key] = now
 +        return "sent"
 +
 +    def _deliver(self, alert: Alert) -> None:
          try:
-             self._send(format_alert(alert))
+-            self._send(format_alert(alert))
++            self._send_message(format_alert(alert))
          except Exception:
-             LOGGER.exception("notify.send_failed source=%s key=%s", alert.source, alert.key)
+-            LOGGER.exception("notify.send_failed source=%s key=%s", alert.source, alert.key)
++            LOGGER.exception(
++                "notify.send_failed source=%r key=%r", alert.source, alert.key
++            )
              raise
 -        self._sent_in_window += 1
 -        return "sent"
++
++    def _check_reentry(self) -> None:
++        if self._sending:
++            raise RuntimeError("the sender cannot re-enter notifier delivery")
++
++    def _send_message(self, text: str) -> None:
++        self._sending = True
++        try:
++            self._send(text)
++        finally:
++            self._sending = False
  
      def notify_many(self, alerts: list[Alert]) -> dict[str, int]:
          outcomes: dict[str, int] = {}
@@ -314,17 +379,26 @@ diff --git a/notify.py b/notify.py
          return outcomes
 +
 +    def tick(self) -> int:
-+        """Send the held digest once quiet hours are over; return how many alerts it held."""
++        """Send the held digest outside quiet hours and return its alert count."""
++        self._check_reentry()
 +        self.forget_expired()
-+        now = self._clock()
-+        if self.in_quiet_hours(now) or not len(self._digest):
++        if self.in_quiet_hours(self._clock()) or not len(self._digest):
 +            return 0
-+        return self._digest.flush(self._send)
++        batch = self._digest.snapshot()
++
++        def deliver(text: str) -> None:
++            self._send_message(text)
++            now = self._elapsed()
++            self._last_seen.update((dedupe_key(alert), now) for alert in batch)
++
++        return self._digest.flush(deliver)
 +
 +    def forget_expired(self) -> int:
 +        """Drop dedupe entries older than the dedupe window; return how many were dropped."""
-+        now = self._clock()
-+        expired = [key for key, seen in self._last_seen.items() if now - seen >= DEDUPE_SECONDS]
++        now = self._elapsed()
++        expired = [
++            key for key, seen in self._last_seen.items() if now - seen >= DEDUPE_SECONDS
++        ]
 +        for key in expired:
 +            del self._last_seen[key]
 +        return len(expired)
@@ -332,13 +406,13 @@ diff --git a/notify.py b/notify.py
 +
 +def build_notifier(send: Send, state_dir: Path, window: str, zone: str) -> Notifier:
 +    """Wire a Notifier from operator settings (quiet-hours window and IANA zone)."""
-+    digest = Digest(state_dir / DIGEST_FILE)
-+    return Notifier(send, digest, QuietHours.parse(window, zone))
++    quiet = QuietHours.parse(window, zone)
++    return Notifier(send, Digest(state_dir / DIGEST_FILE), quiet)
 diff --git a/notifyctl.py b/notifyctl.py
 new file mode 100644
 --- /dev/null
 +++ b/notifyctl.py
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,85 @@
 +"""notifyctl: inspect the notifier's quiet hours and held digest."""
 +
 +from __future__ import annotations
@@ -350,8 +424,8 @@ new file mode 100644
 +from pathlib import Path
 +
 +from alerts import SEVERITIES, Alert, AlertError, format_alert
-+from digest import Digest
-+from notify import DIGEST_FILE, dedupe_key
++from digest import Digest, DigestStateError
++from notify import DIGEST_FILE
 +from quiet_hours import QuietHours, QuietHoursError
 +
 +
@@ -380,24 +454,23 @@ new file mode 100644
 +
 +
 +def cmd_check(args: argparse.Namespace) -> int:
-+    """Validate an alert and print how it would be formatted and deduplicated."""
-+    try:
-+        alert = Alert(args.source, args.key, args.severity, args.text, args.raised_at)
-+    except AlertError as error:
-+        print(f"notifyctl: {error}", file=sys.stderr)
-+        return 2
++    """Validate an alert and print how it would be formatted."""
++    alert = Alert(args.source, args.key, args.severity, args.text, args.raised_at)
 +    print(format_alert(alert))
-+    print(f"dedupe key {dedupe_key(alert)}")
 +    return 0
 +
 +
 +def parser() -> argparse.ArgumentParser:
 +    root = argparse.ArgumentParser(prog="notifyctl")
-+    root.add_argument("--state-dir", type=Path, required=True, help="notifier state directory")
++    root.add_argument(
++        "--state-dir", type=Path, required=True, help="notifier state directory"
++    )
 +    commands = root.add_subparsers(dest="command", required=True)
 +
 +    status = commands.add_parser("status", help="quiet hours and held-alert count")
-+    status.add_argument("--quiet-hours", default="", help="HH:MM-HH:MM, empty to disable")
++    status.add_argument(
++        "--quiet-hours", default="", help="HH:MM-HH:MM, empty to disable"
++    )
 +    status.add_argument("--zone", default="UTC", help="IANA time zone for quiet hours")
 +    status.set_defaults(handler=cmd_status)
 +
@@ -418,7 +491,7 @@ new file mode 100644
 +    args = parser().parse_args(argv)
 +    try:
 +        return args.handler(args)
-+    except QuietHoursError as error:
++    except (AlertError, DigestStateError, QuietHoursError, OSError) as error:
 +        print(f"notifyctl: {error}", file=sys.stderr)
 +        return 2
 +
@@ -429,7 +502,7 @@ diff --git a/quiet_hours.py b/quiet_hours.py
 new file mode 100644
 --- /dev/null
 +++ b/quiet_hours.py
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,64 @@
 +"""Quiet hours: a daily local-time window in which only critical alerts are sent."""
 +
 +from __future__ import annotations
@@ -437,7 +510,7 @@ new file mode 100644
 +import re
 +from dataclasses import dataclass
 +from datetime import datetime, time
-+from zoneinfo import ZoneInfo
++from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 +
 +_WINDOW = re.compile(r"^(\d{2}):(\d{2})-(\d{2}):(\d{2})$")
 +
@@ -474,7 +547,10 @@ new file mode 100644
 +        end = _clock(*match.group(3, 4))
 +        if start == end:
 +            raise QuietHoursError("quiet hours start and end must differ")
-+        return cls(start, end, ZoneInfo(zone))
++        try:
++            return cls(start, end, ZoneInfo(zone))
++        except (ValueError, ZoneInfoNotFoundError) as error:
++            raise QuietHoursError(f"invalid quiet-hours zone {zone!r}") from error
 +
 +    def contains(self, moment: datetime) -> bool:
 +        """True when the timezone-aware ``moment`` falls inside the window.
@@ -482,7 +558,7 @@ new file mode 100644
 +        ``moment`` may be in any zone; it is converted to the window's zone
 +        first. A window whose start is later than its end wraps midnight.
 +        """
-+        if moment.tzinfo is None:
++        if moment.utcoffset() is None:
 +            raise QuietHoursError("contains() needs a timezone-aware datetime")
 +        local = moment.astimezone(self.zone).time()
 +        if self.start < self.end:

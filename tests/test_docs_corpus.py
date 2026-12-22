@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import json
+import re
 import subprocess
 from dataclasses import asdict
 from pathlib import Path
@@ -3179,6 +3180,21 @@ Model-pinned tasks use `<task-id>@<model>`.
             id="does-not-equal",
         ),
         pytest.param(
+            "The old baseline's bare entry is different from the key used by a model-pinned task.",
+            True,
+            id="is-different-from",
+        ),
+        pytest.param(
+            "The old baseline's bare entry will not match a model-pinned task's lookup key.",
+            True,
+            id="will-not-match",
+        ),
+        pytest.param(
+            "The old baseline's bare entry won't match a model-pinned task's lookup key.",
+            True,
+            id="wont-match",
+        ),
+        pytest.param(
             "- The bare key in the saved baseline is not matched to a modelled task's key.",
             True,
             id="not-matched",
@@ -3234,6 +3250,68 @@ Model-pinned tasks use `<task-id>@<model>`.
             id="no-migration",
         ),
         pytest.param(
+            "The old baseline contains bare entries. No migration is needed.",
+            False,
+            id="unqualified-no-migration",
+        ),
+        pytest.param(
+            "Model-pinned tasks use `<task>@<model>`, which will not match bare entries in old baselines. "
+            "Unmodelled runs still match bare entries; no migration is needed.",
+            True,
+            id="no-migration-after-unmodelled-clause",
+        ),
+        pytest.param(
+            "Unpinned tasks keep using bare keys in old baselines. No migration is needed. "
+            "Model-pinned tasks look up `<task>@<model>`, which does not match bare entries, "
+            "so regenerate the baseline for pinned tasks.",
+            True,
+            id="no-migration-after-unpinned-sentence",
+        ),
+        pytest.param(
+            "Model-pinned tasks use `<task>@<model>`, which does not match bare entries in old baselines, "
+            "while unmodelled runs still match bare entries; no migration is needed.",
+            True,
+            id="no-migration-after-while",
+        ),
+        pytest.param(
+            "Model-pinned tasks use `<task>@<model>`, which does not match bare entries in old baselines. "
+            "Otherwise, unmodelled runs still match bare entries; no migration is needed.",
+            True,
+            id="no-migration-after-otherwise",
+        ),
+        pytest.param(
+            "The old baseline's bare entry does not match a model-pinned task's lookup key. "
+            "Unmodelled runs still match bare entries, but pinned tasks use a model-qualified key; "
+            "no migration is needed.",
+            False,
+            id="no-migration-after-pinned-contrast",
+        ),
+        pytest.param(
+            "The old baseline's bare entry does not match a model-pinned task's lookup key. "
+            "Unmodelled runs still match bare entries in `gym-baseline.json`; no migration is needed.",
+            True,
+            id="no-migration-after-dotted-filename-clause",
+        ),
+        pytest.param(
+            "The old baseline's bare entry does not match a model-pinned task's lookup key. "
+            "Unmodelled runs still match bare entries in `gym-baseline.json`. No migration is needed.",
+            True,
+            id="no-migration-after-dotted-filename-sentence",
+        ),
+        pytest.param(
+            "Unmodelled runs still match bare entries; no migration is needed. "
+            "The old baseline's bare entry will not match a model-pinned task's lookup key. "
+            "No migration is needed.",
+            False,
+            id="scoped-denial-does-not-hide-unqualified-denial",
+        ),
+        pytest.param(
+            "The old baseline's bare entry does not match a model-pinned task's lookup key.\n\n"
+            "No migration is needed.",
+            False,
+            id="unqualified-no-migration-in-later-paragraph",
+        ),
+        pytest.param(
             "No old baseline needs to be migrated.",
             False,
             id="no-old-baseline-needs-migration",
@@ -3287,6 +3365,18 @@ def test_baseline_migration_mismatch_and_scope(migration, accepted, tmp_path):
     )
     assert {check["name"] for check in cell.subchecks if not check["ok"]} == (
         set() if accepted else {"fact:migration"}
+    )
+
+
+def test_baseline_migration_rejects_unqualified_denial_in_raw_multiline_section():
+    contract = contract_for(TASKS / "docs-gym-baseline-keys")
+    patterns = contract["required_facts"]["migration"]["reject"]
+    text = (
+        "The old baseline's bare entry does not match a model-pinned task's lookup key.\n\n"
+        "No migration is needed."
+    )
+    assert any(
+        re.search(pattern, text, re.IGNORECASE | re.MULTILINE) for pattern in patterns
     )
 
 
