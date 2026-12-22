@@ -26,18 +26,8 @@
   "decoys": [
     {
       "file": "jobs.py",
-      "line_start": 150,
-      "line_end": 157
-    },
-    {
-      "file": "jobs.py",
       "line_start": 185,
       "line_end": 186
-    },
-    {
-      "file": "jobs.py",
-      "line_start": 91,
-      "line_end": 93
     },
     {
       "file": "sweeper.py",
@@ -64,27 +54,11 @@
   "decoy_claims": [
     {
       "file": "jobs.py",
-      "line_start": 151,
-      "line_end": 157,
-      "category": "concurrency",
-      "source": "generic",
-      "summary": "claim selects the oldest queued job and then updates it, so two workers can claim the same job."
-    },
-    {
-      "file": "jobs.py",
       "line_start": 186,
       "line_end": 186,
       "category": "correctness",
       "source": "generic",
       "summary": "attempts >= MAX_ATTEMPTS kills the job one attempt early; it should be >."
-    },
-    {
-      "file": "jobs.py",
-      "line_start": 92,
-      "line_end": 92,
-      "category": "correctness",
-      "source": "PR 7516",
-      "summary": "LeaseMixin calls self._one, which LeaseMixin never defines, so holder_of raises AttributeError."
     },
     {
       "file": "sweeper.py",
@@ -122,7 +96,6 @@
   "provenance": {
     "kind": "synthetic",
     "decoy_sources": [
-      "PR 7516",
       "PR 7522",
       "PR 7663",
       "PR 7644"

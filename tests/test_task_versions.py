@@ -275,6 +275,14 @@ def test_every_task_declares_task_version(manifest):
         + (
             manifest.parent.name in {"docs-gym-baseline-keys", "fix-corrupt-refresh-checkpoint"}
         )  # Baseline prose and checkpoint FileIO compatibility.
+        + (
+            manifest.parent.name
+            in {
+                "hard-review-decoy-job-leases",
+                "hard-review-multi-defect-outbox-v2",
+                "hard-review-multi-defect-tool-calls-v2",
+            }
+        )  # TASKTRUTH-04
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 

@@ -44,7 +44,6 @@ review_checks.record(
         "decoys": [
             {"file": "dispatcher.py", "line_start": 145, "line_end": 147},
             {"file": "dispatcher.py", "line_start": 148, "line_end": 148},
-            {"file": "dispatcher.py", "line_start": 108, "line_end": 112},
             {"file": "store.py", "line_start": 175, "line_end": 185},
             {"file": "store.py", "line_start": 188, "line_end": 193},
         ],

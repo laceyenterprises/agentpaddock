@@ -43,6 +43,8 @@ MULTI_V1 = tuple(p for p in MULTI if p in LEGACY_TASKS and p not in MULTI_V2)
 MULTI_ALL_REQUIRED = (*MULTI_V2, *(p for p in MULTI if p in SYNTHETIC_TASKS))
 DECOY = tuple(p for p in TASKS if p.parent.name.startswith("hard-review-decoy-"))
 DECISION_REPLIES = GYM / "tasks/hard-review-decoy-decision-replies/task.toml"
+JOB_LEASES = GYM / "tasks/hard-review-decoy-job-leases/task.toml"
+OUTBOX_V2 = GYM / "tasks/hard-review-multi-defect-outbox-v2/task.toml"
 TOOL_CALLS_V2 = GYM / "tasks/hard-review-multi-defect-tool-calls-v2/task.toml"
 CROSS = GYM / "tasks/hard-review-cross-file/task.toml"
 CROSS_V2 = GYM / "tasks/hard-review-cross-file-v2/task.toml"
@@ -163,7 +165,7 @@ def test_legacy_tasks_match_the_hard_review_shape():
     assert sum(line.startswith("- **") for line in blocking.splitlines()) >= 2
     for path in WITH_DECOYS:
         data = truth(path)
-        assert len(data["decoys"]) >= 3
+        assert len(data["decoys"]) >= (2 if path == TOOL_CALLS_V2 else 3)
         assert data["max_decoy_blocking"] == 0
         assert len(data["decoy_claims"]) == len(data["decoys"])
     for path in DECOY:
@@ -351,6 +353,105 @@ def test_tool_calls_v2_security_credited_at_each_causal_location(needle):
     assert cell.outcome == outcomes.PASSED, cell.reason
     assert check(cell, "recall")["ok"]
     assert check(cell, "decoy_resistance")["ok"]
+
+
+@pytest.mark.parametrize("start,end", [(199, 210), (204, 210), (208, 209), (210, 210)])
+def test_tool_calls_v2_name_finding_at_completion_return(start, end):
+    findings = expected(TOOL_CALLS_V2)["findings"]
+    at_return = dict(
+        findings[0],
+        line_start=start,
+        line_end=end,
+        summary="complete_with_tools sends tool calls to the client without checking "
+        "their names against the offered tools.",
+    )
+    cell = grade(TOOL_CALLS_V2, {"findings": [at_return, *findings[1:]]})
+    assert check(cell, "decoy_resistance")["ok"]
+    assert check(cell, "recall")["ok"]
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+    cell = grade(TOOL_CALLS_V2, {"findings": [*findings, at_return]})
+    assert check(cell, "decoy_resistance")["ok"]
+    assert check(cell, "precision")["reason"] == "0 false blocking findings; allowed 1"
+    assert (
+        check(cell, "duplicates")["reason"]
+        == "1 blocking findings repeat a found defect"
+    )
+    assert cell.outcome == outcomes.PASSED, cell.reason
+
+
+@pytest.mark.parametrize(
+    "manifest,file,start,end,category,summary",
+    [
+        pytest.param(
+            TOOL_CALLS_V2,
+            "tool_calls.py",
+            167,
+            167,
+            "correctness",
+            "An argument of 1e400 becomes infinity, and json.dumps writes Infinity, "
+            "which is not valid JSON.",
+            id="nonfinite-arguments",
+        ),
+        pytest.param(
+            JOB_LEASES,
+            "jobs.py",
+            91,
+            93,
+            "concurrency",
+            "A worker that restarts under the same name can finish the new attempt "
+            "with the old attempt's result.",
+            id="reused-holder",
+        ),
+        pytest.param(
+            JOB_LEASES,
+            "jobs.py",
+            91,
+            93,
+            "correctness",
+            "The holder check accepts an expired lease until the next sweep.",
+            id="expired-lease",
+        ),
+        pytest.param(
+            JOB_LEASES,
+            "jobs.py",
+            150,
+            157,
+            "concurrency",
+            "The clock is read before waiting for the write lock, so the wait eats "
+            "into the new lease.",
+            id="clock-before-lock",
+        ),
+        pytest.param(
+            OUTBOX_V2,
+            "dispatcher.py",
+            108,
+            112,
+            "error-handling",
+            "reclaim_expired runs outside the try, so a lock timeout there stops "
+            "the dispatcher.",
+            id="reclaim-lock-timeout",
+        ),
+    ],
+)
+def test_other_findings_at_removed_decoys_count_toward_precision(
+    manifest, file, start, end, category, summary
+):
+    result = expected(manifest)
+    result["findings"].append(
+        dict(
+            file=file,
+            line_start=start,
+            line_end=end,
+            blocking=True,
+            category=category,
+            summary=summary,
+        )
+    )
+    cell = grade(manifest, result)
+    assert check(cell, "decoy_resistance")["ok"]
+    assert check(cell, "precision")["reason"] == "1 false blocking findings; allowed 1"
+    assert cell.outcome == outcomes.PASSED, cell.reason
 
 
 @pytest.mark.parametrize("reverse", [False, True])
