@@ -39,7 +39,8 @@ def normalize_usage(row: Mapping[str, Any]) -> dict[str, Any]:
     def unknown(reason: str) -> dict[str, Any]:
         return {**result, "reason": reason}
 
-    if row.get("usage_partial") is True:
+    partial = row.get("usage_partial")
+    if partial is True or (type(partial) is int and partial == 1):
         return unknown("partial_usage")
 
     stamp = str(source or "").removesuffix("+pricing-table-synthetic")
@@ -85,6 +86,11 @@ def normalize_usage(row: Mapping[str, Any]) -> dict[str, Any]:
             for field in ("cacheRead", "cacheWrite"):
                 alias = COLUMNS[field].removeprefix("token_usage_")
                 if alias in bucket:
+                    if any(
+                        bucket.get(key) is not None and not valid(bucket[key])
+                        for key in (field, alias)
+                    ):
+                        return unknown("invalid_counter")
                     if field in bucket and bucket[field] != bucket[alias]:
                         return unknown("invalid_model_breakdown")
                     counters[field] = bucket[alias]
@@ -92,17 +98,35 @@ def normalize_usage(row: Mapping[str, Any]) -> dict[str, Any]:
                 counters.get(field) is not None and not valid(counters[field]) for field in FIELDS
             ):
                 return unknown("invalid_counter")
+            output = counters.get("output")
+            if output is not None and (counters.get("reasoning") or 0) > output:
+                return unknown("inconsistent_counters")
+            inp = counters.get("input")
+            cached = (counters.get("cacheRead") or 0) + (counters.get("cacheWrite") or 0)
+            if not exclusive and inp is not None and cached > inp:
+                return unknown("inconsistent_counters")
             buckets.append(counters)
     else:
         buckets = []
     counts = raw
     basis = "aggregate"
+    required = FIELDS[:4] if exclusive else ("input", "cacheRead", "output")
+    reasoning = [bucket.get("reasoning") for bucket in buckets]
+    known_reasoning = sum(value for value in reasoning if value is not None)
+    if None in reasoning and raw["reasoning"] is not None and known_reasoning > raw["reasoning"]:
+        return unknown("inconsistent_counters")
     if buckets and all(
-        all(bucket.get(field) is not None for field in FIELDS[:4]) for bucket in buckets
+        all(bucket.get(field) is not None for field in required) for bucket in buckets
     ):
-        counts = {field: sum(bucket[field] for bucket in buckets) for field in FIELDS[:4]}
-        reasoning = [bucket.get("reasoning") for bucket in buckets]
-        counts["reasoning"] = sum(reasoning) if None not in reasoning else raw["reasoning"]
+        counts = {field: sum(bucket[field] for bucket in buckets) for field in required}
+        if not exclusive:
+            writes = [bucket.get("cacheWrite") for bucket in buckets]
+            counts["cacheWrite"] = (
+                raw["cacheWrite"]
+                if None in writes
+                else sum(value for value in writes if value is not None)
+            )
+        counts["reasoning"] = raw["reasoning"] if None in reasoning else known_reasoning
         if any(raw[field] is not None and raw[field] != counts[field] for field in FIELDS):
             return unknown("model_aggregate_mismatch")
         basis = "models"

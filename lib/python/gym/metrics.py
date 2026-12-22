@@ -181,7 +181,9 @@ def launch_metrics(
             [
                 {
                     "run_id": run.get("run_id"),
-                    **normalize_usage({"worker_kind": worker_class, **run}),
+                    **normalize_usage(
+                        {**run, "worker_kind": worker_class or run.get("worker_kind")}
+                    ),
                 }
                 for run in runs
             ],
@@ -228,11 +230,12 @@ def combine_launch_metrics(measurements: list[dict[str, Any] | None]) -> dict[st
     for name in ("run_ids", "token_usage_sources"):
         result[name] = [value for item in parts for value in item.get(name, [])]
     result["attempts"] = sum(item.get("attempts", 0) for item in parts)
+    usage_parts = [item.get("normalized_token_usage") or {} for item in parts]
     result["normalized_token_usage"] = _normalized_token_usage(
-        [run for item in parts for run in item.get("normalized_token_usage", {}).get("runs", [])],
+        [run for usage in usage_parts for run in (usage.get("runs") or [])],
         result["attempts"],
     )
-    if any(item.get("attempts", 0) == 0 for item in parts):
+    if any(usage.get("tokens") is None for usage in usage_parts):
         result["normalized_token_usage"]["tokens"] = None
     observed: dict[str, int] = {}
     for item in parts:
