@@ -23,7 +23,7 @@ from time import sleep
 from typing import Any, BinaryIO, Protocol
 
 from gym import outcomes
-from gym.doc_checks import _fact_units, rejects_default_claim
+from gym.doc_checks import _fact_units, normalize_fact_text, rejects_default_claim
 
 JUDGE_PROMPT_VERSION = 2
 APPEAL_RULE_VERSION = 2
@@ -367,16 +367,23 @@ def _quote_rejection(quote: str, normalized_document: str) -> str | None:
 
 
 def _select_verdict(
-    draws: Sequence[FactJudgeVerdict], normalized_document: str
+    draws: Sequence[FactJudgeVerdict],
+    normalized_document: str,
+    *,
+    preserve_list_boundaries: bool = False,
 ) -> tuple[FactJudgeVerdict, str, str | None]:
     holds = sum(draw.holds for draw in draws) > len(draws) // 2
     majority = (draw for draw in draws if draw.holds == holds)
     first = next(majority)
-    quote = " ".join(first.quote.split())
+    quote = normalize_fact_text(
+        first.quote, preserve_list_boundaries=preserve_list_boundaries
+    )
     rejection = _quote_rejection(quote, normalized_document)
     if holds and rejection is not None:
         for draw in majority:
-            candidate_quote = " ".join(draw.quote.split())
+            candidate_quote = normalize_fact_text(
+                draw.quote, preserve_list_boundaries=preserve_list_boundaries
+            )
             if _quote_rejection(candidate_quote, normalized_document) is None:
                 return draw, candidate_quote, None
     return first, quote, rejection
@@ -400,7 +407,7 @@ def appeal_missing_facts(
     if not misses or not eligible_judges(judges):
         return unchanged
     judges = sorted(judges, key=lambda judge: (judge.judge_id, judge.vendor))
-    normalized_document = " ".join(document.split())
+    normalized_documents = {}
     evidence = []
     upgraded = set()
     incomplete = set()
@@ -419,6 +426,11 @@ def appeal_missing_facts(
                 raise ValueError(
                     f"{fact}: reject_unit_requires must be a sequence of regex strings"
                 )
+        preserve_list_boundaries = bool(spec.get("preserve_list_boundaries"))
+        if preserve_list_boundaries not in normalized_documents:
+            normalized_documents[preserve_list_boundaries] = normalize_fact_text(
+                document, preserve_list_boundaries=preserve_list_boundaries
+            )
         request = FactJudgeRequest(task_id, task_version, fact, statement, document)
         rounds = _judgments(request, judges, cache_path)
         escalated = len(rounds) > 1
@@ -437,7 +449,8 @@ def appeal_missing_facts(
             else:
                 judgment, quote, rejection = _select_verdict(
                     [draw for draw in draws if isinstance(draw, FactJudgeVerdict)],
-                    normalized_document,
+                    normalized_documents[preserve_list_boundaries],
+                    preserve_list_boundaries=preserve_list_boundaries,
                 )
                 verdicts.append(judgment)
                 quotes.append(quote)

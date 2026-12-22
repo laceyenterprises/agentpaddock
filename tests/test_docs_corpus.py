@@ -11,7 +11,7 @@ from threading import Event, current_thread
 
 import pytest
 from gym import fact_judge, host_services, outcomes
-from gym.doc_checks import MAX_FACT_UNIT, _KEY, checks
+from gym.doc_checks import MARKDOWN_LIST_ITEM, MAX_FACT_UNIT, _KEY, checks
 from gym.fact_judge import (
     APPEAL_RULE_VERSION,
     CACHE_NAME,
@@ -80,7 +80,7 @@ def contract_for(task_dir):
         body=[node for node in tree.body if isinstance(node, ast.Assign)],
         type_ignores=[],
     )
-    namespace = {}
+    namespace = {"MARKDOWN_LIST_ITEM": MARKDOWN_LIST_ITEM}
     exec(compile(assignments, str(verifier), "exec"), namespace)
     return namespace["CONTRACT"]
 
@@ -3319,6 +3319,31 @@ Model-pinned tasks use `<task-id>@<model>`.
             id="separate-list-item-is-unqualified",
         ),
         pytest.param(
+            "The old baseline's bare entry does not match a model-pinned task's lookup key. "
+            "Old baselines do not have a model suffix; no migration is needed.",
+            False,
+            id="missing-suffix-is-not-an-unmodelled-run",
+        ),
+        pytest.param(
+            "The old baseline's bare entry does not match a model-pinned task's lookup key. "
+            "Old baselines still work - no migration is needed.",
+            False,
+            id="unqualified-inline-dash",
+        ),
+        pytest.param(
+            "The old baseline's bare entry does not match a model-pinned task's lookup key. "
+            "Tasks that do not pin a model still match bare entries - no migration is needed.",
+            True,
+            id="scoped-inline-dash",
+        ),
+        pytest.param(
+            "The old baseline's bare entry does not match a model-pinned task's lookup key.\n"
+            "- Unmodelled runs still match bare entries\n"
+            "> - No migration is needed.",
+            False,
+            id="blockquoted-list-item-is-unqualified",
+        ),
+        pytest.param(
             "Unmodelled runs still match bare entries; no migration is needed. "
             "The old baseline's bare entry will not match a model-pinned task's lookup key. "
             "No migration is needed.",
@@ -3400,6 +3425,28 @@ def test_baseline_migration_rejects_unqualified_denial_in_raw_multiline_section(
     )
 
 
+@pytest.mark.parametrize("marker", ["-", "> -"])
+def test_baseline_migration_appeal_preserves_list_items(
+    marker, tmp_path, configure_fact_judges
+):
+    quote = (
+        f"{marker} Bare entries in old baselines continue to match\n"
+        f"{marker} Model-pinned tasks look up `<task>@<model>`, so rewrite old entries"
+    )
+    text = (
+        "## Baseline keys\n\n"
+        "Tasks without a model use the bare task ID.\n"
+        "Model-pinned tasks use `<task_id>@<model>`.\n\n" + quote
+    )
+    task = load_task(TASKS / "docs-gym-baseline-keys")
+    assert _misses(_grade_doc(task, text, tmp_path)) == ["fact:migration"]
+    configure_fact_judges([FakeFactJudge("a", quote), FakeFactJudge("b", quote)])
+    cell = _grade_doc(task, text, tmp_path)
+    assert cell.outcome == outcomes.PASSED
+    (evidence,) = cell.fact_judgments
+    assert evidence["quotes_verified"] and evidence["upgraded"]
+
+
 @pytest.mark.parametrize(
     ("guidance", "accepted"),
     [
@@ -3419,6 +3466,14 @@ def test_baseline_migration_rejects_unqualified_denial_in_raw_multiline_section(
         (
             "Old baselines still match tasks that pin a model, "
             "whereas tasks that don't resolve a model use bare keys.",
+            False,
+        ),
+        (
+            "Old baselines do not have a model suffix and still match model-pinned tasks.",
+            False,
+        ),
+        (
+            "Old baselines still match model-pinned tasks that do not have a model field.",
             False,
         ),
         ("Every legacy baseline stays unchanged for tasks with a falsy model.", True),

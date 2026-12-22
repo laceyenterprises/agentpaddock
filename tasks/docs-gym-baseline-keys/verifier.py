@@ -1,5 +1,5 @@
 import gym_verifier as gv
-from gym_doc_checks import verify_captured_document
+from gym_doc_checks import MARKDOWN_LIST_ITEM, verify_captured_document
 
 # Keep the condition and key in the same branch of a contrastive sentence.
 CONTRAST = r"\b(?:but|while|whereas|otherwise)\b"
@@ -19,20 +19,22 @@ MIGRATION_SUBJECT = (
     r"|(?:tasks?|cells?|runs?) (?:that (?:resolve to|pin)|with) a model"
     r"|task(?:[-_ ]id)?[>}]*@[<{]?model)\b"
 )
+MODEL_VALUE = r"""model\b(?![`"'*_]*[ \t-]+(?:suffix|component|field|key|name)s?\b)"""
 ABSENT_MODEL = (
     r"\b(?:unmodel(?:l)?ed|falsy)\b"
-    r"|\b(?:no |without (?:a )?)(?:(?:run[ -]level|resolved|effective) )?model\b"
+    rf"|\b(?:no |without (?:a )?)(?:(?:run[ -]level|resolved|effective) )?{MODEL_VALUE}"
     r"|\bmodel (?:is )?(?:unset|empty|missing)\b"
-    r"|\bnever resolves? (?:to )?a model\b"
+    rf"|\bnever resolves? (?:to )?a {MODEL_VALUE}"
 )
 UNMODELLED_SUBJECT = (
     rf"(?:{ABSENT_MODEL}|\bunpinned\b"
     r"|\bunless (?:an? |the )?(?:tasks?|cells?|runs?) resolves? (?:to )?a model\b"
     r"|\bunless (?:a|the) model (?:is|gets) (?:pinned|resolved|set|specified)\b"
-    r"|\b(?:do|does)(?: not|n['’]t) (?:pin|resolve(?: to)?|have) (?:a |the )?model\b)"
+    r"|\b(?:tasks?|cells?|runs?) (?:that )?(?:do|does)(?: not|n['’]t)"
+    rf" (?:pin|resolve(?: to)?|have) (?:a |the )?{MODEL_VALUE})"
 )
 # A sentence, list item or table row can connect the mismatch to both sides.
-MIGRATION_ITEM_BOUNDARY = r"\|\s*\||(?:^|\n)[ \t]*(?:[-+*]|\d+[.)])[ \t]+"
+MIGRATION_ITEM_BOUNDARY = rf"\|\s*\||(?:^|\n){MARKDOWN_LIST_ITEM}"
 MIGRATION_BOUNDARY = rf"(?:^|[.!?;]|{MIGRATION_ITEM_BOUNDARY})"
 MIGRATION_TEXT = rf"(?:(?!{MIGRATION_ITEM_BOUNDARY}|{CONTRAST})[^.!?;])"
 NO_MIGRATION_STATEMENT = (
@@ -40,6 +42,7 @@ NO_MIGRATION_STATEMENT = (
 )
 # Dots in filenames, identifiers and common abbreviations stay in the clause.
 NO_MIGRATION_BREAK = r"(?:(?<!\be\.g)(?<!\bi\.e)\.(?!\w)|[!?;])"
+INLINE_DASH = r"[ \t][-–—][ \t]"
 NO_MIGRATION_BOUNDARY = rf"(?:^|{NO_MIGRATION_BREAK}|{MIGRATION_ITEM_BOUNDARY})"
 NO_MIGRATION_TEXT = (
     rf"(?:(?!{MIGRATION_ITEM_BOUNDARY}|{CONTRAST}|{NO_MIGRATION_BREAK})[\s\S])"
@@ -47,13 +50,13 @@ NO_MIGRATION_TEXT = (
 SCOPED_NO_MIGRATION = (
     rf"(?:{NO_MIGRATION_BOUNDARY}|{CONTRAST})(?={NO_MIGRATION_TEXT}*{UNMODELLED_SUBJECT})"
     rf"(?!{NO_MIGRATION_TEXT}*{MIGRATION_SUBJECT})"
-    rf"{NO_MIGRATION_TEXT}*{NO_MIGRATION_BREAK}{NO_MIGRATION_STATEMENT}"
+    rf"{NO_MIGRATION_TEXT}*(?:{NO_MIGRATION_BREAK}|{INLINE_DASH}){NO_MIGRATION_STATEMENT}"
 )
 # Skip denials attached to the preceding unmodelled clause or sentence.
 # The atomic group prevents backtracking into a denial already skipped.
 UNQUALIFIED_NO_MIGRATION = (
     rf"\A(?:(?>{SCOPED_NO_MIGRATION}|[\s\S]))*?"
-    rf"{NO_MIGRATION_BOUNDARY}{NO_MIGRATION_STATEMENT}"
+    rf"(?:{NO_MIGRATION_BOUNDARY}|{INLINE_DASH}){NO_MIGRATION_STATEMENT}"
 )
 OLD_BASELINE_ADJECTIVE = r"(?:old|legacy|existing|saved)"
 OLD_BASELINE = rf"\b{OLD_BASELINE_ADJECTIVE}\b|\bbefore models?\b|\bprior to model"

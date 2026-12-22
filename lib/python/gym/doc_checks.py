@@ -23,6 +23,16 @@ _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _TASK_FILENAMES = {"surface.py", "guide.md", "change.diff", "bench-result.json"}
 MAX_LINE_LENGTH = 2048
 MAX_FACT_WINDOW = 8192
+MARKDOWN_LIST_ITEM = r"[ \t]*(?:>[ \t]*)*(?:[-+*]|\d+[.)])[ \t]+"
+
+
+def normalize_fact_text(text: str, *, preserve_list_boundaries: bool = False) -> str:
+    if preserve_list_boundaries:
+        return "\n".join(
+            " ".join(item.split())
+            for item in re.split(rf"\n(?={MARKDOWN_LIST_ITEM})", text)
+        ).strip()
+    return " ".join(text.split())
 
 
 def _headings(lines: Sequence[str]) -> set[str]:
@@ -81,12 +91,7 @@ def _fact_windows(
         current.append(line)
     flush()
     return [
-        "\n".join(
-            re.sub(r"\s+", " ", item).strip()
-            for item in re.split(r"\n(?=[ \t]*(?:[-+*]|\d+[.)])[ \t]+)", section)
-        )
-        if preserve_list_boundaries
-        else re.sub(r"\s+", " ", section).strip()
+        normalize_fact_text(section, preserve_list_boundaries=preserve_list_boundaries)
         for section in sections
     ]
 
@@ -928,6 +933,8 @@ def verify_captured_document(gv, path: str, **contract) -> None:
         if not isinstance(spec, Mapping) or not spec.get("statement"):
             continue
         fact = {"statement": spec["statement"], "reject": spec.get("reject", ())}
+        if spec.get("preserve_list_boundaries"):
+            fact["preserve_list_boundaries"] = True
         if spec.get("default_claims"):
             fact["default_claims"] = True
         if "reject_unit_requires" in spec:
