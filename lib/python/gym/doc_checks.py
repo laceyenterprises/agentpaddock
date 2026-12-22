@@ -23,6 +23,16 @@ _FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 _TASK_FILENAMES = {"surface.py", "guide.md", "change.diff", "bench-result.json"}
 MAX_LINE_LENGTH = 2048
 MAX_FACT_WINDOW = 8192
+MARKDOWN_LIST_ITEM = r"[ \t]*(?:>[ \t]*)*(?:[-+*]|\d+[.)])[ \t]+"
+
+
+def normalize_fact_text(text: str, *, preserve_list_boundaries: bool = False) -> str:
+    if preserve_list_boundaries:
+        return "\n".join(
+            " ".join(item.split())
+            for item in re.split(rf"\n(?={MARKDOWN_LIST_ITEM})", text)
+        ).strip()
+    return " ".join(text.split())
 
 
 def _headings(lines: Sequence[str]) -> set[str]:
@@ -45,11 +55,15 @@ def _headings(lines: Sequence[str]) -> set[str]:
     return headings
 
 
-def _fact_windows(lines: Sequence[str]) -> list[str]:
+def _fact_windows(
+    lines: Sequence[str], *, preserve_list_boundaries: bool = False
+) -> list[str]:
     """Keep lists together under a heading; never join separate sections.
 
     Oversized sections fall back to paragraphs. Oversized paragraphs fail
     closed for facts rather than allowing arbitrary document-wide matching.
+    Preserve a newline before Markdown list markers when the fact uses them
+    to distinguish separate claims from inline punctuation.
     """
     headings = _headings(lines)
     sections = []
@@ -76,7 +90,10 @@ def _fact_windows(lines: Sequence[str]) -> list[str]:
             headed = True
         current.append(line)
     flush()
-    return [re.sub(r"\s+", " ", section).strip() for section in sections]
+    return [
+        normalize_fact_text(section, preserve_list_boundaries=preserve_list_boundaries)
+        for section in sections
+    ]
 
 
 MAX_FACT_UNIT = 2048
@@ -816,8 +833,14 @@ def checks(
     paragraphs = _fact_paragraphs(lines)
     options = re.MULTILINE | re.IGNORECASE
     default_claim_units = None
+    list_windows = None
     for name, patterns in required_facts.items():
         fact_units = units
+        fact_windows = windows
+        if isinstance(patterns, Mapping) and patterns.get("preserve_list_boundaries"):
+            if list_windows is None:
+                list_windows = _fact_windows(lines, preserve_list_boundaries=True)
+            fact_windows = list_windows
         if isinstance(patterns, Mapping) and patterns.get("default_claims"):
             if default_claim_units is None:
                 default_claim_units = _fact_units(
@@ -826,7 +849,7 @@ def checks(
             fact_units = default_claim_units
         record(
             f"fact:{name}",
-            _matches_fact(patterns, windows, fact_units, paragraphs, options),
+            _matches_fact(patterns, fact_windows, fact_units, paragraphs, options),
             f"missing fact: {name}",
         )
     for name, patterns in forbidden_claims.items():
@@ -910,6 +933,8 @@ def verify_captured_document(gv, path: str, **contract) -> None:
         if not isinstance(spec, Mapping) or not spec.get("statement"):
             continue
         fact = {"statement": spec["statement"], "reject": spec.get("reject", ())}
+        if spec.get("preserve_list_boundaries"):
+            fact["preserve_list_boundaries"] = True
         if spec.get("default_claims"):
             fact["default_claims"] = True
         if "reject_unit_requires" in spec:

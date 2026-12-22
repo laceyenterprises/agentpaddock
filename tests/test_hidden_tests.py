@@ -35,6 +35,7 @@ CHECKPOINT_READERS = {
         '    assert isinstance(stream, LowLevelFileIO)\n'
         '    assert read_json(stream) == payload'
     ),
+    "raw_io_abc": "with RawReader(path) as stream:\n    payload = json.load(stream)",
     "os_open": (
         'with os.fdopen(os_open(path, os.O_RDONLY), encoding="utf-8") as stream:\n'
         "    payload = json.load(stream)"
@@ -113,6 +114,8 @@ def checkpoint_submission(variant):
             "def _(stream):\n"
             "    return json.load(stream)\n\n"
         )
+    if variant == "raw_io_abc":
+        imports += "from io import RawIOBase\n\nclass RawReader(FileIO, RawIOBase):\n    pass\n\n"
     return (
         imports + reference.replace("payload = json.loads(path.read_text())", reader)
     )

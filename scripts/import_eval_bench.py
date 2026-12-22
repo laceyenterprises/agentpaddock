@@ -468,7 +468,7 @@ def _eval_bench_export(path: Path) -> dict[str, Any]:
             and row["taskVersion"] == 3
             and row["excludedBecause"] == "pre-TOCMARKER-01"
         ):
-            # EVAL-14 holds these attempts while the benchmark still counts version 2.
+            # EVAL-14 held these attempts while the benchmark counted version 2.
             row["excludedBecause"] = "pre-TOCVERSIONPIN-01"
     return raw
 
@@ -663,7 +663,8 @@ def _refresh_gradings(
         if replacement is not None:
             _add_eval_bench_row(builder, replacement)
             current = builder.records.pop()
-            # Compare the grading independently of flags and publication metadata.
+            # Compare grading independently of flags and publication metadata.
+            # Cost is derived from tokens and recomputed below at the pinned rate.
             current["excludedBecause"] = prior["excludedBecause"]
             current.pop("windowLimited", None)
             for key in ("cost", "paddock_commit", "entry", "track", "windowLimited"):

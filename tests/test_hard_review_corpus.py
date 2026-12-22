@@ -24,6 +24,7 @@ from gym import grader, outcomes
 from gym.grader import Trajectory
 from gym.review_checks import result_schema_snippet
 from gym.schema import load_task
+from gym_test_support import TASKTRUTH_01
 
 GYM = Path(__file__).resolve().parents[1]
 TASKS = tuple(sorted((GYM / "tasks").glob("hard-review-*/task.toml")))
@@ -2122,10 +2123,7 @@ def test_hardtier_review_contract(manifest):
     task = load_task(manifest.parent)
     version_two = (
         manifest in HARDTIER_TASKS and manifest not in CLEAN_TASKS
-    ) or manifest.parent.name in {
-        "hard-review-clean-trail-elevation",
-        "hard-review-multi-defect-choir-program-timing",
-    }
+    ) or manifest.parent.name in TASKTRUTH_01
     assert task.task_version == (2 if version_two else 1)
     assert task.suite == "hard-review"
     assert result_schema_snippet().strip() in manifest.read_text()
@@ -2256,3 +2254,14 @@ def test_hardtier_review_smoke_and_contract_observations(manifest, tmp_path):
             timeout=10,
         )
         assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("line", [87, 88, 90, 91])
+def test_choir_quiet_movement_citation_boundary(line):
+    manifest = GYM / "tasks/hard-review-multi-defect-choir-program-timing/task.toml"
+    result = json.loads((manifest.parent / "expected/fix-line-90.json").read_text())
+    result["findings"][0].update(line_start=line, line_end=line)
+    cell = grade(manifest, result)
+    assert failed_required(cell) == (
+        [] if line < 91 else ["recall", "decoy_resistance"]
+    )

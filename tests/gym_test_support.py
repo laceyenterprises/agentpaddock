@@ -3,6 +3,11 @@
 import pytest
 
 
+TASKTRUTH_01 = frozenset(
+    {"hard-review-clean-trail-elevation", "hard-review-multi-defect-choir-program-timing"}
+)
+
+
 def checkout_root(module_root):
     """Use the host root only in a modules/<package> checkout with a platform."""
     if module_root.parent.name == "modules":
