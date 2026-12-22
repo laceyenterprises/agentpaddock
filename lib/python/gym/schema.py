@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -443,16 +443,19 @@ def parse_task_dict(data: dict[str, Any], *, task_dir: Path | None = None) -> Ta
             raise TaskSchemaError(
                 "research tasks must declare their profile, sources, rubric and oracle"
             )
-        if result_schema != (
-            FieldSpec(
-                "claims",
-                "list",
-                items=(
-                    FieldSpec("text", "string"),
-                    FieldSpec("citation_url", "string"),
-                ),
-                max_items=8,
-            ),
+        expected_claims = FieldSpec(
+            "claims",
+            "list",
+            items=(FieldSpec("citation_url", "string"), FieldSpec("text", "string")),
+            max_items=8,
+        )
+        if (
+            len(result_schema) != 1
+            or replace(
+                result_schema[0],
+                items=tuple(sorted(result_schema[0].items, key=lambda item: item.name)),
+            )
+            != expected_claims
         ):
             raise TaskSchemaError(
                 "research tasks must declare the bounded claims deliverable"

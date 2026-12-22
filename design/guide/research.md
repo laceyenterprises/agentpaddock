@@ -12,9 +12,11 @@ Two judges from separate vendors check citation entailment and then weighted
 key-fact coverage across the claims each judge found supported. Both must reach
 at least 70% recall and at most 25% unsupported claims. A split verdict remains
 indeterminate, with both label sets and available usage retained. An adapter
-exception gets one retry. An invalid supporting quote ends grading with
-`research_judge_quote_rejected`. A submitted brief follows the same validation
-and grading path even if the host subsequently reports an unclean completion.
+exception or malformed verdict gets one retry. An invalid supporting quote ends
+grading with `research_judge_quote_rejected`. A submitted brief follows the same
+validation and grading path even if the host reports an unclean completion.
+Integrity markers in the transcript, control rows or harness calls put the
+grade in `integrity_hold` and preserve the underlying verdict for review.
 
 ## Task manifest
 

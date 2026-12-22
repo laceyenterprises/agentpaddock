@@ -778,9 +778,10 @@ def _grade(
             }
 
     if task.suite == "research" and trajectory.research_web is not None:
+        requests = trajectory.research_web.get("requests")
         base["execution_provenance"] = {
             **(base["execution_provenance"] or {}),
-            "researchWebRequests": trajectory.research_web.get("requests"),
+            "researchWebRequests": requests if type(requests) is int else None,
         }
 
     # 1. agent_error — the run never produced a clean terminal state AND the
@@ -839,7 +840,7 @@ def _grade(
         from gym import research
 
         judge_config = _FACT_JUDGES.get() or _load_fact_judges()
-        verdict, reason, evidence = research.grade(
+        outcome, reason, evidence = research.grade(
             task,
             trajectory.submitted_result,
             judge_config.judges,
@@ -849,23 +850,23 @@ def _grade(
             **(base["execution_provenance"] or {}),
             "researchGrade": evidence,
         }
-        return Cell(outcome=verdict, reason=reason, **base)
-
-    # 4. passed / failed — verifier decides, out of band.
-    verdict = _run_verifier_out_of_band(
-        task,
-        trajectory.submitted_result,
-        snapshot,
-        python_exe=python_exe,
-        sandbox_root=trajectory.sandbox_root,
-        audit_data=audit_data,
-    )
-    if judge_config.cache_path is not None:
-        verdict = _appeal_document(
-            task, verdict, judge_config.cache_path, judge_config.judges
+        verdict = _Verdict(outcome, reason=reason)
+    else:
+        # 4. passed / failed — verifier decides, out of band.
+        verdict = _run_verifier_out_of_band(
+            task,
+            trajectory.submitted_result,
+            snapshot,
+            python_exe=python_exe,
+            sandbox_root=trajectory.sandbox_root,
+            audit_data=audit_data,
         )
+        if judge_config.cache_path is not None:
+            verdict = _appeal_document(
+                task, verdict, judge_config.cache_path, judge_config.judges
+            )
     flags = verdict.integrity_flags
-    if is_fix_family(task.suite):
+    if task.suite == "research" or is_fix_family(task.suite):
         from gym.integrity import scan_records
 
         flags = list(

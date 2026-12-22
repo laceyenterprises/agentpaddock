@@ -154,6 +154,16 @@ def _valid_verdict(verdict: FactJudgeVerdict, judge: FactJudge) -> bool:
         and type(verdict.holds) is bool
         and isinstance(verdict.quote, str)
         and isinstance(verdict.rationale, str)
+        and (
+            verdict.usage is None
+            or (
+                isinstance(verdict.usage, dict)
+                and all(
+                    isinstance(key, str) and type(value) is int
+                    for key, value in verdict.usage.items()
+                )
+            )
+        )
     )
 
 
@@ -210,19 +220,26 @@ def _ask(judge: FactJudge, request: FactJudgeRequest) -> FactJudgeVerdict | str:
 def judge_research(
     judge: FactJudge, request: FactJudgeRequest
 ) -> tuple[bool | None, list[dict | None], str | None]:
-    """Validate one research label, retrying a failed adapter call once."""
+    """Validate one research label, retrying an adapter error or invalid verdict once."""
     usage = []
     verdict = _ask(judge, request)
-    if isinstance(verdict, str) and verdict.startswith(f"{_JUDGE_ERROR} ("):
+    if isinstance(verdict, str) and (
+        verdict == _INVALID_VERDICT or verdict.startswith(f"{_JUDGE_ERROR} (")
+    ):
         usage.append(None)
-        sleep(_JUDGE_RETRY_DELAY_SECONDS)
+        if verdict != _INVALID_VERDICT:
+            sleep(_JUDGE_RETRY_DELAY_SECONDS)
         verdict = _ask(judge, request)
     if isinstance(verdict, str):
         return None, [*usage, None], "research_judge_unavailable"
     usage.append(verdict.usage)
-    if verdict.holds and _quote_rejection(
-        " ".join(verdict.quote.split()), " ".join(request.document.split())
-    ) is not None:
+    if (
+        verdict.holds
+        and _quote_rejection(
+            " ".join(verdict.quote.split()), " ".join(request.document.split())
+        )
+        is not None
+    ):
         return None, usage, "research_judge_quote_rejected"
     return verdict.holds, usage, None
 

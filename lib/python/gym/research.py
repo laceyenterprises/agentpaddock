@@ -102,10 +102,11 @@ def inputs(task):
 
 def grade(task, answer, judges, web):
     """Grade the structured brief. Each statement in the brief is a claim."""
+    requests_made = web.get("requests") if web is not None else 0
     evidence = {
         "version": VERSION,
         "profile": PROFILE if web is not None else "snapshot-replay",
-        "sourceRequests": web.get("requests") if web is not None else 0,
+        "sourceRequests": requests_made if type(requests_made) is int else None,
         "judgeCalls": 0,
         "publicSources": False,
         "distinctJudgeVendors": 0,
@@ -120,7 +121,8 @@ def grade(task, answer, judges, web):
     ]
     if web is not None and (
         web.get("verified") != {url: sha for url, (sha, _) in sources.items()}
-        or web.get("requests") != len(sources)
+        or type(requests_made) is not int
+        or requests_made != len(sources)
     ):
         return outcomes.ERROR, "research_live_sources_unavailable", evidence
     evidence["publicSources"] = web is not None

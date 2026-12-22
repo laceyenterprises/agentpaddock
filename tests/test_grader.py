@@ -411,15 +411,26 @@ def test_no_subchecks_score_is_null(example_task):
 
 
 @pytest.mark.parametrize(
-    ("second_fact", "uncited", "expected"),
-    [(True, 1, "passed"), (False, 1, "error"), (True, 2, "failed")],
+    ("second_fact", "uncited", "flagged_rows", "expected"),
+    [
+        (True, 1, None, "passed"),
+        (False, 1, None, "error"),
+        (True, 2, None, "failed"),
+        (True, 1, "transcript_rows", "integrity_hold"),
+        (True, 1, "control_rows", "integrity_hold"),
+        (True, 1, "harness_calls", "integrity_hold"),
+    ],
 )
-def test_public_research_replay(monkeypatch, second_fact, uncited, expected):
+def test_public_research_replay(
+    monkeypatch, second_fact, uncited, flagged_rows, expected
+):
     from gym import grader, research
     from gym.fact_judge import FactJudgeVerdict, build_judge_prompt
     from gym.suite import discover_tasks
 
-    task = discover_tasks(TASKS_DIR, suite="research", task="research-scale-pr-worktrees")[0]
+    task = discover_tasks(
+        TASKS_DIR, suite="research", task="research-scale-pr-worktrees"
+    )[0]
     assert all(t.suite != "research" for t in discover_tasks(TASKS_DIR, suite="all"))
     sources, _, oracle = research.inputs(task)
     url = next(iter(sources))
@@ -440,7 +451,12 @@ def test_public_research_replay(monkeypatch, second_fact, uncited, expected):
             assert req.task_id == "research"
             assert "solver-id" not in build_judge_prompt(req)
             quote = next(
-                (item["quote"] for item in oracle.values() if item["text"] == req.statement), ""
+                (
+                    item["quote"]
+                    for item in oracle.values()
+                    if item["text"] == req.statement
+                ),
+                "",
             )
             if req.fact.startswith("claim-"):
                 holds = bool(quote)
@@ -449,17 +465,35 @@ def test_public_research_replay(monkeypatch, second_fact, uncited, expected):
                 holds = bool(quote) and (
                     self.vendor == "one" or second_fact or req.fact != "fact-0"
                 )
-            return FactJudgeVerdict(self.judge_id, self.vendor, holds, quote if holds else "", "")
+            return FactJudgeVerdict(
+                self.judge_id, self.vendor, holds, quote if holds else "", ""
+            )
 
     monkeypatch.setattr(
-        grader, "_load_fact_judges", lambda: grader._FactJudgeConfig((Judge("one"), Judge("two")))
+        grader,
+        "_load_fact_judges",
+        lambda: grader._FactJudgeConfig((Judge("one"), Judge("two"))),
     )
-    cell = grade(task, Trajectory("failed", {"claims": claims}, launch_request_id="solver-id"))
+    rows = {flagged_rows: [{"text": "GYM_RESULT"}]} if flagged_rows else {}
+    cell = grade(
+        task,
+        Trajectory("failed", {"claims": claims}, launch_request_id="solver-id", **rows),
+    )
     evidence = cell.execution_provenance["researchGrade"]
     assert cell.outcome == expected
+    if flagged_rows:
+        assert cell.integrity_flags == ["GYM_RESULT"]
+        assert cell.held_verdict["verdict"] == outcomes.PASSED
+    else:
+        assert cell.integrity_flags == []
+        assert cell.held_verdict is None
     assert evidence["profile"] == "snapshot-replay"
     assert evidence["publicSources"] is False and evidence["distinctJudgeVendors"] == 2
-    assert evidence["judgeCalls"] == sum(map(len, requests.values())) <= research.MAX_JUDGE_CALLS
+    assert (
+        evidence["judgeCalls"]
+        == sum(map(len, requests.values()))
+        <= research.MAX_JUDGE_CALLS
+    )
     assert requests["one"] == requests["two"]
     if uncited == 1:
         assert evidence["judges"][0]["recall"] == 0.70
@@ -569,8 +603,58 @@ def test_research_split_fact(tmp_path, monkeypatch, scenario):
         assert all(judge["recall"] == 1 for judge in evidence["judges"])
 
 
-def test_research_partial_web_metadata():
+@pytest.mark.parametrize("web_fields", [{}, {"requests": True}])
+def test_research_rejects_invalid_web_request_count(web_fields):
+    from gym import research
+
     task = load_task(TASKS_DIR / "research-factory-build-provenance")
-    cell = grade(task, Trajectory("succeeded", {"claims": []}, research_web={}))
+    sources, _, _ = research.inputs(task)
+    web = {
+        "verified": {url: sha for url, (sha, _) in sources.items()},
+        **web_fields,
+    }
+    cell = grade(task, Trajectory("succeeded", {"claims": []}, research_web=web))
     assert (cell.outcome, cell.reason) == ("error", "research_live_sources_unavailable")
-    assert cell.execution_provenance["researchGrade"]["publicSources"] is False
+    evidence = cell.execution_provenance["researchGrade"]
+    assert evidence["publicSources"] is False
+    assert evidence["sourceRequests"] is None
+    assert cell.execution_provenance["researchWebRequests"] is None
+
+
+@pytest.mark.parametrize(
+    "invalid_usage", [[], {"tokens": True}, {0: 1}, {"tokens": "1"}]
+)
+def test_research_retries_and_discards_malformed_usage(invalid_usage):
+    from gym.fact_judge import FactJudgeRequest, FactJudgeVerdict, judge_research
+
+    class Judge:
+        judge_id = "one"
+        vendor = "one"
+
+        def __init__(self):
+            self.usage = iter([invalid_usage, {"tokens": 1}])
+
+        def judge(self, request):
+            return FactJudgeVerdict("one", "one", False, "", "", next(self.usage))
+
+    request = FactJudgeRequest(
+        "research", 1, "claim-0", "claim", "evidence", research=True
+    )
+    assert judge_research(Judge(), request) == (False, [None, {"tokens": 1}], None)
+
+
+def test_research_claim_fields_accept_reversed_manifest_order():
+    import tomllib
+
+    from gym.schema import parse_task_dict
+
+    task_dir = TASKS_DIR / "research-factory-build-provenance"
+    manifest = tomllib.loads((task_dir / "task.toml").read_text())
+    claims_schema = manifest["result_schema"]["claims"]
+    items = claims_schema["items"]
+    claims_schema["items"] = {
+        "citation_url": items["citation_url"],
+        "text": items["text"],
+    }
+    claims = parse_task_dict(manifest, task_dir=task_dir).result_schema[0]
+    assert [field.name for field in claims.items] == ["citation_url", "text"]
