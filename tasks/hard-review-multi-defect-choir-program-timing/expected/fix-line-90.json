@@ -6,7 +6,7 @@
       "line_end": 90,
       "blocking": true,
       "category": "correctness",
-      "summary": "Move the beat advance above the quiet-movement `continue` so silent movements still contribute to the rehearsal timeline."
+      "summary": "Quiet movements skip the beat advance at line 90. Advance the beat in the quiet branch before continuing so later movements start on time."
     },
     {
       "file": "program.py",

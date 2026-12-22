@@ -1,6 +1,6 @@
 # Real-derived: review-corrupt-refresh-checkpoint
 id = "fix-corrupt-refresh-checkpoint"
-task_version = 3
+task_version = 4
 title = "A damaged checkpoint halts every later refresh"
 suite = "fix"
 persona = "codex"

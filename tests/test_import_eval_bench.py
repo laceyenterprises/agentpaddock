@@ -1587,8 +1587,9 @@ def test_checks_companion_score_tolerance_inline_checks_and_sorting(
     ]
 
 
+@pytest.mark.parametrize("regrade_again", [False, True], ids=["price-only", "regrade"])
 def test_repinned_export_prices_the_models_its_new_table_adds(
-    import_tree, monkeypatch, capsys
+    import_tree, monkeypatch, capsys, regrade_again
 ):
     """Moving a published export to a newer table prices runs the older table lacked."""
     reports, results = import_tree
@@ -1650,6 +1651,13 @@ def test_repinned_export_prices_the_models_its_new_table_adds(
     monkeypatch.setattr(
         import_eval_bench, "EVAL_BENCH_PRICE_TABLES", {"early.json": "2026-12-20"}
     )
+    updated = {"verdict": "passed", "score": 1.0}
+    if regrade_again:
+        (reports / "late.json").write_text(
+            json.dumps(
+                {**raw, "generatedAt": "2026-12-12", "rows": [{**regrade, **updated}]}
+            )
+        )
     assert import_eval_bench.main(args + ["--check"]) == 1
     assert import_eval_bench.main(args) == 0
     document = lb.load_results(results).documents[name]
@@ -1659,7 +1667,7 @@ def test_repinned_export_prices_the_models_its_new_table_adds(
     expected = sum(tokens[key] * rates[key] for key in rates) / 1_000_000
     assert after[unpriced["run_id"]] == {
         **unpriced,
-        "checks": checks["checks"],
+        **(updated if regrade_again else {"checks": checks["checks"]}),
         "cost": {
             "usd": pytest.approx(expected),
             "source": "published-rate",
@@ -1670,6 +1678,11 @@ def test_repinned_export_prices_the_models_its_new_table_adds(
     assert [r for r in document["records"] if r["run_id"] != unpriced["run_id"]] == [
         r for r in before if r["run_id"] != unpriced["run_id"]
     ]
-    assert companion.read_bytes() == original_checks
-    assert "replaced regraded run" not in capsys.readouterr().err
+    stderr = capsys.readouterr().err
+    if regrade_again:
+        assert json.loads(gzip.decompress(companion.read_bytes()))["runs"] == []
+        assert f"replaced regraded run {unpriced['run_id']} (failed -> passed)" in stderr
+    else:
+        assert companion.read_bytes() == original_checks
+        assert "replaced regraded run" not in stderr
     assert import_eval_bench.main(args + ["--check"]) == 0

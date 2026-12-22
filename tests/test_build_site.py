@@ -20,7 +20,7 @@ import sys
 import zlib
 from collections import defaultdict
 from copy import deepcopy
-from functools import cache, partial
+from functools import lru_cache, partial
 from html.parser import HTMLParser
 from pathlib import Path
 from types import MappingProxyType
@@ -576,7 +576,7 @@ class Elements(HTMLParser):
 
 @pytest.fixture(scope="module")
 def parse_elements():
-    @cache
+    @lru_cache(maxsize=512)
     def parse(page):
         # Key by HTML so the regression probes still parse their modified pages.
         return tuple(

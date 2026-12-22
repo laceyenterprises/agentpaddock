@@ -15,7 +15,8 @@ BARE_KEY_ONLY = (
 MODEL_RESOLVES = r"model\s+(?:resolves|(?:is|gets)\s+(?:pinned|selected|resolved))\b"
 MIGRATION_SUBJECT = (
     r"\b(?:model[ -]pinned|pinned (?:tasks?|cells?|runs?|to a model)"
-    r"|model(?:l)?ed (?:tasks?|cells?|runs?)|(?:tasks?|cells?|runs?) (?:that resolve to|with) a model"
+    r"|model(?:l)?ed (?:tasks?|cells?|runs?)"
+    r"|(?:tasks?|cells?|runs?) (?:that (?:resolve to|pin)|with) a model"
     r"|task(?:[-_ ]id)?[>}]*@[<{]?model)\b"
 )
 ABSENT_MODEL = (
@@ -26,17 +27,19 @@ ABSENT_MODEL = (
 )
 UNMODELLED_SUBJECT = (
     rf"(?:{ABSENT_MODEL}|\bunpinned\b"
-    r"|\bunless (?:an? |the )?(?:tasks?|cells?|runs?) resolves? (?:to )?a model\b)"
+    r"|\bunless (?:an? |the )?(?:tasks?|cells?|runs?) resolves? (?:to )?a model\b"
+    r"|\bunless (?:a|the) model (?:is|gets) (?:pinned|resolved|set|specified)\b"
+    r"|\b(?:do|does)(?: not|n['’]t) (?:pin|resolve(?: to)?|have) (?:a |the )?model\b)"
 )
 # A sentence, list item or table row can connect the mismatch to both sides.
-MIGRATION_ITEM_BOUNDARY = r"\|\s*\||\s(?:[-+*]|\d+[.)])\s"
+MIGRATION_ITEM_BOUNDARY = r"\|\s*\||(?:^|\n)[ \t]*(?:[-+*]|\d+[.)])[ \t]+"
 MIGRATION_BOUNDARY = rf"(?:^|[.!?;]|{MIGRATION_ITEM_BOUNDARY})"
 MIGRATION_TEXT = rf"(?:(?!{MIGRATION_ITEM_BOUNDARY}|{CONTRAST})[^.!?;])"
 NO_MIGRATION_STATEMENT = (
     r"\s*[*_]*no migrations? (?:is|are) (?:needed|required)[*_]*(?=\s*(?:[.!?;]|$))"
 )
-# A dot inside a filename or identifier does not end the subject's clause.
-NO_MIGRATION_BREAK = r"(?:\.(?!\w)|[!?;])"
+# Dots in filenames, identifiers and common abbreviations stay in the clause.
+NO_MIGRATION_BREAK = r"(?:(?<!\be\.g)(?<!\bi\.e)\.(?!\w)|[!?;])"
 NO_MIGRATION_BOUNDARY = rf"(?:^|{NO_MIGRATION_BREAK}|{MIGRATION_ITEM_BOUNDARY})"
 NO_MIGRATION_TEXT = (
     rf"(?:(?!{MIGRATION_ITEM_BOUNDARY}|{CONTRAST}|{NO_MIGRATION_BREAK})[\s\S])"
@@ -161,6 +164,7 @@ CONTRACT = {
                 rf"|{BASELINE_MISMATCH}|{MISSING_BASELINE_ENTRY}",
             ],
             "scope": "section",
+            "preserve_list_boundaries": True,
             "reject_subject": [],
             "reject": [
                 UNQUALIFIED_NO_MIGRATION,

@@ -517,7 +517,7 @@
       "date": "2026-12-19",
       "kind": "grading",
       "excludes": null,
-      "summary": "All 15 review tasks using review_checks advance one task_version. hard-review-decoy-decision-replies moves from version 12 to 13; hard-review-multi-defect-tool-calls and hard-review-multi-defect-tool-calls-v2 move from version 8 to 9; hard-review-clean-long, hard-review-cross-file-v2, hard-review-decoy-job-leases, review-corrupt-refresh-checkpoint, review-rescue-local-tip and review-stale-lock-recovery move from version 7 to 8; hard-review-multi-defect-outbox-v2 and review-publish-guard-order move from version 6 to 7; hard-review-cross-file, hard-review-multi-defect-outbox, review-clean-retention-plan and review-retry-empty-page move from version 5 to 6. The shared review verifier records read evidence as an optional process check when it evaluates a submission. The displayed read-evidence rate uses only recorded checks. Recall thresholds, decoy budgets, and precision budgets are unchanged. A submission now passes if read evidence was its only failed required check.",
+      "summary": "All 15 review tasks using review_checks advance one task_version. hard-review-decoy-decision-replies moves from version 12 to 13; hard-review-multi-defect-tool-calls and hard-review-multi-defect-tool-calls-v2 move from version 8 to 9; hard-review-clean-long, hard-review-cross-file-v2, hard-review-decoy-job-leases, review-corrupt-refresh-checkpoint, review-rescue-local-tip and review-stale-lock-recovery move from version 7 to 8; hard-review-multi-defect-outbox-v2 and review-publish-guard-order move from version 6 to 7; hard-review-cross-file, hard-review-multi-defect-outbox, review-clean-retention-plan and review-retry-empty-page move from version 5 to 6. The shared review verifier records read evidence as an optional process check when it evaluates a submission. The displayed read-evidence rate uses only recorded checks. Recall thresholds, decoy budgets, and precision budgets are unchanged. A submission that previously failed only the read-evidence check now passes.",
       "boundary": "Earlier and newer versions of each task are not comparable. Old results retain their original task versions."
     },
     {
@@ -543,6 +543,14 @@
       "excludes": null,
       "summary": "hard-review-decoy-tournament-seeding, hard-review-multi-defect-notebook-sync, hard-review-multi-defect-studio-recurrence and hard-review-multi-defect-transit-fares move from task_version 1 to 2 with advisory category grading.",
       "boundary": "Results from earlier versions are not pooled with version 2."
+    },
+    {
+      "id": "HARDTIER-03",
+      "date": "2026-12-20",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "hard-review-multi-defect-choir-program-timing began crediting single-line findings on the beat advance skipped by quiet movements, at program.py line 90.",
+      "boundary": "This correction shipped in task_version 1 before any version 1 results were published. TASKTRUTH-01 subsequently advanced the task to version 2."
     },
     {
       "id": "GRADEFAIR-02",
@@ -575,6 +583,14 @@
       "excludes": null,
       "summary": "hard-review-clean-long moves from task_version 9 to 10. The staged notifier fixes delivery, persistence, timing and CLI defects, and the verifier grades blocking findings without a tolerated window. docs-gym-baseline-keys moves from task_version 11 to 12. Its verifier accepts two more ways to describe a baseline mismatch and rejects unqualified claims that migration is unnecessary.",
       "boundary": "Saved hard-review-clean-long submissions cannot be regraded because the staged files changed. Saved docs-gym-baseline-keys submissions can be regraded at version 12 because the staged files are unchanged."
+    },
+    {
+      "id": "GRADEFAIR-03",
+      "date": "2026-12-21",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "docs-gym-baseline-keys moves from task_version 12 to 13. Its verifier accepts passive and negated descriptions of the unmodelled case and keeps migration guidance together across inline hyphens and common abbreviations. fix-corrupt-refresh-checkpoint moves from task_version 3 to 4. Its read-error test accepts FileIO subclasses that also inherit from an abstract I/O base class.",
+      "boundary": "Scores compare only within the same task version. Saved submissions can be regraded because the staged files did not change."
     }
   ],
   "schema": "paddock-changelog/v1"

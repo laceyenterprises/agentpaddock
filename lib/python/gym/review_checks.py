@@ -335,7 +335,8 @@ def evaluate(
     For clean controls, ``no_blocking`` counts all blocking findings except
     valid findings contained in a tolerated window expanded by ``slack``
     that match its ``expected_category`` when declared and avoid all decoy
-    windows expanded by ``slack``.
+    windows expanded by ``slack``. Only clean controls can declare
+    ``expected_category`` on tolerated windows.
 
     By default, repeat hits on a credited defect are excess blocking findings.
     With ``duplicates_neutral``, a valid uncredited blocking finding eligible
@@ -376,6 +377,8 @@ def evaluate(
             None,
         ):
             raise ValueError("unknown window category")
+    if not clean_control and any("expected_category" in window for window in tolerated):
+        raise ValueError("tolerated window categories require a clean control")
     if any("any_of" in window for window in tolerated):
         raise ValueError("tolerated windows cannot use any_of")
     author = [w for d in defects for w in _alternatives(d)] + list(tolerated)

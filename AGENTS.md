@@ -71,5 +71,8 @@ cost change control: the pull request quotes the maintainer's authorization,
 and the policy test must still pass.
 
 The fast unit subset is the explicit list in the [ci workflow](.github/workflows/ci.yml).
-Add a test file there when it runs standalone in seconds. Docker-backed tests and
-the slow corpora run locally (`python3 -m pytest tests -q`).
+Add a test file there when it runs standalone in seconds. The fast subset runs
+with `pytest -n 4 --dist loadfile`. Keep collection order and parameter IDs
+deterministic across workers, and keep writable test state in temporary
+directories. Docker-backed tests and the slow corpora run locally
+(`python3 -m pytest tests -q`).

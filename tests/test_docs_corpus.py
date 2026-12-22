@@ -3299,6 +3299,26 @@ Model-pinned tasks use `<task-id>@<model>`.
             id="no-migration-after-dotted-filename-sentence",
         ),
         pytest.param(
+            "Model-pinned tasks use `<task>@<model>`, which does not match bare entries in old baselines. "
+            "Unmodelled runs (e.g. legacy tasks, i.e. tasks without a pin) still match bare entries; "
+            "no migration is needed.",
+            True,
+            id="no-migration-after-abbreviations",
+        ),
+        pytest.param(
+            "Model-pinned tasks use `<task>@<model>`, which does not match bare entries in old baselines. "
+            "Unmodelled runs - those without a pin - still match bare entries; no migration is needed.",
+            True,
+            id="no-migration-after-inline-hyphens",
+        ),
+        pytest.param(
+            "Model-pinned tasks use `<task>@<model>`, which does not match bare entries in old baselines.\n"
+            "- Unmodelled runs still match bare entries\n"
+            "- No migration is needed.",
+            False,
+            id="separate-list-item-is-unqualified",
+        ),
+        pytest.param(
             "Unmodelled runs still match bare entries; no migration is needed. "
             "The old baseline's bare entry will not match a model-pinned task's lookup key. "
             "No migration is needed.",
@@ -3390,6 +3410,17 @@ def test_baseline_migration_rejects_unqualified_denial_in_raw_multiline_section(
         ("Any old baseline continues to match tasks that never resolve a model.", True),
         ("All saved baselines continue to match tasks without a resolved model.", True),
         ("No existing baseline needs an update unless the task resolves a model.", True),
+        ("No existing baseline needs an update unless a model is pinned.", True),
+        (
+            "Old baselines still match tasks that do not pin a model, "
+            "whereas model-pinned tasks need updated keys.",
+            True,
+        ),
+        (
+            "Old baselines still match tasks that pin a model, "
+            "whereas tasks that don't resolve a model use bare keys.",
+            False,
+        ),
         ("Every legacy baseline stays unchanged for tasks with a falsy model.", True),
         (
             "Old baselines still match model-pinned tasks, "

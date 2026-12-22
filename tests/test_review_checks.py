@@ -69,6 +69,18 @@ def test_tolerated_secondary_defect():
     )["precision"]["ok"]
 
 
+def test_non_control_rejects_tolerated_window_category():
+    with pytest.raises(
+        ValueError, match="tolerated window categories require a clean control"
+    ):
+        checks(
+            [],
+            tolerated=[
+                {**WINDOW, "file": "other.py", "expected_category": "data-loss"}
+            ],
+        )
+
+
 def test_default_false_blocking_budget_and_category_optional():
     result = checks([finding(category="correctness"), finding(file="other.py")])
     assert result["precision"]["ok"]

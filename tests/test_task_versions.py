@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from gym.schema import load_task
+from gym_test_support import TASKTRUTH_01
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFESTS = tuple(sorted((ROOT / "tasks").glob("*/task.toml")))
@@ -266,17 +267,14 @@ def test_every_task_declares_task_version(manifest):
                 "fix-corrupt-refresh-checkpoint",
             }
         )  # GRADEFAIR-02
-        + (
-            manifest.parent.name
-            in {
-                "hard-review-clean-trail-elevation",
-                "hard-review-multi-defect-choir-program-timing",
-            }
-        )  # TASKTRUTH-01
+        + (manifest.parent.name in TASKTRUTH_01)
         + (manifest.parent.name == "hard-review-clean-long")  # TASKTRUTH-02
         + (
             manifest.parent.name in {"hard-review-clean-long", "docs-gym-baseline-keys"}
         )  # TASKTRUTH-03
+        + (
+            manifest.parent.name in {"docs-gym-baseline-keys", "fix-corrupt-refresh-checkpoint"}
+        )  # Baseline prose and checkpoint FileIO compatibility.
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
