@@ -72,6 +72,13 @@ A run bundle is one pull request that adds one results document,
    `results/prices/`; never edit a cost by hand, since validation recomputes
    it.
 
+Hosted cell metrics can include `normalized_token_usage` with one versioned
+record per run and disjoint `fresh_input`, `cache_read` and `output`. Version 1
+subtracts cache reads from inclusive input and adds separate cache writes to
+Claude exec input. Reasoning is already in reported output. Raw counters and
+source stamps remain available. Unknown or inconsistent sources leave the cell
+total null. Pricing and quota estimates retain their respective accounting bases.
+
 4. **Validate and preview**:
 
    ```bash

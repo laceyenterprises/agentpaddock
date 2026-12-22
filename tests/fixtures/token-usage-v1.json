@@ -1,0 +1,342 @@
+[
+  {
+    "id": "paddock-inclusive",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5
+    },
+    "tokens": {
+      "fresh_input": 45,
+      "cache_read": 65,
+      "output": 20
+    },
+    "reason": null
+  },
+  {
+    "id": "claude-exec-exclusive",
+    "row": {
+      "token_usage_source": "claude-code-exec-json",
+      "token_usage_input": 30,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5,
+      "worker_kind": "claude-code"
+    },
+    "tokens": {
+      "fresh_input": 45,
+      "cache_read": 65,
+      "output": 20
+    },
+    "reason": null
+  },
+  {
+    "id": "claude-transcript-inclusive",
+    "row": {
+      "token_usage_source": "session-ledger+pricing-table-synthetic",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5,
+      "worker_kind": "claude-code"
+    },
+    "tokens": {
+      "fresh_input": 45,
+      "cache_read": 65,
+      "output": 20
+    },
+    "reason": null
+  },
+  {
+    "id": "codex-inclusive",
+    "row": {
+      "token_usage_source": "codex-exec-json",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5,
+      "worker_kind": "codex"
+    },
+    "tokens": {
+      "fresh_input": 45,
+      "cache_read": 65,
+      "output": 20
+    },
+    "reason": null
+  },
+  {
+    "id": "legacy-mislabeled",
+    "row": {
+      "token_usage_source": "codex-exec-json",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5,
+      "worker_kind": "hammer-claude"
+    },
+    "tokens": null,
+    "reason": "ambiguous_exec_source"
+  },
+  {
+    "id": "untagged",
+    "row": {
+      "token_usage_source": null,
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5
+    },
+    "tokens": null,
+    "reason": "missing_source"
+  },
+  {
+    "id": "live-floor",
+    "row": {
+      "token_usage_source": "live-floor",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5
+    },
+    "tokens": null,
+    "reason": "unknown_source"
+  },
+  {
+    "id": "missing",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": null,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5
+    },
+    "tokens": null,
+    "reason": "missing_counter"
+  },
+  {
+    "id": "missing-exclusive-writes",
+    "row": {
+      "token_usage_source": "claude-code-exec-json",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": null,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5
+    },
+    "tokens": null,
+    "reason": "missing_counter"
+  },
+  {
+    "id": "invalid-cache",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 115,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5
+    },
+    "tokens": null,
+    "reason": "inconsistent_counters"
+  },
+  {
+    "id": "invalid-writes",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 55,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5
+    },
+    "tokens": null,
+    "reason": "inconsistent_counters"
+  },
+  {
+    "id": "invalid-reasoning",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 25
+    },
+    "tokens": null,
+    "reason": "inconsistent_counters"
+  },
+  {
+    "id": "fractional",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": 110.5,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5
+    },
+    "tokens": null,
+    "reason": "invalid_counter"
+  },
+  {
+    "id": "model-overlap",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5,
+      "token_usage_by_model_json": {
+        "model-a": {
+          "input": 90,
+          "cacheRead": 60,
+          "cacheWrite": 10,
+          "output": 15,
+          "reasoning": 4
+        },
+        "unknown": {
+          "input": 20,
+          "cacheRead": 5,
+          "cacheWrite": 5,
+          "output": 5,
+          "reasoning": 1
+        }
+      }
+    },
+    "tokens": {
+      "fresh_input": 45,
+      "cache_read": 65,
+      "output": 20
+    },
+    "reason": null
+  },
+  {
+    "id": "model-only",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": null,
+      "token_usage_cache_read": null,
+      "token_usage_cache_write": 15,
+      "token_usage_output": null,
+      "token_usage_reasoning": 5,
+      "token_usage_by_model_json": {
+        "model-a": {
+          "input": 90,
+          "cacheRead": 60,
+          "cacheWrite": 10,
+          "output": 15,
+          "reasoning": 4
+        },
+        "unknown": {
+          "input": 20,
+          "cacheRead": 5,
+          "cacheWrite": 5,
+          "output": 5,
+          "reasoning": 1
+        }
+      }
+    },
+    "tokens": {
+      "fresh_input": 45,
+      "cache_read": 65,
+      "output": 20
+    },
+    "reason": null
+  },
+  {
+    "id": "model-conflict",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 19,
+      "token_usage_reasoning": 5,
+      "token_usage_by_model_json": {
+        "model-a": {
+          "input": 90,
+          "cacheRead": 60,
+          "cacheWrite": 10,
+          "output": 15,
+          "reasoning": 4
+        },
+        "unknown": {
+          "input": 20,
+          "cacheRead": 5,
+          "cacheWrite": 5,
+          "output": 5,
+          "reasoning": 1
+        }
+      }
+    },
+    "tokens": null,
+    "reason": "model_aggregate_mismatch"
+  },
+  {
+    "id": "model-annotation",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5,
+      "token_usage_by_model_json": {
+        "model-a": {
+          "output": 15
+        }
+      }
+    },
+    "tokens": {
+      "fresh_input": 45,
+      "cache_read": 65,
+      "output": 20
+    },
+    "reason": null
+  },
+  {
+    "id": "zero",
+    "row": {
+      "token_usage_source": "paddock-inclusive-v1",
+      "token_usage_input": 0,
+      "token_usage_cache_read": 0,
+      "token_usage_cache_write": 0,
+      "token_usage_output": 0,
+      "token_usage_reasoning": 0
+    },
+    "tokens": {
+      "fresh_input": 0,
+      "cache_read": 0,
+      "output": 0
+    },
+    "reason": null
+  },
+  {
+    "id": "declared-zero",
+    "row": {
+      "token_usage_source": "no-llm-deterministic-runner",
+      "token_usage_input": null,
+      "token_usage_cache_read": null,
+      "token_usage_cache_write": null,
+      "token_usage_output": null,
+      "token_usage_reasoning": null
+    },
+    "tokens": {
+      "fresh_input": 0,
+      "cache_read": 0,
+      "output": 0
+    },
+    "reason": null
+  }
+]
