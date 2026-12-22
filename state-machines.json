@@ -578,6 +578,7 @@
       "outcome=outcomes.FORMAT_FAILED",
       "outcome=outcomes.INTEGRITY_HOLD if flags else verdict.outcome",
       "outcome=outcomes.NO_SUBMISSION",
+      "outcome=verdict",
       "outcome=verdict.outcome",
       "status == 'captured'",
       "terminalStatus: self.terminal_status",
@@ -612,6 +613,9 @@
       "statuses = payload.get('providerStatuses')",
       "statuses = selected",
       "str(row.get('state') or '').lower() == _STATE_EXHAUSTED"
+    ],
+    "research.py": [
+      "statement, url, quote = (oracle[fact][k] for k in ('text', 'url', 'quote'))"
     ],
     "doc_checks.py": [
       "outcome_split = ';\\\\s*(?=(?:success|exhaustion|invalid)\\\\b)|,?\\\\s+(?:and\\\\s+)?(?=[024]\\\\s+(?:for|on|after|if|when|with|otherwise)\\\\b)'"

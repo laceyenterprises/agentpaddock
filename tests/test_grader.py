@@ -408,3 +408,79 @@ def test_no_subchecks_score_is_null(example_task):
     assert cell.subchecks == []
     assert cell.score is None
     assert cell.to_dict()["score"] is None
+
+
+@pytest.mark.parametrize(
+    ("second_fact", "uncited", "expected"),
+    [(True, 1, "passed"), (False, 1, "error"), (True, 2, "failed")],
+)
+def test_public_research_replay(monkeypatch, second_fact, uncited, expected):
+    from gym import grader, research
+    from gym.fact_judge import FactJudgeVerdict, build_judge_prompt
+    from gym.suite import discover_tasks
+
+    task = discover_tasks(TASKS_DIR, suite="research", task="research-scale-pr-worktrees")[0]
+    assert all(t.suite != "research" for t in discover_tasks(TASKS_DIR, suite="all"))
+    sources, _, oracle = research.inputs(task)
+    url = next(iter(sources))
+    claims = [{"text": fact["text"], "citation_url": url} for fact in oracle.values()]
+    # Two 2-point facts plus one 3-point fact reach exactly 0.70. The
+    # fourth statement is unsupported, exactly 0.25 of the brief.
+    claims[1]["citation_url"] = "https://example.org/absent"
+    if uncited == 2:
+        claims[2]["citation_url"] = ""
+    requests = {"one": [], "two": []}
+
+    class Judge:
+        def __init__(self, vendor):
+            self.vendor = self.judge_id = vendor
+
+        def judge(self, req):
+            requests[self.vendor].append(req)
+            assert req.task_id == "research"
+            assert "solver-id" not in build_judge_prompt(req)
+            quote = next(
+                (item["quote"] for item in oracle.values() if item["text"] == req.statement), ""
+            )
+            if req.fact.startswith("claim-"):
+                holds = bool(quote)
+            else:
+                quote = req.statement if req.statement in req.document else ""
+                holds = bool(quote) and (
+                    self.vendor == "one" or second_fact or req.fact != "fact-0"
+                )
+            return FactJudgeVerdict(self.judge_id, self.vendor, holds, quote if holds else "", "")
+
+    monkeypatch.setattr(
+        grader, "_load_fact_judges", lambda: grader._FactJudgeConfig((Judge("one"), Judge("two")))
+    )
+    cell = grade(task, Trajectory("succeeded", {"claims": claims}, launch_request_id="solver-id"))
+    evidence = cell.execution_provenance["researchGrade"]
+    assert cell.outcome == expected
+    assert evidence["profile"] == "snapshot-replay"
+    assert evidence["publicSources"] is True and evidence["distinctJudgeVendors"] == 2
+    assert evidence["judgeCalls"] == sum(map(len, requests.values())) <= research.MAX_JUDGE_CALLS
+    assert requests["one"] == requests["two"]
+    if uncited == 1:
+        assert evidence["judges"][0]["recall"] == 0.70
+        assert evidence["judges"][0]["unsupportedShare"] == 0.25
+    assert evidence["agreement"]["verdict"] is (expected != "error")
+    assert all(
+        req.statement != claims[1]["text"] or req.fact.startswith("fact-")
+        for req in requests["one"]
+    )
+    assert "rationale" not in json.dumps(evidence)
+
+
+def test_research_unavailable_source_never_calls_judges(tmp_path):
+    import shutil
+
+    from gym import research
+
+    task_name = "research-factory-build-provenance"
+    shutil.copytree(TASKS_DIR / task_name, tmp_path / task_name)
+    task = load_task(tmp_path / task_name)
+    (tmp_path / task_name / "sources" / "reference.md").write_text("changed")
+    verdict, reason, evidence = research.grade(task, {"claims": []}, [object(), object()], None)
+    assert (verdict, reason) == ("error", "research_snapshots_or_oracle_unavailable")
+    assert evidence["judgeCalls"] == 0 and evidence["publicSources"] is False

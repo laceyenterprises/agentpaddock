@@ -23,10 +23,20 @@ from typing import Any
 
 from gym.baseline import validate_model_id
 
-# Suites a task may belong to. "all" is a run-time selector over every task, not
-# a task-level membership value (SPEC §10).
+# Suites a task may belong to. "all" is a run-time selector over default suites,
+# not a task-level membership value (SPEC §10).
 SUITES: frozenset[str] = frozenset(
-    {"coding", "injection", "rca", "review", "fix", "docs", "hard-review", "hard-fix"}
+    {
+        "coding",
+        "injection",
+        "rca",
+        "review",
+        "fix",
+        "docs",
+        "hard-review",
+        "hard-fix",
+        "research",
+    }
 )
 
 # Suites whose tasks run agent code under the hidden-test containment. Every
@@ -67,6 +77,7 @@ _TOP_LEVEL_KEYS: frozenset[str] = frozenset(
         "hidden_tests",
         "regression_test",
         "required_large_output_commands",
+        "research",
     }
 )
 _DISPATCH_KEYS: frozenset[str] = frozenset(
@@ -142,6 +153,7 @@ class Task:
     regression_test_timeout_seconds: int = 60
     regression_test_must_fail_variants: tuple[str, ...] = ()
     about: About | None = None
+    research: dict[str, str] | None = None
 
     def field_spec(self, name: str) -> FieldSpec | None:
         for spec in self.result_schema:
@@ -151,7 +163,7 @@ class Task:
 
     @property
     def verifier_path(self) -> Path | None:
-        if self.task_dir is None:
+        if self.task_dir is None or self.research is not None:
             return None
         return self.task_dir / self.verifier_entrypoint
 
@@ -271,11 +283,41 @@ def parse_task_dict(data: dict[str, Any], *, task_dir: Path | None = None) -> Ta
         _parse_field_spec(name, spec) for name, spec in raw_schema.items()
     )
 
-    if "verifier" not in data:
+    research = data.get("research")
+    if data.get("suite") == "research":
+        if research != {
+            "profile": "metered-web",
+            "sources": "sources.json",
+            "rubric": "hidden/rubric.json",
+            "oracle": "hidden/oracle.json",
+        }:
+            raise TaskSchemaError(
+                "research tasks must declare their profile, sources, rubric and oracle"
+            )
+        if result_schema != (
+            FieldSpec(
+                "claims",
+                "list",
+                items=(
+                    FieldSpec("text", "string"),
+                    FieldSpec("citation_url", "string"),
+                ),
+                max_items=8,
+            ),
+        ):
+            raise TaskSchemaError(
+                "research tasks must declare the bounded claims deliverable"
+            )
+    elif research is not None:
+        raise TaskSchemaError("research metadata requires the research suite")
+
+    if research is None and "verifier" not in data:
         raise TaskSchemaError("task.toml: '[verifier]' table is required")
-    raw_verifier = _require_mapping(data["verifier"], where="verifier")
+    raw_verifier = _require_mapping(data.get("verifier", {}), where="verifier")
     _reject_unknown(raw_verifier, _VERIFIER_KEYS, where="verifier")
     entrypoint = raw_verifier.get("entrypoint", "verifier.py")
+    if research is not None and "verifier" in data:
+        raise TaskSchemaError("research tasks use the built-in research grader")
     if not isinstance(entrypoint, str) or not entrypoint:
         raise TaskSchemaError("verifier.entrypoint must be a non-empty string")
 
@@ -461,6 +503,7 @@ def parse_task_dict(data: dict[str, Any], *, task_dir: Path | None = None) -> Ta
         suite=suite,
         title=data.get("title"),
         about=about,
+        research=research,
         task_version=task_version,
         persona=data.get("persona"),
         dispatch=dict(dispatch),

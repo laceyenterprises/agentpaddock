@@ -1,0 +1,24 @@
+id = "research-factory-build-provenance"
+task_version = 1
+suite = "research"
+title = "Build provenance for a software factory"
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+
+[research]
+profile = "metered-web"
+sources = "sources.json"
+rubric = "hidden/rubric.json"
+oracle = "hidden/oracle.json"
+
+[result_schema.claims]
+type = "list"
+max_items = 8
+
+[result_schema.claims.items]
+text = { type = "string" }
+citation_url = { type = "string" }
