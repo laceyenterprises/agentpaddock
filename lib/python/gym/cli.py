@@ -308,6 +308,7 @@ def cmd_run(
             on_progress=checkpoint,
             concurrency=getattr(args, "concurrency", 1),
         )
+        checkpoint(result)
     except (locks_mod.LockError, OSError) as exc:
         print(f"[hq gym] {exc}", file=sys.stderr)
         return EXIT_ERROR

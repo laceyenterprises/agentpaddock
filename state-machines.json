@@ -600,6 +600,7 @@
       "g.cell.outcome == outcomes.ERROR",
       "outcome=outcomes.AGENT_ERROR",
       "outcome=outcomes.ERROR",
+      "terminal_status='provider_unavailable'",
       "view['terminalStatus'] = cell.terminal_status"
     ],
     "toc_matrix.py": [

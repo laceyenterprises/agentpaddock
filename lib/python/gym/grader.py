@@ -273,6 +273,9 @@ class Cell:
     result_redactor: Callable[[Any], Any] | None = field(default=None, repr=False)
     fact_judgments: list[dict[str, Any]] = field(default_factory=list)
 
+    completed_at: str | None = None
+    suite: str | None = None
+
     def to_dict(self) -> dict[str, Any]:
         result = {
             "task": self.task_id,

@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -358,6 +359,9 @@ def test_run_alert_failure_preserves_results(tmp_path, capsys, scenario, json_ou
             assert payload.pop("alerts_undelivered") == undelivered
             saved = json.loads(Path(payload.pop("result_path")).read_text())
             assert saved["summary"]["cells"] == payload["cells"]
+            assert saved["summary"]["complete"] is True
+            for cell in payload["cells"]:
+                assert datetime.fromisoformat(cell.pop("completedAt")).tzinfo == UTC
             assert payload["tasks"] == len(task_ids)
             assert payload["model"] == "synthetic-model"
             assert payload["regression"]["established"] is True
@@ -962,9 +966,11 @@ def test_run_json_agent_error_reports_error_count_and_reason(tmp_path):
     assert payload["passed"] == 0
     assert payload["failed"] == 0
     assert payload["errors"] == 1
+    assert datetime.fromisoformat(payload["cells"][0].pop("completedAt")).tzinfo == UTC
     assert payload["cells"] == [
         {
             "task": "mini-pass",
+            "suite": "rca",
             "task_version": 1,
             "verdict": outcomes.AGENT_ERROR,
             "reason": "worker id gym-mini-pass-1234 was refused",
