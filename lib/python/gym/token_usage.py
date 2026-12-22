@@ -59,7 +59,12 @@ def normalize_usage(row: Mapping[str, Any]) -> dict[str, Any]:
             "tokens": dict.fromkeys(("fresh_input", "cache_read", "output"), 0),
         }
     exclusive = stamp.removesuffix("-exec-json") in _CLAUDE_EXEC and stamp.endswith("-exec-json")
-    if not exclusive and stamp not in {"session-ledger", "codex-exec-json", "paddock-inclusive-v1"}:
+    if not exclusive and stamp not in {
+        "session-ledger",
+        "codex-exec-json",
+        "paddock-inclusive-v1",
+        "grok-session-usage",
+    }:
         return unknown("unknown_source" if source else "missing_source")
 
     def valid(value: Any) -> bool:
@@ -82,6 +87,11 @@ def normalize_usage(row: Mapping[str, Any]) -> dict[str, Any]:
         for bucket in breakdown.values():
             if not isinstance(bucket, dict):
                 return unknown("invalid_model_breakdown")
+            if stamp == "grok-session-usage" and (
+                bucket.get("usageIsIncomplete") is True
+                or bucket.get("costUnknownReason") == "usage-incomplete"
+            ):
+                return unknown("partial_usage")
             counters = dict(bucket)
             for field in ("cacheRead", "cacheWrite"):
                 alias = COLUMNS[field].removeprefix("token_usage_")
