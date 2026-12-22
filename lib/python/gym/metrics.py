@@ -20,6 +20,8 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
+from gym.token_usage import normalize_usage
+
 #: worker_runs token columns summed across a launch's runs.
 TOKEN_COLUMNS: tuple[str, ...] = (
     "token_usage_input",
@@ -112,6 +114,14 @@ def _model_key(value: str) -> str:
     return _SNAPSHOT_SUFFIX.sub("", key)
 
 
+def _normalized_token_usage(runs: list[dict], attempts: int) -> dict:
+    known = [run["tokens"] for run in runs if run["tokens"] is not None]
+    totals = None
+    if known and len(known) == attempts:
+        totals = {field: sum(tokens[field] for tokens in known) for field in known[0]}
+    return {"runs": runs, "normalized_runs": len(known), "tokens": totals}
+
+
 def launch_metrics(
     runs: list[dict[str, Any]], *, worker_class: str | None = None
 ) -> dict[str, Any]:
@@ -167,6 +177,18 @@ def launch_metrics(
     return {
         "run_ids": [str(run.get("run_id")) for run in runs],
         "attempts": len(runs),
+        "normalized_token_usage": _normalized_token_usage(
+            [
+                {
+                    "run_id": run.get("run_id"),
+                    **normalize_usage(
+                        {**run, "worker_kind": worker_class or run.get("worker_kind")}
+                    ),
+                }
+                for run in runs
+            ],
+            len(runs),
+        ),
         **tokens,
         # Per run, aligned with ``run_ids``: which capture path wrote the token
         # columns. MEG-03 prices only sources whose input column is total input.
@@ -208,6 +230,13 @@ def combine_launch_metrics(measurements: list[dict[str, Any] | None]) -> dict[st
     for name in ("run_ids", "token_usage_sources"):
         result[name] = [value for item in parts for value in item.get(name, [])]
     result["attempts"] = sum(item.get("attempts", 0) for item in parts)
+    usage_parts = [item.get("normalized_token_usage") or {} for item in parts]
+    result["normalized_token_usage"] = _normalized_token_usage(
+        [run for usage in usage_parts for run in (usage.get("runs") or [])],
+        result["attempts"],
+    )
+    if any(usage.get("tokens") is None for usage in usage_parts):
+        result["normalized_token_usage"]["tokens"] = None
     observed: dict[str, int] = {}
     for item in parts:
         for model, count in item.get("observed_models", {}).items():
