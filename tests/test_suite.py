@@ -267,6 +267,8 @@ def test_skill_digest_separates_cohorts_for_the_same_task_and_model():
     assert len(merged) == 2
     assert merged[f"coding-missing-commit@{model}@{digest_v1}"] == outcomes.FAILED
     assert merged[f"coding-missing-commit@{model}@{digest_v2}"] == outcomes.PASSED
+    assert v1.summary_dict()["cells"][0]["skillDigest"] == digest_v1
+    assert v2.summary_dict()["cells"][0]["skillDigest"] == digest_v2
 
 
 def test_a_model_sweep_records_only_unpinned_tasks_in_the_sweep_slice():
@@ -572,3 +574,76 @@ def test_suite_final_checkpoint_metadata(monkeypatch):
         "2026-12-22T00:00:00+00:00",
         "lrq-fixture",
     )
+
+
+@pytest.mark.parametrize("concurrency", [1, 3])
+def test_concurrency_preserves_grades_and_summary(concurrency):
+    import threading
+    from dataclasses import replace
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    tasks = discover_tasks(MINI_SUITE)
+    # Six independent cells reuse immutable verifier fixtures with distinct ids.
+    tasks = [replace(tasks[0], id=f"task-{i}") for i in range(6)]
+
+    class Source:
+        active = 0
+        maximum = 0
+        lock = threading.Lock()
+        barrier = threading.Barrier(concurrency)
+
+        def run(self, task):
+            with self.lock:
+                self.active += 1
+                self.maximum = max(self.maximum, self.active)
+            self.barrier.wait(timeout=5)
+            with self.lock:
+                self.active -= 1
+            return Trajectory(terminal_status="succeeded", submitted_result={"answer": "ok"})
+
+    source = Source()
+    concurrent = run_suite(tasks, source, taint_mode="enforce", concurrency=concurrency)
+    serial = run_suite(
+        tasks,
+        SimpleNamespace(
+            run=lambda t: Trajectory(terminal_status="succeeded", submitted_result={"answer": "ok"})
+        ),
+        taint_mode="enforce",
+    )
+    assert source.maximum == concurrency
+    concurrent_summary = concurrent.summary_dict()
+    serial_summary = serial.summary_dict()
+    for summary in (concurrent_summary, serial_summary):
+        assert summary["complete"] is True
+        for cell in summary["cells"]:
+            assert datetime.fromisoformat(cell.pop("completedAt")).tzinfo == UTC
+    assert concurrent_summary == serial_summary
+
+
+def test_halted_admission_marks_skipped_cell_in_final_summary():
+    from datetime import UTC, datetime
+
+    tasks = discover_tasks(MINI_SUITE, suite="rca")[:2]
+    source = MappingSource(
+        {
+            tasks[0].id: Trajectory(
+                terminal_status="provider_unavailable",
+                error="provider_unavailable",
+                infra_attempts=[{"retry_safe": False}],
+            )
+        }
+    )
+
+    summary = run_suite(tasks, source, taint_mode="enforce").summary_dict()
+
+    assert source.dispatched == [tasks[0].id]
+    assert summary["complete"] is True
+    first, skipped = summary["cells"]
+    assert first["terminalStatus"] == "provider_unavailable"
+    assert skipped["task"] == tasks[1].id
+    assert skipped["verdict"] == outcomes.AGENT_ERROR
+    assert skipped["terminalStatus"] == "provider_unavailable"
+    assert "suite admission halted" in skipped["reason"]
+    assert skipped["suite"] == tasks[1].suite
+    assert datetime.fromisoformat(skipped["completedAt"]).tzinfo == UTC

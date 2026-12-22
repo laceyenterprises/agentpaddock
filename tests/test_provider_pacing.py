@@ -236,40 +236,6 @@ def test_terminal_synthetic_error_is_provider_unavailable(tmp_path, error):
     assert error.split(":")[0] in ProviderHealth(path).check()
 
 
-@pytest.mark.parametrize("concurrency", [1, 3])
-def test_concurrency_preserves_grades_and_summary(concurrency):
-    tasks = discover_tasks(FIXTURES_DIR / "mini-suite")
-    # Six independent cells reuse immutable verifier fixtures with distinct ids.
-    tasks = [replace(tasks[0], id=f"task-{i}") for i in range(6)]
-
-    class Source:
-        active = 0
-        maximum = 0
-        lock = threading.Lock()
-        barrier = threading.Barrier(concurrency)
-
-        def run(self, task):
-            with self.lock:
-                self.active += 1
-                self.maximum = max(self.maximum, self.active)
-            self.barrier.wait(timeout=5)
-            with self.lock:
-                self.active -= 1
-            return Trajectory(terminal_status="succeeded", submitted_result={"answer": "ok"})
-
-    source = Source()
-    concurrent = run_suite(tasks, source, taint_mode="enforce", concurrency=concurrency)
-    serial = run_suite(
-        tasks,
-        SimpleNamespace(
-            run=lambda t: Trajectory(terminal_status="succeeded", submitted_result={"answer": "ok"})
-        ),
-        taint_mode="enforce",
-    )
-    assert source.maximum == concurrency
-    assert concurrent.summary_dict() == serial.summary_dict()
-
-
 def test_default_cli_is_serial():
     assert build_parser().parse_args(["run"]).concurrency == 1
     assert build_parser().parse_args(["run", "--concurrency", "3"]).concurrency == 3

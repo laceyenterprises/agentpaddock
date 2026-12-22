@@ -244,8 +244,10 @@ class SuiteResult:
                 "score": cell.score,
                 "completedAt": cell.completed_at,
                 "suite": cell.suite,
-                "skillDigest": self.skill_digests.get(cell.task_id),
             }
+            skill_digest = self.skill_digests.get(cell.task_id)
+            if skill_digest is not None:
+                view["skillDigest"] = skill_digest
             if cell.task_version is not None:
                 view["task_version"] = cell.task_version
             if cell.outcome == outcomes.PASSED and g.asserted:
@@ -504,6 +506,9 @@ def run_suite(
                         outcome=outcomes.AGENT_ERROR,
                         reason="provider_unavailable: suite admission halted because a "
                         "previous worker cancellation is unconfirmed",
+                        terminal_status="provider_unavailable",
+                        suite=t.suite,
+                        completed_at=datetime.now(UTC).isoformat(),
                     ),
                     asserted=t.verifier_description,
                 )
@@ -558,7 +563,7 @@ def run_suite(
             cell.attempt = attempt
             cell.task_version = t.task_version
             cell.suite = t.suite
-            cell.completed_at = cell.completed_at or datetime.now(UTC).isoformat()
+            cell.completed_at = datetime.now(UTC).isoformat()
             return GradedCell(cell=cell, asserted=t.verifier_description)
 
         def record(g: GradedCell) -> None:

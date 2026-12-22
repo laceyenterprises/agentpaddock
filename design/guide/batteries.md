@@ -205,6 +205,18 @@ termination leave the completed cells available; an in-flight cell is absent.
 Setup failures before dispatch still fail closed. Storage failures are reported
 and stop the run because subsequent results could not be preserved.
 
+The final write sets `summary.complete` to `true` after the suite traversal
+finishes, even if admission halted before every task could dispatch. Progress
+checkpoints have `complete: false`, and older results may omit the field.
+Consumers that require final checkpoints should select `summary.complete: true`
+and exclude `terminalStatus: provider_unavailable` cells from calibration.
+That status also marks any task skipped because admission halted.
+
+Each saved cell records its task `suite` and a UTC `completedAt` timestamp
+for when the suite produced its result, including synthetic cells for skipped
+tasks. `launchRequestId` is present when a launch identity is available, and
+`skillDigest` is present when the skill bundle digest is known.
+
 
 ### Unknown acceptance investigation
 

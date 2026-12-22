@@ -971,7 +971,6 @@ def test_run_json_agent_error_reports_error_count_and_reason(tmp_path):
         {
             "task": "mini-pass",
             "suite": "rca",
-            "skillDigest": None,
             "task_version": 1,
             "verdict": outcomes.AGENT_ERROR,
             "reason": "worker id gym-mini-pass-1234 was refused",
