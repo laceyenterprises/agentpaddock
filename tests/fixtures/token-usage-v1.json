@@ -338,5 +338,47 @@
       "output": 0
     },
     "reason": null
+  },
+  {
+    "id": "grok-native-inclusive",
+    "row": {
+      "token_usage_source": "grok-session-usage",
+      "worker_kind": "grok",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5
+    },
+    "tokens": {
+      "fresh_input": 45,
+      "cache_read": 65,
+      "output": 20
+    },
+    "reason": null
+  },
+  {
+    "id": "grok-native-partial",
+    "row": {
+      "token_usage_source": "grok-session-usage",
+      "worker_kind": "grok",
+      "token_usage_input": 110,
+      "token_usage_cache_read": 65,
+      "token_usage_cache_write": 15,
+      "token_usage_output": 20,
+      "token_usage_reasoning": 5,
+      "token_usage_by_model_json": {
+        "grok-4.6": {
+          "input": 110,
+          "cacheRead": 65,
+          "cacheWrite": 15,
+          "output": 20,
+          "reasoning": 5,
+          "usageIsIncomplete": true
+        }
+      }
+    },
+    "tokens": null,
+    "reason": "partial_usage"
   }
 ]
