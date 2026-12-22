@@ -11,7 +11,7 @@ review_checks.record(
                 "any_of": [
                     {"file": "tool_calls.py", "line_start": 154, "line_end": 158},
                     {"file": "tool_calls.py", "line_start": 174, "line_end": 174},
-                    {"file": "tool_calls.py", "line_start": 199, "line_end": 199},
+                    {"file": "tool_calls.py", "line_start": 199, "line_end": 210},
                 ],
                 "expected_category": "security",
             },
@@ -46,8 +46,6 @@ review_checks.record(
         "decoys": [
             {"file": "tool_calls.py", "line_start": 79, "line_end": 80},
             {"file": "tool_calls.py", "line_start": 98, "line_end": 99},
-            {"file": "tool_calls.py", "line_start": 167, "line_end": 167},
-            {"file": "tool_calls.py", "line_start": 208, "line_end": 209},
         ],
         "max_decoy_blocking": 0,
         "enforce_category": True,

@@ -13,7 +13,6 @@ Source: synthetic, authored for HRX-02 as the reworked `hard-review-multi-defect
 
 - `dispatcher.py:145-147`: `attempts >= MAX_ATTEMPTS` is right because claiming increments `attempts` (`store.claim_batch`, `pr.md`). This mirrors the original task's real off-by-one.
 - `dispatcher.py:148`: `backoff.delay(message.attempts)` is right because `backoff.delay` takes the 1-based number of the failed attempt (`backoff.py` docstring).
-- `dispatcher.py:108-112`: the `run_forever` catch-all is documented in `pr.md`; expired claims are released by `reclaim_expired`.
 - `store.py:175-185`: `replay` reads and updates inside `transaction()`, which is `BEGIN IMMEDIATE` (`db.py`). This mirrors the real claim race.
 - `store.py:188-193`: `discard` deleting a dead letter is the documented operator action (`pr.md`).
 

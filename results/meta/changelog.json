@@ -591,6 +591,14 @@
       "excludes": null,
       "summary": "docs-gym-baseline-keys moves from task_version 12 to 13. Its verifier accepts passive and negated descriptions of the unmodelled case and keeps migration guidance together across inline hyphens and common abbreviations. fix-corrupt-refresh-checkpoint moves from task_version 3 to 4. Its read-error test accepts FileIO subclasses that also inherit from an abstract I/O base class.",
       "boundary": "Scores compare only within the same task version. Saved submissions can be regraded because the staged files did not change."
+    },
+    {
+      "id": "TASKTRUTH-04",
+      "date": "2026-12-22",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "hard-review-multi-defect-tool-calls-v2 moves from task_version 9 to 10, hard-review-decoy-job-leases from 8 to 9, and hard-review-multi-defect-outbox-v2 from 7 to 8. Five decoy windows that caught findings about other issues are removed. The tool-calls task now credits the missing name check at the call to split_tool_calls and through the return from complete_with_tools. A repeat finding there is neutral for precision. Extra blocking findings still count against each task's existing limit.",
+      "boundary": "Scores compare only within the same task version. Saved submissions can be regraded against the same staged files. This grading change can only turn a fail into a pass."
     }
   ],
   "schema": "paddock-changelog/v1"

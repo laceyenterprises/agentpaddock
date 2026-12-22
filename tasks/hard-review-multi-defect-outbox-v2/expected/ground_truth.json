@@ -60,11 +60,6 @@
       "line_end": 148
     },
     {
-      "file": "dispatcher.py",
-      "line_start": 108,
-      "line_end": 112
-    },
-    {
       "file": "store.py",
       "line_start": 175,
       "line_end": 185
@@ -97,14 +92,6 @@
       "category": "correctness",
       "source": "generic",
       "summary": "backoff.delay is given the attempt count, so the first retry already waits twice the base delay; it should be delay(attempts - 1)."
-    },
-    {
-      "file": "dispatcher.py",
-      "line_start": 110,
-      "line_end": 111,
-      "category": "error-handling",
-      "source": "generic",
-      "summary": "The broad except Exception in run_forever hides failures and leaves the failed batch's claims stuck forever."
     },
     {
       "file": "store.py",
