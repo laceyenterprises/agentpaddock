@@ -206,3 +206,9 @@ Snapshots/observations do not transfer ownership from the referenced runtime. Sy
 ## License
 
 Agent Paddock is licensed under the [MIT License](LICENSE).
+
+Saved `gym run` results include each cell's task suite, UTC `completedAt`
+timestamp and `launchRequestId` when the runner has a launch identity.
+`summary.complete` is true on the final checkpoint after the suite traversal
+finishes. Progress checkpoints and older results remain readable. Consumers
+that require completed runs should select the explicit final marker.

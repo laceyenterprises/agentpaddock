@@ -533,3 +533,42 @@ def test_smv_terminal_states_cannot_resume_other_states():
     next(state for state in grade["states"] if state["name"] == "passed")["terminal"] = True
     with pytest.raises(AssertionError, match="terminal state cannot transition"):
         verify(doc)
+
+
+def test_suite_final_checkpoint_metadata(monkeypatch):
+    from datetime import UTC, datetime
+
+    from gym import suite
+
+    class Clock:
+        @staticmethod
+        def now(zone):
+            assert zone is UTC
+            return datetime(2026, 12, 22, tzinfo=zone)
+
+    monkeypatch.setattr(suite, "datetime", Clock)
+    task = discover_tasks(MINI_SUITE, suite="rca")[0]
+    monkeypatch.setattr(
+        suite.taint,
+        "gate_injection_run",
+        lambda *args, **kwargs: Cell(
+            task.id, outcomes.PASSED, launch_request_id="lrq-fixture"
+        ),
+    )
+    progress = []
+    result = run_suite(
+        [task],
+        object(),
+        suite=ALL_SUITE,
+        taint_mode="enforce",
+        on_progress=lambda current: progress.append(current.summary_dict()),
+    )
+    assert all(not checkpoint["complete"] for checkpoint in progress)
+    final = result.summary_dict()
+    assert final["complete"] is True
+    row = final["cells"][0]
+    assert (row["suite"], row["completedAt"], row["launchRequestId"]) == (
+        "rca",
+        "2026-12-22T00:00:00+00:00",
+        "lrq-fixture",
+    )

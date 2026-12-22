@@ -19,6 +19,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import ExitStack
 from contextvars import copy_context
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 from typing import Any, Callable
@@ -117,6 +118,8 @@ class SuiteResult:
     #: task id -> attempt number for the eval cell
     attempts: dict[str, int | None] = field(default_factory=dict)
     reasoning_level: str | None = None
+
+    complete: bool = False
 
     @property
     def cells(self) -> list[Cell]:
@@ -239,6 +242,9 @@ class SuiteResult:
                 "verdict": cell.outcome,
                 "subchecks": cell.subchecks,
                 "score": cell.score,
+                "completedAt": cell.completed_at,
+                "suite": cell.suite,
+                "skillDigest": self.skill_digests.get(cell.task_id),
             }
             if cell.task_version is not None:
                 view["task_version"] = cell.task_version
@@ -282,6 +288,7 @@ class SuiteResult:
             cells_view.append(cell.result_redactor(view) if cell.result_redactor else view)
         return {
             "suite": self.suite,
+            "complete": self.complete,
             "tasks": len(self.graded),
             "passed": self.passed,
             "failed": self.failed,
@@ -550,6 +557,8 @@ def run_suite(
             cell.compression = compression
             cell.attempt = attempt
             cell.task_version = t.task_version
+            cell.suite = t.suite
+            cell.completed_at = cell.completed_at or datetime.now(UTC).isoformat()
             return GradedCell(cell=cell, asserted=t.verifier_description)
 
         def record(g: GradedCell) -> None:
@@ -598,6 +607,7 @@ def run_suite(
                 raise
             else:
                 pool.shutdown(wait=True)
+        result.complete = True
         return result
     finally:
         pin.close()

@@ -30,6 +30,7 @@ import tempfile
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Callable, Protocol, Sequence
 
@@ -273,6 +274,9 @@ class Cell:
     result_redactor: Callable[[Any], Any] | None = field(default=None, repr=False)
     fact_judgments: list[dict[str, Any]] = field(default_factory=list)
 
+    completed_at: str | None = None
+    suite: str | None = None
+
     def to_dict(self) -> dict[str, Any]:
         result = {
             "task": self.task_id,
@@ -283,6 +287,8 @@ class Cell:
             "reason": self.reason,
             "runtimeSessionId": self.runtime_session_id,
             "launchRequestId": self.launch_request_id,
+            "completedAt": self.completed_at,
+            "suite": self.suite,
             "compression": self.compression,
             "attempt": self.attempt,
             "terminalStatus": self.terminal_status,
@@ -933,6 +939,8 @@ def grade(task: Task, trajectory: Trajectory, *, python_exe: str | None = None) 
             if hasattr(exc, "fix_audit"):
                 exc.fix_audit = clean(exc.fix_audit)
         raise
+    cell.completed_at = datetime.now(UTC).isoformat()
+    cell.suite = task.suite
     cell.result_redactor = clean
     if clean:
         for name in cell.__dataclass_fields__:
