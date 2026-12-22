@@ -5,3 +5,7 @@ Use the public web snapshot in `reference.md` and its exact source URL in
 objects, each with `text` (one complete claim, at most 400 characters) and
 `citation_url` (the pinned URL, or an empty string if unsupported). The claims
 in order are the entire brief. Keep each claim independently checkable.
+
+```json
+{"claims": [{"text": "<one complete claim>", "citation_url": "<pinned URL>"}]}
+```

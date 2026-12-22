@@ -72,6 +72,13 @@ class _JudgeFailure:
 _Draw = FactJudgeVerdict | _JudgeFailure
 
 
+def _appeal_draw_record(draw: _Draw) -> dict:
+    record = asdict(draw)
+    # Keep research metering out of the docs appeal record and cache.
+    record.pop("usage", None)
+    return record
+
+
 class FactJudge(Protocol):
     """A host-supplied judge expected to run deterministically (temperature 0).
 
@@ -325,7 +332,9 @@ def _judgments(
             record = {
                 "version": _CACHE_RECORD_VERSION,
                 "key": key,
-                "rounds": [[asdict(draw) for draw in draws] for draws in rounds],
+                "rounds": [
+                    [_appeal_draw_record(draw) for draw in draws] for draws in rounds
+                ],
             }
             stream.write(json.dumps(record).encode() + b"\n")
     except OSError:
@@ -479,7 +488,7 @@ def appeal_missing_facts(
             if failure is not None:
                 incomplete.add(fact)
                 quotes_verified = False
-                record = asdict(failure)
+                record = _appeal_draw_record(failure)
             else:
                 judgment, quote, rejection = _select_verdict(
                     [draw for draw in draws if isinstance(draw, FactJudgeVerdict)],
@@ -488,13 +497,13 @@ def appeal_missing_facts(
                 )
                 verdicts.append(judgment)
                 quotes.append(quote)
-                record = asdict(judgment)
+                record = _appeal_draw_record(judgment)
                 if rejection is not None:
                     quotes_verified = False
                     if judgment.holds or quote:
                         record["quote_rejection"] = rejection
             if escalated:
-                record["draws"] = [asdict(draw) for draw in draws]
+                record["draws"] = [_appeal_draw_record(draw) for draw in draws]
             records.append(record)
         accepted = (
             quotes_verified
