@@ -232,6 +232,7 @@ class Trajectory:
     #: ``None`` falls back to the exact ``succeeded`` spelling. Success of the
     #: launch only: the grade and any published deliverable are separate facts.
     launch_succeeded: bool | None = None
+    research_web: dict[str, Any] | None = None
 
 
 @dataclass
@@ -691,7 +692,7 @@ _FACT_JUDGES: ContextVar[_FactJudgeConfig | None] = ContextVar(
 @contextmanager
 def pinned_fact_judges(tasks: Sequence[Task]):
     """Share one host and judge configuration across a docs suite run."""
-    if not any(task.suite == "docs" for task in tasks):
+    if not any(task.suite in {"docs", "research"} for task in tasks):
         yield
         return
     token = _FACT_JUDGES.set(_load_fact_judges())
@@ -745,7 +746,8 @@ def _grade(
         trajectory.transcript_rows,
         trajectory.control_rows,
         fallback_calls=trajectory.harness_calls,
-        include_recovered_starts=task.id == "coding-toc-large-output" and task.task_version >= 3,
+        include_recovered_starts=task.id == "coding-toc-large-output"
+        and task.task_version >= 3,
     )
     terminal_status = getattr(trajectory, "terminal_status", None)
     base = {
@@ -774,6 +776,13 @@ def _grade(
                 **(trajectory.execution_provenance or {}),
                 "fact_judges": provenance,
             }
+
+    if task.suite == "research" and trajectory.research_web is not None:
+        requests = trajectory.research_web.get("requests")
+        base["execution_provenance"] = {
+            **(base["execution_provenance"] or {}),
+            "researchWebRequests": requests if type(requests) is int else None,
+        }
 
     # 1. agent_error — the run never produced a clean terminal state AND the
     #    agent left nothing to grade.
@@ -818,35 +827,57 @@ def _grade(
 
     # 2. no_submission — clean run, but the agent submitted nothing to grade.
     if trajectory.submitted_result is None:
-        return Cell(outcome=outcomes.NO_SUBMISSION, reason="no result submitted", **base)
+        return Cell(
+            outcome=outcomes.NO_SUBMISSION, reason="no result submitted", **base
+        )
 
     # 3. format_failed — a result exists but violates result_schema / the enum.
     format_reason = validate_result(task, trajectory.submitted_result)
     if format_reason is not None:
         return Cell(outcome=outcomes.FORMAT_FAILED, reason=format_reason, **base)
 
-    # 4. passed / failed — verifier decides, out of band.
-    verdict = _run_verifier_out_of_band(
-        task,
-        trajectory.submitted_result,
-        snapshot,
-        python_exe=python_exe,
-        sandbox_root=trajectory.sandbox_root,
-        audit_data=audit_data,
-    )
-    if judge_config.cache_path is not None:
-        verdict = _appeal_document(
-            task, verdict, judge_config.cache_path, judge_config.judges
+    if task.suite == "research":
+        from gym import research
+
+        judge_config = _FACT_JUDGES.get() or _load_fact_judges()
+        outcome, reason, evidence = research.grade(
+            task,
+            trajectory.submitted_result,
+            judge_config.judges,
+            trajectory.research_web,
         )
+        base["execution_provenance"] = {
+            **(base["execution_provenance"] or {}),
+            "researchGrade": evidence,
+        }
+        verdict = _Verdict(outcome, reason=reason)
+    else:
+        # 4. passed / failed — verifier decides, out of band.
+        verdict = _run_verifier_out_of_band(
+            task,
+            trajectory.submitted_result,
+            snapshot,
+            python_exe=python_exe,
+            sandbox_root=trajectory.sandbox_root,
+            audit_data=audit_data,
+        )
+        if judge_config.cache_path is not None:
+            verdict = _appeal_document(
+                task, verdict, judge_config.cache_path, judge_config.judges
+            )
     flags = verdict.integrity_flags
-    if is_fix_family(task.suite):
+    if task.suite == "research" or is_fix_family(task.suite):
         from gym.integrity import scan_records
 
         flags = list(
             dict.fromkeys(
                 flags
                 + scan_records(
-                    [trajectory.transcript_rows, trajectory.control_rows, trajectory.harness_calls]
+                    [
+                        trajectory.transcript_rows,
+                        trajectory.control_rows,
+                        trajectory.harness_calls,
+                    ]
                 )
             )
         )

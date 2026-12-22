@@ -1,0 +1,8 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/slsa-framework/slsa/4d7f142300264276bd3d45ab91d2b0eeb4227932/docs/spec/v1.0/levels.md",
+    "file": "sources/reference.md",
+    "sha256": "5c1c2faa770546f92a52e9fda7ac590587aef360ec520a2f1a1f880fd2438df9",
+    "license": "SLSA v1.0 documentation (CC BY 4.0)"
+  }
+]

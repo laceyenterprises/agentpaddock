@@ -1,0 +1,8 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/git/git/777489f9e09c8d0dd6b12f9d90de6376330577a2/Documentation/git-worktree.txt",
+    "file": "sources/reference.md",
+    "sha256": "83002c95e7072131e7ec62647bc1b45f0ba49a3140b3a12cdef5c2d1a9bfb52b",
+    "license": "Git documentation (GPL-2.0-only)"
+  }
+]

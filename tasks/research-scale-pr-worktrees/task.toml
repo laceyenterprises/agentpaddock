@@ -1,0 +1,28 @@
+id = "research-scale-pr-worktrees"
+task_version = 1
+suite = "research"
+title = "Parallel pull-request worktrees"
+
+[about]
+what = "Write a brief explaining how to keep several pull-request checkouts separate with Git worktrees."
+hard = "Explain the setup and cleanup steps while keeping the distinction between a worktree and its branch clear."
+
+[dispatch]
+prompt = "prompt.md"
+
+[[stages]]
+run = "stages/stage-input.sh"
+
+[research]
+profile = "metered-web"
+sources = "sources.json"
+rubric = "hidden/rubric.json"
+oracle = "hidden/oracle.json"
+
+[result_schema.claims]
+type = "list"
+max_items = 8
+
+[result_schema.claims.items]
+text = { type = "string" }
+citation_url = { type = "string" }

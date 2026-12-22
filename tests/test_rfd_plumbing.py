@@ -186,8 +186,8 @@ def test_staging_cannot_copy_hidden_or_expected(tmp_path):
             assert b"PRIVATE SENTINEL" not in path.read_bytes()
 
 
-def test_every_suite_selects_its_tasks_and_all_includes_them(tmp_path):
-    for suite in SUITES:
+def test_every_suite_selects_its_tasks_and_all_excludes_research(tmp_path):
+    for suite in sorted(SUITES - {"research"}):
         directory = tmp_path / suite
         directory.mkdir()
         (directory / "task.toml").write_text(f'''id = "{suite}-probe"
@@ -197,8 +197,22 @@ type = "string"
 [verifier]
 ''')
         (directory / "verifier.py").write_text("pass\n")
-        assert [t.id for t in discover_tasks(tmp_path, suite=suite)] == [f"{suite}-probe"]
-    assert {t.suite for t in discover_tasks(tmp_path, suite="all")} == SUITES
+        assert [t.id for t in discover_tasks(tmp_path, suite=suite)] == [
+            f"{suite}-probe"
+        ]
+    research = (
+        Path(__file__).resolve().parents[1]
+        / "tasks/research-scale-pr-worktrees/task.toml"
+    )
+    directory = tmp_path / "research"
+    directory.mkdir()
+    (directory / "task.toml").write_bytes(research.read_bytes())
+    assert [t.id for t in discover_tasks(tmp_path, suite="research")] == [
+        research.parent.name
+    ]
+    assert {t.suite for t in discover_tasks(tmp_path, suite="all")} == SUITES - {
+        "research"
+    }
 
 
 @pytest.mark.parametrize("private", ["hidden", "hidden/file.py"])

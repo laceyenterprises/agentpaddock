@@ -569,6 +569,7 @@
       "outcome == outcomes.PASSED",
       "outcome, reason = (outcomes.FAILED, '; '.join(failed))",
       "outcome, reason = (verdict.outcome, verdict.reason)",
+      "outcome, reason, evidence = research.grade(task, trajectory.submitted_result, judge_config.judges, trajectory.research_web)",
       "outcome: 'error'",
       "outcome: 'not_run'",
       "outcome: str",
@@ -612,6 +613,9 @@
       "statuses = payload.get('providerStatuses')",
       "statuses = selected",
       "str(row.get('state') or '').lower() == _STATE_EXHAUSTED"
+    ],
+    "research.py": [
+      "statement, url, quote = (oracle[fact][k] for k in ('text', 'url', 'quote'))"
     ],
     "doc_checks.py": [
       "outcome_split = ';\\\\s*(?=(?:success|exhaustion|invalid)\\\\b)|,?\\\\s+(?:and\\\\s+)?(?=[024]\\\\s+(?:for|on|after|if|when|with|otherwise)\\\\b)'"

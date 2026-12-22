@@ -351,11 +351,13 @@ def test_docs_fact_appeal_split_majorities_replay(
         ),
     ]:
         draws = [
-            asdict(
-                FactJudgeVerdict(
-                    judge.judge_id, judge.vendor, holds, passage, f"Answer {index}."
-                )
-            )
+            {
+                "judge_id": judge.judge_id,
+                "vendor": judge.vendor,
+                "holds": holds,
+                "quote": passage,
+                "rationale": f"Answer {index}.",
+            }
             for (holds, passage), index in zip(answers, indices)
         ]
         assert record == {**draws[chosen], "draws": draws}

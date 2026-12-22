@@ -30,7 +30,7 @@ from gym.grader import Cell, TrajectorySource, economics_view
 from gym.schema import SUITES, Task, is_fix_family, load_task
 
 # The run-time suite selector. "all" is not a task-level membership value — it
-# selects every task regardless of its declared suite (SPEC §10).
+# selects default suites. Research requires an explicit suite or task.
 ALL_SUITE = "all"
 
 # Suites a caller may select at run time: every corpus suite plus "all".
@@ -60,7 +60,7 @@ def discover_tasks(
 ) -> list[Task]:
     """Load every ``tasks/*/task.toml`` matching the selection, sorted by id.
 
-    ``suite`` filters by declared membership (``"all"`` / ``None`` keeps all).
+    ``suite`` filters by declared membership. Research is opt-in.
     ``task`` selects a single task id across every suite. Ordering is by id so a
     suite run — and therefore the baseline it produces — is deterministic.
     """
@@ -71,6 +71,8 @@ def discover_tasks(
     found: list[Task] = []
     for toml_path in sorted(tasks_dir.glob("*/task.toml")):
         loaded = load_task(toml_path.parent)
+        if loaded.suite == "research" and task is None and suite != "research":
+            continue
         if task is not None and loaded.id != task:
             continue
         if suite is not None and suite != ALL_SUITE and loaded.suite != suite:

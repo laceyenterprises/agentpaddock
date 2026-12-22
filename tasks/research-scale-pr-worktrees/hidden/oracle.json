@@ -1,0 +1,22 @@
+{
+  "fact-1": {
+    "text": "A single Git repository supports multiple working trees.",
+    "url": "https://raw.githubusercontent.com/git/git/777489f9e09c8d0dd6b12f9d90de6376330577a2/Documentation/git-worktree.txt",
+    "quote": "A git repository can support multiple working trees"
+  },
+  "fact-2": {
+    "text": "To check out an existing branch in a separate worktree, run git worktree add <path> <branch>.",
+    "url": "https://raw.githubusercontent.com/git/git/777489f9e09c8d0dd6b12f9d90de6376330577a2/Documentation/git-worktree.txt",
+    "quote": "worktree add <path> <branch>`"
+  },
+  "fact-3": {
+    "text": "Use git worktree remove to remove a linked worktree when done with it.",
+    "url": "https://raw.githubusercontent.com/git/git/777489f9e09c8d0dd6b12f9d90de6376330577a2/Documentation/git-worktree.txt",
+    "quote": "remove it with `git worktree remove`."
+  },
+  "fact-4": {
+    "text": "A detached worktree can be created with git worktree add -d <path>.",
+    "url": "https://raw.githubusercontent.com/git/git/777489f9e09c8d0dd6b12f9d90de6376330577a2/Documentation/git-worktree.txt",
+    "quote": "git worktree add -d <path>"
+  }
+}
