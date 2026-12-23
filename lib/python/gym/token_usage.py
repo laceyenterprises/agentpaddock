@@ -123,36 +123,41 @@ def normalize_usage(row: Mapping[str, Any]) -> dict[str, Any]:
             buckets.append(counters)
     else:
         buckets = []
-    counts = raw
+    counts = raw.copy()
     basis = "aggregate"
     required = FIELDS[:4] if exclusive else ("input", "cacheRead", "output")
     complete = bool(buckets) and all(
         all(bucket.get(field) is not None for field in required) for bucket in buckets
     )
-    reasoning = [bucket.get("reasoning") for bucket in buckets]
-    known_reasoning = sum(value for value in reasoning if value is not None)
-    if (
-        (not complete or None in reasoning)
-        and raw["reasoning"] is not None
-        and known_reasoning > raw["reasoning"]
-    ):
-        return unknown("inconsistent_counters")
+    known = {}
+    for field in FIELDS:
+        values = [bucket.get(field) for bucket in buckets]
+        known[field] = sum(value for value in values if value is not None)
+        if complete and None not in values:
+            counts[field] = known[field]
+        elif raw[field] is not None and known[field] > raw[field]:
+            return unknown("inconsistent_counters")
+
     if complete:
-        counts = {field: sum(bucket[field] for bucket in buckets) for field in required}
-        if not exclusive:
-            writes = [bucket.get("cacheWrite") for bucket in buckets]
-            known_writes = sum(value for value in writes if value is not None)
-            if (
-                None in writes
-                and raw["cacheWrite"] is not None
-                and known_writes > raw["cacheWrite"]
-            ):
-                return unknown("inconsistent_counters")
-            counts["cacheWrite"] = raw["cacheWrite"] if None in writes else known_writes
-        counts["reasoning"] = raw["reasoning"] if None in reasoning else known_reasoning
         if any(raw[field] is not None and raw[field] != counts[field] for field in FIELDS):
             return unknown("model_aggregate_mismatch")
         basis = "models"
+    elif buckets:
+        # Known model subsets still have to fit when optional totals are absent.
+        if (
+            raw["reasoning"] is None
+            and raw["output"] is not None
+            and known["reasoning"] > raw["output"]
+        ):
+            return unknown("inconsistent_counters")
+        if (
+            not exclusive
+            and raw["cacheWrite"] is None
+            and raw["input"] is not None
+            and raw["cacheRead"] is not None
+            and raw["cacheRead"] + known["cacheWrite"] > raw["input"]
+        ):
+            return unknown("inconsistent_counters")
 
     inp, reads, writes, output, reasoning = (counts[field] for field in FIELDS)
     # Codex's exec protocol has no required cache-write counter. Recorded
