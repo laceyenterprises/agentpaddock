@@ -565,7 +565,8 @@ def test_suite_final_checkpoint_metadata(monkeypatch):
         taint_mode="enforce",
         on_progress=lambda current: progress.append(current.summary_dict()),
     )
-    assert all(not checkpoint["complete"] for checkpoint in progress)
+    assert [len(checkpoint["cells"]) for checkpoint in progress] == [0, 1]
+    assert all(checkpoint["complete"] is False for checkpoint in progress)
     final = result.summary_dict()
     assert final["complete"] is True
     row = final["cells"][0]

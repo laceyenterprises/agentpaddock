@@ -622,7 +622,7 @@ def test_research_rejects_invalid_web_request_count(web_fields):
 
 
 @pytest.mark.parametrize(
-    "invalid_usage", [[], {"tokens": True}, {0: 1}, {"tokens": "1"}]
+    "invalid_usage", [[], {"tokens": True}, {0: 1}, {"tokens": "1"}, {"tokens": -1}]
 )
 def test_research_retries_and_discards_malformed_usage(invalid_usage):
     from gym.fact_judge import FactJudgeRequest, FactJudgeVerdict, judge_research

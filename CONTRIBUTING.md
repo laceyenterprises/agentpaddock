@@ -77,7 +77,11 @@ record per run and disjoint `fresh_input`, `cache_read` and `output`. Version 1
 subtracts cache reads from inclusive input and adds separate cache writes to
 Claude exec input. Reasoning is already in reported output. Raw counters and
 source stamps remain available. Inclusive model breakdowns can account for input,
-cache reads and output even when cache writes are unavailable. Unknown or
+cache reads and output even when cache writes are unavailable. Native Grok
+session usage includes cache reads and writes in input and reasoning in
+output. An incomplete marker on any Grok model bucket leaves tokens
+unmeasured. Complete Grok tokens can be measured even when cost is unknown
+because Grok has no harness-specific rule in Paddock's cost model. Unknown or
 inconsistent usage leaves the cell total null, including when a retry has no
 measurement. Pricing and quota estimates retain their respective accounting bases.
 

@@ -691,7 +691,7 @@ _FACT_JUDGES: ContextVar[_FactJudgeConfig | None] = ContextVar(
 
 @contextmanager
 def pinned_fact_judges(tasks: Sequence[Task]):
-    """Share one host and judge configuration across a docs suite run."""
+    """Share one host and judge configuration across a docs or research suite run."""
     if not any(task.suite in {"docs", "research"} for task in tasks):
         yield
         return

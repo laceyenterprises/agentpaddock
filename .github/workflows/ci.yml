@@ -95,4 +95,5 @@ jobs:
           tests/test_standalone_source.py
           tests/test_suite.py
           tests/test_task_versions.py
+          tests/test_token_usage.py
           tests/test_toolcalls.py
