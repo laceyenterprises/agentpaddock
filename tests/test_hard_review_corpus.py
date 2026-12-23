@@ -394,6 +394,15 @@ def test_tool_calls_v2_name_finding_at_completion_return(start, end):
             id="nonfinite-arguments",
         ),
         pytest.param(
+            TOOL_CALLS_V2,
+            "tool_calls.py",
+            208,
+            209,
+            "api-contract",
+            "The completion reports an incorrect finish_reason.",
+            id="completion-finish-reason",
+        ),
+        pytest.param(
             JOB_LEASES,
             "jobs.py",
             91,

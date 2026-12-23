@@ -20,6 +20,10 @@ USAGE_COLUMNS = (*COLUMNS.values(), "token_usage_source", "token_usage_by_model_
 _CLAUDE_EXEC = {"claude-code", "hammer-claude", "claude-responder", "sre-claude"}
 
 
+def _is_partial(flag: Any) -> bool:
+    return flag is True or (type(flag) is int and flag == 1)
+
+
 def normalize_usage(row: Mapping[str, Any]) -> dict[str, Any]:
     """Read one run using its capture convention, retaining the raw evidence."""
     raw = {key: row.get(column) for key, column in COLUMNS.items()}
@@ -39,8 +43,7 @@ def normalize_usage(row: Mapping[str, Any]) -> dict[str, Any]:
     def unknown(reason: str) -> dict[str, Any]:
         return {**result, "reason": reason}
 
-    partial = row.get("usage_partial")
-    if partial is True or (type(partial) is int and partial == 1):
+    if _is_partial(row.get("usage_partial")):
         return unknown("partial_usage")
 
     stamp = str(source or "").removesuffix("+pricing-table-synthetic")
@@ -87,8 +90,10 @@ def normalize_usage(row: Mapping[str, Any]) -> dict[str, Any]:
         for bucket in breakdown.values():
             if not isinstance(bucket, dict):
                 return unknown("invalid_model_breakdown")
+            # Native Grok capture carries incomplete session evidence into
+            # the model buckets, including the fallback `unknown` bucket.
             if stamp == "grok-session-usage" and (
-                bucket.get("usageIsIncomplete") is True
+                _is_partial(bucket.get("usageIsIncomplete"))
                 or bucket.get("costUnknownReason") == "usage-incomplete"
             ):
                 return unknown("partial_usage")
@@ -118,33 +123,49 @@ def normalize_usage(row: Mapping[str, Any]) -> dict[str, Any]:
             buckets.append(counters)
     else:
         buckets = []
-    counts = raw
+    counts = raw.copy()
     basis = "aggregate"
     required = FIELDS[:4] if exclusive else ("input", "cacheRead", "output")
-    reasoning = [bucket.get("reasoning") for bucket in buckets]
-    known_reasoning = sum(value for value in reasoning if value is not None)
-    if None in reasoning and raw["reasoning"] is not None and known_reasoning > raw["reasoning"]:
-        return unknown("inconsistent_counters")
-    if buckets and all(
+    complete = bool(buckets) and all(
         all(bucket.get(field) is not None for field in required) for bucket in buckets
-    ):
-        counts = {field: sum(bucket[field] for bucket in buckets) for field in required}
-        if not exclusive:
-            writes = [bucket.get("cacheWrite") for bucket in buckets]
-            counts["cacheWrite"] = (
-                raw["cacheWrite"]
-                if None in writes
-                else sum(value for value in writes if value is not None)
-            )
-        counts["reasoning"] = raw["reasoning"] if None in reasoning else known_reasoning
+    )
+    known = {}
+    for field in FIELDS:
+        values = [bucket.get(field) for bucket in buckets]
+        known[field] = sum(value for value in values if value is not None)
+        if complete and None not in values:
+            counts[field] = known[field]
+        elif raw[field] is not None and known[field] > raw[field]:
+            return unknown("inconsistent_counters")
+
+    if complete:
         if any(raw[field] is not None and raw[field] != counts[field] for field in FIELDS):
             return unknown("model_aggregate_mismatch")
         basis = "models"
+    elif buckets:
+        # Known model subsets still have to fit when optional totals are absent.
+        if (
+            raw["reasoning"] is None
+            and raw["output"] is not None
+            and known["reasoning"] > raw["output"]
+        ):
+            return unknown("inconsistent_counters")
+        if (
+            not exclusive
+            and raw["cacheWrite"] is None
+            and raw["input"] is not None
+            and raw["cacheRead"] is not None
+            and raw["cacheRead"] + known["cacheWrite"] > raw["input"]
+        ):
+            return unknown("inconsistent_counters")
 
     inp, reads, writes, output, reasoning = (counts[field] for field in FIELDS)
     # Codex's exec protocol has no required cache-write counter. Recorded
     # writes are a breakout of input. Paddock and transcript reads follow the
     # same inclusive arithmetic, with writes optional provenance.
+    # The native Grok collector (cwp_dispatch.grok_usage) maps inputTokens
+    # and outputTokens directly. Input includes both cache counters, and
+    # output includes reasoning.
     if None in (inp, reads, output) or (exclusive and writes is None):
         return unknown("missing_counter")
     if (not exclusive and reads + (writes or 0) > inp) or (reasoning or 0) > output:

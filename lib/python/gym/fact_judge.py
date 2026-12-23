@@ -159,7 +159,7 @@ def _valid_verdict(verdict: FactJudgeVerdict, judge: FactJudge) -> bool:
             or (
                 isinstance(verdict.usage, dict)
                 and all(
-                    isinstance(key, str) and type(value) is int
+                    isinstance(key, str) and type(value) is int and value >= 0
                     for key, value in verdict.usage.items()
                 )
             )
