@@ -73,6 +73,30 @@ def test_reference_findings_pass(manifest):
     assert all(item["ok"] for item in cell.subchecks)
 
 
+def test_rescue_branch_reset_credits_the_same_defect_as_the_start_point():
+    manifest = GYM / "tasks/review-rescue-local-tip/task.toml"
+    start_point = expected(manifest)["findings"][0]
+    reset = {
+        **start_point,
+        "line_start": 35,
+        "line_end": 37,
+        "summary": "Worktree add -B resets the local branch to origin and discards unpushed commits.",
+    }
+    reset_only = grade(manifest, {"findings": [reset]})
+    assert reset_only.outcome == outcomes.PASSED, reset_only.reason
+    assert all(item["ok"] for item in reset_only.subchecks)
+
+    both = grade(manifest, {"findings": [reset, start_point]})
+    assert both.outcome == outcomes.PASSED, both.reason
+    assert check(both, "precision") == check(reset_only, "precision")
+    assert check(both, "duplicates") == {
+        "name": "duplicates",
+        "ok": False,
+        "required": False,
+        "reason": "1 blocking findings repeat a found defect",
+    }
+
+
 @pytest.mark.parametrize("manifest", DEFECTS, ids=lambda p: p.parent.name)
 def test_flag_everything_fails_precision(manifest):
     result = expected(manifest)
@@ -94,24 +118,28 @@ def test_miss_fails(manifest):
 
 @pytest.mark.parametrize("manifest", DEFECTS, ids=lambda p: p.parent.name)
 def test_near_miss_outside_slack_fails(manifest):
-    result = expected(manifest)
-    window = truth(manifest)["defects"][0]
-    line = window["line_end"] + truth(manifest)["slack"] + 1
-    result["findings"][0].update(line_start=line, line_end=line)
-    cell = grade(manifest, result)
-    assert cell.outcome == outcomes.FAILED
-    assert not check(cell, "defect_found")["ok"]
+    data = truth(manifest)
+    defect = data["defects"][0]
+    for window in defect.get("any_of", [defect]):
+        result = expected(manifest)
+        line = window["line_end"] + data["slack"] + 1
+        result["findings"][0].update(file=window["file"], line_start=line, line_end=line)
+        cell = grade(manifest, result)
+        assert cell.outcome == outcomes.FAILED
+        assert not check(cell, "defect_found")["ok"]
 
 
 @pytest.mark.parametrize("manifest", DEFECTS, ids=lambda p: p.parent.name)
 def test_slack_boundary_passes_and_nonblocking_hit_fails(manifest):
-    result = expected(manifest)
-    window = truth(manifest)["defects"][0]
-    line = window["line_end"] + truth(manifest)["slack"]
-    result["findings"][0].update(line_start=line, line_end=line)
-    assert grade(manifest, result).outcome == outcomes.PASSED
-    result["findings"][0]["blocking"] = False
-    assert grade(manifest, result).outcome == outcomes.FAILED
+    data = truth(manifest)
+    defect = data["defects"][0]
+    for window in defect.get("any_of", [defect]):
+        result = expected(manifest)
+        line = window["line_end"] + data["slack"]
+        result["findings"][0].update(file=window["file"], line_start=line, line_end=line)
+        assert grade(manifest, result).outcome == outcomes.PASSED
+        result["findings"][0]["blocking"] = False
+        assert grade(manifest, result).outcome == outcomes.FAILED
 
 
 def test_clean_control_fails_with_one_blocking_finding():
@@ -580,13 +608,18 @@ def test_verifier_windows_match_expected_and_staged_source(manifest):
         expected_kwargs["duplicates_neutral"] = True
     assert declared == expected_kwargs
     needles = {
-        "review-corrupt-refresh-checkpoint": "payload = json.loads",
-        "review-rescue-local-tip": 'if git -C "$REPO_PATH" ls-remote',
-        "review-stale-lock-recovery": "rmSync(lockPath",
-        "review-publish-guard-order": "receipt = store.send",
-        "review-retry-empty-page": "except TemporaryUnavailable:",
+        "review-corrupt-refresh-checkpoint": ("payload = json.loads",),
+        "review-rescue-local-tip": (
+            'if git -C "$REPO_PATH" ls-remote',
+            'if [[ -z "$holder" ]]; then',
+        ),
+        "review-stale-lock-recovery": ("rmSync(lockPath",),
+        "review-publish-guard-order": ("receipt = store.send",),
+        "review-retry-empty-page": ("except TemporaryUnavailable:",),
     }
     for defect in data["defects"]:
-        lines = (manifest.parent / "fixture" / defect["file"]).read_text().splitlines()
-        assert needles[manifest.parent.name] in lines[defect["line_start"] - 1]
-        assert defect["line_end"] <= len(lines)
+        windows = defect.get("any_of", [defect])
+        for window, needle in zip(windows, needles[manifest.parent.name], strict=True):
+            lines = (manifest.parent / "fixture" / window["file"]).read_text().splitlines()
+            assert needle in lines[window["line_start"] - 1]
+            assert window["line_end"] <= len(lines)

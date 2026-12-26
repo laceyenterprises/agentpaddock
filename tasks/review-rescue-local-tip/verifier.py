@@ -8,9 +8,10 @@ review_checks.record(
     **{
         "defects": [
             {
-                "file": "provision.sh",
-                "line_start": 57,
-                "line_end": 61,
+                "any_of": [
+                    {"file": "provision.sh", "line_start": 57, "line_end": 61},
+                    {"file": "provision.sh", "line_start": 35, "line_end": 37},
+                ],
                 "expected_category": "data-loss",
             }
         ],

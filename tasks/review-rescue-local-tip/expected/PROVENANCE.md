@@ -7,4 +7,6 @@ equivalents; results recorded at task_version 1 are not comparable.
 
 source-review.txt is a paraphrase of the in-scope blocking finding. source-remediation.diff is a self-written fix against the staged fixture, not the original remediation. The staged shell keeps the reviewed control flow with private helper names replaced. pr.md explains the extraction and omitted context. Ground truth is manually verified, not inferred from the generator.
 
+Lines 35–37 are an alternative citation because `git worktree add -B` applies the chosen start point and can leave unpushed commits unreachable when it resets the local branch to the remote tip.
+
 tasks/fix-rescue-local-tip is the stdlib-only Python port of this mechanism and stages the same finding card.

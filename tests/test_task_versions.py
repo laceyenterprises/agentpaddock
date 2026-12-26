@@ -283,6 +283,7 @@ def test_every_task_declares_task_version(manifest):
                 "hard-review-multi-defect-tool-calls-v2",
             }
         )  # TASKTRUTH-04
+        + (manifest.parent.name == "review-rescue-local-tip")  # TASKTRUTH-05
     )
     assert load_task(manifest.parent).task_version == int(declared[0])
 
