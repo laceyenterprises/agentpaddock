@@ -180,11 +180,7 @@ class SuiteResult:
             for cell in self.cells
             if cell.level_mismatch
             and cell.resolved_reasoning_level is None
-            and (
-                (cell.metrics or {}).get("attempts", 0) > 0
-                or cell.runtime_session_id
-                or cell.terminal_status == grader.SUCCEEDED_STATUS
-            )
+            and _has_start_evidence(cell)
         )
 
     def verdicts(self, *, include_held_failures: bool = False) -> dict[str, str]:
@@ -352,6 +348,14 @@ def in_scope_agents(
     )
 
 
+def _has_start_evidence(cell: Cell) -> bool:
+    return (
+        ((cell.metrics or {}).get("attempts") or 0) > 0
+        or bool(cell.runtime_session_id)
+        or cell.terminal_status == grader.SUCCEEDED_STATUS
+    )
+
+
 def _invalidate_level_mismatch(cell: Cell, reasoning_level: str | None) -> None:
     """Fail closed when the ledger-resolved level differs from the request.
 
@@ -360,7 +364,8 @@ def _invalidate_level_mismatch(cell: Cell, reasoning_level: str | None) -> None:
     into ``agent_error``: baseline update refuses a non-green suite, and the
     regression gate never counts an ``agent_error`` as a pass or regression.
     Gate-skipped cells never dispatched, so they carry no level to compare.
-    An error verdict is not a measurement, so it keeps its own reason.
+    An error verdict keeps its own reason. An agent error with no resolved
+    level needs evidence of a start before it counts as a mismatch.
     """
     if reasoning_level is None or not outcomes.is_outcome(cell.outcome):
         return
@@ -374,13 +379,17 @@ def _invalidate_level_mismatch(cell: Cell, reasoning_level: str | None) -> None:
         return
     if cell.resolved_reasoning_level == reasoning_level:
         return
-    cell.level_mismatch = True
-    if cell.outcome != outcomes.AGENT_ERROR:
-        cell.reason = (
-            f"requested reasoning level {reasoning_level!r} but the ledger resolved "
-            f"{cell.resolved_reasoning_level!r}; {cell.outcome} verdict discarded"
+    if cell.outcome == outcomes.AGENT_ERROR:
+        cell.level_mismatch = (
+            cell.resolved_reasoning_level is not None or _has_start_evidence(cell)
         )
-        cell.outcome = outcomes.AGENT_ERROR
+        return
+    cell.level_mismatch = True
+    cell.reason = (
+        f"requested reasoning level {reasoning_level!r} but the ledger resolved "
+        f"{cell.resolved_reasoning_level!r}; {cell.outcome} verdict discarded"
+    )
+    cell.outcome = outcomes.AGENT_ERROR
 
 
 def _flag_model_mismatch(cell: Cell, model: str | None, worker_class: str | None) -> None:
