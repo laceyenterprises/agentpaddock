@@ -26,6 +26,42 @@ from gym.suite import (
 MINI_SUITE = FIXTURES_DIR / "mini-suite"
 
 
+@pytest.mark.parametrize(
+    ("terminal_status", "run_ids", "expected"),
+    [("canceled", [], 0), ("canceled", ["synthetic-run"], 1)],
+    ids=["canceled-before-start", "canceled-after-start"],
+)
+def test_level_unresolved_counts_only_started_cells(terminal_status, run_ids, expected):
+    unresolved = Cell(
+        task_id="synthetic-unresolved",
+        outcome=outcomes.AGENT_ERROR,
+        terminal_status=terminal_status,
+        launch_request_id="synthetic-launch",
+        reasoning_level="high",
+        level_mismatch=True,
+        metrics={
+            "attempts": len(run_ids),
+            "run_ids": run_ids,
+            "token_usage_running_total": 0,
+            "metrics_complete": False,
+        },
+    )
+    resolved = Cell(
+        task_id="synthetic-resolved",
+        outcome=outcomes.PASSED,
+        terminal_status="succeeded",
+        reasoning_level="high",
+        resolved_reasoning_level="high",
+    )
+    result = SuiteResult(
+        suite=ALL_SUITE,
+        graded=[GradedCell(cell, asserted=None) for cell in (unresolved, resolved)],
+    )
+
+    assert result.level_unresolved == expected
+    assert result.summary_dict()["metrics_incomplete"] == 1
+
+
 @pytest.mark.parametrize("resolved_level", [None, "low", "high"])
 @pytest.mark.parametrize("launch_request_id", [None, "lrq-synthetic"])
 @pytest.mark.parametrize("prior_mismatch", [False, True])

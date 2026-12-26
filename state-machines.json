@@ -596,6 +596,7 @@
       "cell.outcome == outcomes.ERROR",
       "cell.outcome == outcomes.PASSED",
       "cell.terminal_status == 'provider_unavailable'",
+      "cell.terminal_status == grader.SUCCEEDED_STATUS",
       "cell.terminal_status in {TIMEOUT_TERMINAL_STATUS, 'provider_unavailable'}",
       "g.cell.outcome == outcome",
       "g.cell.outcome == outcomes.ERROR",

@@ -174,10 +174,17 @@ class SuiteResult:
 
     @property
     def level_unresolved(self) -> int:
+        """Count unresolved levels when there is evidence the task started."""
         return sum(
             1
-            for g in self.graded
-            if g.cell.level_mismatch and g.cell.resolved_reasoning_level is None
+            for cell in self.cells
+            if cell.level_mismatch
+            and cell.resolved_reasoning_level is None
+            and (
+                (cell.metrics or {}).get("attempts", 0) > 0
+                or cell.runtime_session_id
+                or cell.terminal_status == grader.SUCCEEDED_STATUS
+            )
         )
 
     def verdicts(self, *, include_held_failures: bool = False) -> dict[str, str]:
