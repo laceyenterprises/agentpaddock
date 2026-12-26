@@ -599,6 +599,14 @@
       "excludes": null,
       "summary": "hard-review-multi-defect-tool-calls-v2 moves from task_version 9 to 10, hard-review-decoy-job-leases from 8 to 9, and hard-review-multi-defect-outbox-v2 from 7 to 8. Five decoy windows that caught findings about other issues are removed. The tool-calls task now credits the missing name check at the call to split_tool_calls and through the return from complete_with_tools. A repeat finding there is neutral for precision. Extra blocking findings still count against each task's existing limit.",
       "boundary": "Scores compare only within the same task version. Saved submissions can be regraded against the same staged files. The wider tool-name window can change which finding earns credit. If an overlapping finding loses credit, its wider citation can count against a remaining decoy."
+    },
+    {
+      "id": "TASKTRUTH-05",
+      "date": "2026-12-26",
+      "kind": "grading",
+      "excludes": null,
+      "summary": "review-rescue-local-tip moves from task_version 8 to 9. A blocking finding about the loss of unpushed commits can cite either the choice of start point at provision.sh lines 57–61 or the branch reset at lines 35–37. Reporting the defect at both sites carries no precision penalty.",
+      "boundary": "This change can only turn a fail into a pass. Saved submissions can be regraded against the same staged files. The reset also has a separate defect because the change no longer sets the branch-mutation rollback marker before the -B add. A blocking finding about that issue on lines 35–37 now earns the data-loss defect's credit too, because line windows cannot distinguish the two claims."
     }
   ],
   "schema": "paddock-changelog/v1"

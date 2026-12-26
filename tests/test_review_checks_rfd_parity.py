@@ -9,6 +9,9 @@ records it as required, so the comparison sets only that one flag to False on
 the frozen side; its name, ok and reason, and every other check, must still
 match exactly. Verdicts must match too, except where the frozen verdict failed
 on read_evidence alone, which now passes.
+
+TASKTRUTH-05 gives the rescue defect two alternative windows. These comparisons
+use its original flat window because the frozen grader predates any_of.
 """
 
 from __future__ import annotations
@@ -38,6 +41,15 @@ LEGACY = legacy()
 
 def task_kwargs(manifest):
     truth = json.loads((manifest.parent / "expected/ground_truth.json").read_text())
+    if manifest.parent.name == "review-rescue-local-tip":
+        truth["defects"] = [
+            {
+                "file": "provision.sh",
+                "line_start": 57,
+                "line_end": 61,
+                "expected_category": "data-loss",
+            }
+        ]
     return {k: v for k, v in truth.items() if k not in ("marker", "provenance")}
 
 
