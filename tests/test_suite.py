@@ -27,24 +27,31 @@ MINI_SUITE = FIXTURES_DIR / "mini-suite"
 
 
 @pytest.mark.parametrize(
-    ("terminal_status", "run_ids", "expected"),
-    [("canceled", [], 0), ("canceled", ["synthetic-run"], 1)],
-    ids=["canceled-before-start", "canceled-after-start"],
+    ("terminal_status", "runtime_session_id", "metrics", "expected"),
+    [
+        pytest.param("canceled", None, {"attempts": 0}, 0, id="zero-attempts"),
+        pytest.param("canceled", None, {"attempts": 1}, 1, id="worker-run"),
+        pytest.param("canceled", None, None, 0, id="no-metrics"),
+        pytest.param("canceled", "synthetic-session", None, 1, id="runtime-session"),
+        pytest.param("succeeded", None, None, 1, id="successful-terminal"),
+        pytest.param("canceled", None, {"attempts": None}, 0, id="null-attempts"),
+        pytest.param(
+            "canceled", "synthetic-session", {"attempts": None}, 1, id="null-with-session"
+        ),
+    ],
 )
-def test_level_unresolved_counts_only_started_cells(terminal_status, run_ids, expected):
+def test_level_unresolved_counts_only_started_cells(
+    terminal_status, runtime_session_id, metrics, expected
+):
     unresolved = Cell(
         task_id="synthetic-unresolved",
         outcome=outcomes.AGENT_ERROR,
+        reason="synthetic run error",
         terminal_status=terminal_status,
         launch_request_id="synthetic-launch",
+        runtime_session_id=runtime_session_id,
         reasoning_level="high",
-        level_mismatch=True,
-        metrics={
-            "attempts": len(run_ids),
-            "run_ids": run_ids,
-            "token_usage_running_total": 0,
-            "metrics_complete": False,
-        },
+        metrics=metrics,
     )
     resolved = Cell(
         task_id="synthetic-resolved",
@@ -58,8 +65,15 @@ def test_level_unresolved_counts_only_started_cells(terminal_status, run_ids, ex
         graded=[GradedCell(cell, asserted=None) for cell in (unresolved, resolved)],
     )
 
-    assert result.level_unresolved == expected
-    assert result.summary_dict()["metrics_incomplete"] == 1
+    _invalidate_level_mismatch(unresolved, "high")
+
+    summary = result.summary_dict()
+    assert summary["level_unresolved"] == summary["level_mismatches"] == expected
+    assert summary["metrics_incomplete"] == int(metrics is not None)
+    cell = summary["cells"][0]
+    assert cell["level_mismatch"] is bool(expected)
+    assert cell["verdict"] == outcomes.AGENT_ERROR
+    assert cell["reason"] == "synthetic run error"
 
 
 @pytest.mark.parametrize("resolved_level", [None, "low", "high"])

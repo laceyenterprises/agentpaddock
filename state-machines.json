@@ -591,8 +591,8 @@
     "suite.py": [
       "TIMEOUT_TERMINAL_STATUS = 'timeout'",
       "c.outcome == outcomes.INTEGRITY_HOLD",
-      "cell.outcome != outcomes.AGENT_ERROR",
       "cell.outcome = outcomes.AGENT_ERROR",
+      "cell.outcome == outcomes.AGENT_ERROR",
       "cell.outcome == outcomes.ERROR",
       "cell.outcome == outcomes.PASSED",
       "cell.terminal_status == 'provider_unavailable'",
