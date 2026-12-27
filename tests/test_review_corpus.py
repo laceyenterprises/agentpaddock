@@ -73,13 +73,17 @@ def test_reference_findings_pass(manifest):
     assert all(item["ok"] for item in cell.subchecks)
 
 
-def test_rescue_branch_reset_credits_the_same_defect_as_the_start_point():
+@pytest.mark.parametrize(
+    ("line_start", "line_end"),
+    [pytest.param(35, 37, id="argument-construction"), pytest.param(40, 40, id="git-execution")],
+)
+def test_rescue_branch_reset_credits_the_same_defect_as_the_start_point(line_start, line_end):
     manifest = GYM / "tasks/review-rescue-local-tip/task.toml"
     start_point = expected(manifest)["findings"][0]
     reset = {
         **start_point,
-        "line_start": 35,
-        "line_end": 37,
+        "line_start": line_start,
+        "line_end": line_end,
         "summary": "Worktree add -B resets the local branch to origin and discards unpushed commits.",
     }
     reset_only = grade(manifest, {"findings": [reset]})

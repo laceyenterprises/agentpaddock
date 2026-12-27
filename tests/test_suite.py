@@ -76,6 +76,30 @@ def test_level_unresolved_counts_only_started_cells(
     assert cell["reason"] == "synthetic run error"
 
 
+@pytest.mark.parametrize(
+    "metrics",
+    [
+        pytest.param({"attempts": 0}, id="zero-attempts"),
+        pytest.param(None, id="no-metrics"),
+        pytest.param({"attempts": None}, id="null-attempts"),
+    ],
+)
+def test_level_unresolved_ignores_preflagged_cells_without_start_evidence(metrics):
+    cell = Cell(
+        task_id="synthetic-unresolved",
+        outcome=outcomes.AGENT_ERROR,
+        terminal_status="canceled",
+        launch_request_id="synthetic-launch",
+        reasoning_level="high",
+        resolved_reasoning_level=None,
+        level_mismatch=True,
+        metrics=metrics,
+    )
+    result = SuiteResult(suite=ALL_SUITE, graded=[GradedCell(cell, asserted=None)])
+
+    assert result.level_unresolved == 0
+
+
 @pytest.mark.parametrize("resolved_level", [None, "low", "high"])
 @pytest.mark.parametrize("launch_request_id", [None, "lrq-synthetic"])
 @pytest.mark.parametrize("prior_mismatch", [False, True])
