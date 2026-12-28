@@ -351,10 +351,12 @@ def in_scope_agents(
 def _has_start_evidence(cell: Cell) -> bool:
     if (cell.reason or "").startswith("cancelled_unstarted"):
         return False
+    metrics = cell.metrics or {}
     return (
         bool(cell.runtime_session_id)
         or cell.terminal_status == grader.SUCCEEDED_STATUS
         or bool(cell.tool_calls.get("calls"))
+        or any((metrics.get(column) or 0) > 0 for column in metrics_mod.TOKEN_COLUMNS)
     )
 
 
