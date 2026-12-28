@@ -17,6 +17,7 @@ from gym.suite import (
     GradedCell,
     SuiteError,
     SuiteResult,
+    _has_start_evidence,
     _invalidate_level_mismatch,
     discover_tasks,
     in_scope_agents,
@@ -30,7 +31,7 @@ MINI_SUITE = FIXTURES_DIR / "mini-suite"
     ("terminal_status", "runtime_session_id", "metrics", "expected"),
     [
         pytest.param("canceled", None, {"attempts": 0}, 0, id="zero-attempts"),
-        pytest.param("canceled", None, {"attempts": 1}, 1, id="worker-run"),
+        pytest.param("canceled", None, {"attempts": 1}, 0, id="dispatch-only"),
         pytest.param("canceled", None, None, 0, id="no-metrics"),
         pytest.param("canceled", "synthetic-session", None, 1, id="runtime-session"),
         pytest.param("succeeded", None, None, 1, id="successful-terminal"),
@@ -74,6 +75,45 @@ def test_level_unresolved_counts_only_started_cells(
     assert cell["level_mismatch"] is bool(expected)
     assert cell["verdict"] == outcomes.AGENT_ERROR
     assert cell["reason"] == "synthetic run error"
+
+
+@pytest.mark.parametrize(
+    ("reason", "terminal_status", "runtime_session_id", "calls", "expected"),
+    [
+        pytest.param(
+            "timeout", "timeout", None, [{"name": "Read"}], True, id="tool-call"
+        ),
+        pytest.param("cancelled_unstarted: queue timeout", "timeout", None, [], False),
+        pytest.param(
+            "cancelled_unstarted: queue timeout",
+            "succeeded",
+            "synthetic-session",
+            [{"name": "Read"}],
+            False,
+            id="cancellation-overrides-run-evidence",
+        ),
+    ],
+)
+def test_start_evidence_for_tool_calls_and_cancellation(
+    reason, terminal_status, runtime_session_id, calls, expected
+):
+    cell = Cell(
+        task_id="synthetic-task",
+        outcome=outcomes.AGENT_ERROR,
+        reason=reason,
+        terminal_status=terminal_status,
+        launch_request_id="synthetic-launch",
+        runtime_session_id=runtime_session_id,
+        metrics={"attempts": 1},
+        tool_calls={"calls": calls, "controls": []},
+    )
+    result = SuiteResult(suite=ALL_SUITE, graded=[GradedCell(cell, asserted=None)])
+
+    _invalidate_level_mismatch(cell, "high")
+
+    assert _has_start_evidence(cell) is expected
+    assert cell.level_mismatch is expected
+    assert result.level_unresolved == int(expected)
 
 
 @pytest.mark.parametrize(
