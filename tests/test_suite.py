@@ -10,6 +10,7 @@ from conftest import FIXTURES_DIR, TASKS_DIR
 
 from gym import outcomes, taint
 from gym.grader import Cell, Trajectory
+from gym.metrics import launch_metrics
 from gym.schema import SUITES
 from gym.suite import (
     ALL_SUITE,
@@ -32,6 +33,20 @@ MINI_SUITE = FIXTURES_DIR / "mini-suite"
     [
         pytest.param("canceled", None, {"attempts": 0}, 0, id="zero-attempts"),
         pytest.param("canceled", None, {"attempts": 1}, 0, id="dispatch-only"),
+        pytest.param(
+            "timeout",
+            None,
+            launch_metrics([{"run_id": "synthetic-run", "token_usage_output": 0}]),
+            0,
+            id="timeout-with-zero-tokens",
+        ),
+        pytest.param(
+            "timeout",
+            None,
+            launch_metrics([{"run_id": "synthetic-run", "token_usage_output": 12}]),
+            1,
+            id="timeout-with-token-usage",
+        ),
         pytest.param("canceled", None, None, 0, id="no-metrics"),
         pytest.param("canceled", "synthetic-session", None, 1, id="runtime-session"),
         pytest.param("succeeded", None, None, 1, id="successful-terminal"),
@@ -117,19 +132,25 @@ def test_start_evidence_for_tool_calls_and_cancellation(
 
 
 @pytest.mark.parametrize(
-    "metrics",
+    ("runtime_session_id", "metrics", "expected"),
     [
-        pytest.param({"attempts": 0}, id="zero-attempts"),
-        pytest.param(None, id="no-metrics"),
-        pytest.param({"attempts": None}, id="null-attempts"),
+        pytest.param(None, {"attempts": 0}, 0, id="zero-attempts"),
+        pytest.param(None, None, 0, id="no-metrics"),
+        pytest.param(None, {"attempts": None}, 0, id="null-attempts"),
+        pytest.param(None, {}, 0, id="missing-attempts-key"),
+        pytest.param(None, {"attempts": 1}, 0, id="dispatch-only"),
+        pytest.param("synthetic-session", {"attempts": 1}, 1, id="runtime-session"),
     ],
 )
-def test_level_unresolved_ignores_preflagged_cells_without_start_evidence(metrics):
+def test_level_unresolved_checks_start_evidence_for_preflagged_cells(
+    runtime_session_id, metrics, expected
+):
     cell = Cell(
         task_id="synthetic-unresolved",
         outcome=outcomes.AGENT_ERROR,
         terminal_status="canceled",
         launch_request_id="synthetic-launch",
+        runtime_session_id=runtime_session_id,
         reasoning_level="high",
         resolved_reasoning_level=None,
         level_mismatch=True,
@@ -137,7 +158,7 @@ def test_level_unresolved_ignores_preflagged_cells_without_start_evidence(metric
     )
     result = SuiteResult(suite=ALL_SUITE, graded=[GradedCell(cell, asserted=None)])
 
-    assert result.level_unresolved == 0
+    assert result.level_unresolved == expected
 
 
 @pytest.mark.parametrize("resolved_level", [None, "low", "high"])
