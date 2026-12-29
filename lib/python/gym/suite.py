@@ -351,13 +351,18 @@ def in_scope_agents(
 def _has_start_evidence(cell: Cell) -> bool:
     if (cell.reason or "").startswith("cancelled_unstarted"):
         return False
-    metrics = cell.metrics or {}
-    return (
-        bool(cell.runtime_session_id)
+    if (
+        cell.runtime_session_id
         or cell.terminal_status == grader.SUCCEEDED_STATUS
-        or bool(cell.tool_calls.get("calls"))
-        or any((metrics.get(column) or 0) > 0 for column in metrics_mod.TOKEN_COLUMNS)
-    )
+        or cell.tool_calls.get("calls")
+    ):
+        return True
+    metrics = cell.metrics or {}
+    for column in metrics_mod.TOKEN_COLUMNS:
+        value = metrics.get(column)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return True
+    return False
 
 
 def _invalidate_level_mismatch(cell: Cell, reasoning_level: str | None) -> None:

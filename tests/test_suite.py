@@ -140,6 +140,14 @@ def test_start_evidence_for_tool_calls_and_cancellation(
         pytest.param(None, {}, 0, id="missing-attempts-key"),
         pytest.param(None, {"attempts": 1}, 0, id="dispatch-only"),
         pytest.param("synthetic-session", {"attempts": 1}, 1, id="runtime-session"),
+        pytest.param(
+            None,
+            launch_metrics([{"run_id": "synthetic-run", "token_usage_output": 12}]),
+            1,
+            id="token-usage",
+        ),
+        pytest.param(None, {"token_usage_output": "12"}, 0, id="string-token-usage"),
+        pytest.param(None, {"token_usage_output": True}, 0, id="boolean-token-usage"),
     ],
 )
 def test_level_unresolved_checks_start_evidence_for_preflagged_cells(
@@ -158,7 +166,7 @@ def test_level_unresolved_checks_start_evidence_for_preflagged_cells(
     )
     result = SuiteResult(suite=ALL_SUITE, graded=[GradedCell(cell, asserted=None)])
 
-    assert result.level_unresolved == expected
+    assert result.summary_dict()["level_unresolved"] == expected
 
 
 @pytest.mark.parametrize("resolved_level", [None, "low", "high"])
