@@ -15,6 +15,7 @@ mitigation carries straight into the scheduled run.
 
 from __future__ import annotations
 
+import math
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import ExitStack
 from contextvars import copy_context
@@ -360,7 +361,12 @@ def _has_start_evidence(cell: Cell) -> bool:
     metrics = cell.metrics or {}
     for column in metrics_mod.TOKEN_COLUMNS:
         value = metrics.get(column)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and value > 0
+            and (not isinstance(value, float) or math.isfinite(value))
+        ):
             return True
     return False
 

@@ -148,6 +148,9 @@ def test_start_evidence_for_tool_calls_and_cancellation(
         ),
         pytest.param(None, {"token_usage_output": "12"}, 0, id="string-token-usage"),
         pytest.param(None, {"token_usage_output": True}, 0, id="boolean-token-usage"),
+        pytest.param(None, {"token_usage_output": float("inf")}, 0, id="infinite-token-usage"),
+        pytest.param(None, {"token_usage_output": 12.0}, 1, id="finite-float-token-usage"),
+        pytest.param(None, {"token_usage_output": 10**400}, 1, id="large-integer-token-usage"),
     ],
 )
 def test_level_unresolved_checks_start_evidence_for_preflagged_cells(
